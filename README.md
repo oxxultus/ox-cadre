@@ -1,88 +1,123 @@
-# Cadre
+<p align="center">
+  <a href="https://t3.codes">
+    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
+  </a>
+</p>
 
-One workspace. Many agents.
+<h1 align="center">T3 Code</h1>
 
-Apple Silicon Mac용 초기 구현. Electron과 React가 화면을 담당하고 Rust 서비스 `cadred`가 프로젝트, 대화, 에이전트 실행, PTY를 관리합니다. [설계와 범위](docs/design.md)
+<p align="center">The open-source control plane for coding agents.</p>
 
-## 실행
+<p align="center">
+  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
+  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
+  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
+  <a href="https://app.t3.codes">Web</a> ·
+  <a href="./docs/README.md">Docs</a> ·
+  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+</p>
 
-Node.js 22.12 이상, Rust 1.89 이상, Xcode Command Line Tools가 필요합니다.
+<p align="center">
+  <a href="https://t3.codes">
+    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
+  </a>
+</p>
 
-```sh
-npm ci
-npm start
+T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+
+It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+
+## What you get
+
+- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
+- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
+- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
+- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
+- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
+- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
+- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+
+## Install
+
+### Desktop app
+
+[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+
+| Platform       | Command                                                              |
+| -------------- | -------------------------------------------------------------------- |
+| macOS          | `brew install --cask t3-code`                                        |
+| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
+| Arch Linux     | `yay -S t3code-bin`                                                  |
+| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
+| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+
+If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+
+### Command line
+
+This installs the `t3` command. Run `t3` to start the server and open the web app.
+
+```bash
+curl -fsSL https://t3.codes/install.sh | sh
 ```
 
-`npm start -- --project .`은 현재 폴더를 첫 프로젝트 그룹에 등록합니다. `npm run bundle`은 로컬용 macOS 앱을 만듭니다. 정식 서명과 공증은 포함하지 않습니다.
+On Windows, in PowerShell:
 
-- 폴더를 추가하고 프로젝트 옆 분할 버튼으로 최대 4개를 함께 봅니다. 프로젝트 그룹 이름 옆 설정에서 목록과 순서를 바꿉니다.
-- 사이드바 **설정** 또는 `⌘,`에서 프로바이더, 모양, 스킬, 프로젝트 그룹, 현재 프로젝트의 에이전트와 도구를 관리합니다.
-- **에이전트와 도구**에서 역할을 생성합니다. 기본 채팅과 역할별 스킬·MCP 선택은 독립적입니다. 새 역할은 기본 제공자와 모델을 복사합니다.
-- `@Architect 구조를 검토해 줘`는 지정한 역할만 실행합니다. `@Architect @Reviewer 변경 사항을 검토해 줘`는 각 역할을 호출하고 선택한 모델이 취합합니다. **병렬**을 켜거나 역할 지정 없이 문장을 ‘병렬로 ’ 또는 ‘병렬 작업 ’으로 시작하면 메인 모델이 2~4개 역할로 분배합니다. 여러 호출에 따른 사용량이 발생합니다.
-- 일반 채팅은 기본적으로 읽기 모드를 요청합니다. Codex 단독 실행에서만 요청마다 수정 허용을 켤 수 있습니다. 에이전트 CLI와 MCP 자체의 도구·네트워크·인증 정책은 별도로 적용됩니다. 신뢰하는 프로젝트와 MCP 실행 파일만 연결하세요. MCP 설정은 로컬 stdio 서버의 절대 경로와 인자만 받습니다. Gemini의 개별 MCP 지정은 미지원입니다.
-- 스킬 보관함에서 공개 GitHub 저장소의 기본 브랜치를 검색하고 커밋별로 `SKILL.md`를 가져옵니다. 내용을 확인한 뒤 지정한 역할의 프롬프트에 포함합니다. 부속 파일과 스크립트는 내려받지 않습니다.
-
-## 작업 패널
-
-- 상단의 폴더 버튼에서 대화에 사용할 작업공간을 선택합니다. **작업 폴더 추가**로 기존 디렉터리나 Git worktree를 프로젝트에 등록한 뒤 **적용**으로 현재 대화에 배정합니다. 실행 중에는 폴더를 바꿀 수 없습니다. 새 대화는 첫 메시지를 전송하면 저장됩니다.
-- 상단 화살표로 대화 방문 기록을 탐색합니다. 프로젝트 이름을 누르면 에이전트 설정이 열립니다.
-- 우측 상단에서 프로젝트 정보, 하단 터미널, 오른쪽 패널을 열거나 숨깁니다. 경계를 드래그하거나 방향키로 크기를 바꾸고 두 번 누르면 기본 크기로 돌아갑니다.
-- 오른쪽 **+**에서 브라우저, 터미널, 파일, 변경 사항, 풀 리퀘스트, 연결된 항목, 기기, 서브에이전트, 사이드 채팅을 선택합니다. 화면 열기에 표시되는 단축키도 사용할 수 있습니다.
-- 터미널 탭별로 독립된 셸이 실행됩니다. 패널을 숨기면 작업이 유지되고 탭의 닫기 버튼으로 해당 세션이 종료됩니다. 브라우저 탭은 작업 폴더별 웹 세션을 공유합니다. HTTP(S)만 허용하며 팝업, 다운로드, 웹 권한 요청은 차단합니다.
-- 프로젝트 정보에서 폴더나 편집기를 열고, 직접 등록한 스크립트를 새 터미널에서 실행합니다. 스크립트는 기기에 평문 저장되므로 비밀 키를 넣지 마세요. Git 변경량은 추적 중인 파일을 업스트림 또는 HEAD와 비교합니다. 파일 미리보기는 프로젝트 내부의 512KB 이하 텍스트 파일만 지원합니다.
-
-## 사이드바
-
-- 고정 및 최근 대화는 현재 프로젝트를 기준으로 표시합니다. 프로젝트 폴더를 펼치면 고정 대화부터 모든 활성 대화가 표시됩니다.
-- `⇧⌘O`로 현재 프로젝트에서 새 대화를 시작합니다. 프로젝트의 폴더 아이콘을 누르면 해당 프로젝트의 대화를 펼칩니다.
-- `⌘K`로 현재 프로젝트의 대화 제목, 질문, 답변을 검색합니다. 범위를 다른 프로젝트 또는 그룹 전체로 바꿀 수 있습니다. 방향키로 이동한 뒤 Enter로 엽니다.
-- 대화 옆 **⋯**에서 고정, 이름 변경, 보관을 선택합니다. **대화 검색 → 보관함**에서 복원할 수 있습니다. 같은 프로젝트를 공유하는 그룹에 함께 적용됩니다.
-- `⇧⌘S`로 사이드바를 접거나 펼칩니다. 오른쪽 경계를 드래그하면 너비가 저장되고 두 번 누르면 초기화됩니다.
-
-## GitHub
-
-- 조회에는 GitHub CLI(`gh`)와 해당 저장소에 접근 가능한 계정이 필요합니다. 로그인하지 않았다면 터미널에서 `gh auth login`을 실행합니다.
-- 작업공간에서 GitHub.com 원격을 `origin` → `upstream` → 나머지 순으로 찾습니다. 직접 지정하려면 `owner/repo` 또는 HTTPS 주소를 입력합니다. 비우면 자동 감지로 돌아갑니다. 직접 지정한 값은 해당 작업 폴더를 쓰는 대화들이 공유합니다. Git 설정과 로컬 브랜치는 그대로 유지됩니다.
-- 오른쪽 **+ → 풀 리퀘스트**(`P`)에서 상태와 검색어로 최대 50개를 조회합니다. PR을 누르면 본문·리뷰 상태·검사·변경 파일을 확인할 수 있습니다. 새 PR 작성은 GitHub 비교 페이지에서 진행합니다.
-- **연결된 항목**(`L`)에 GitHub PR 또는 이슈 주소를 넣거나 PR 목록에서 **대화에 연결**을 누릅니다. 대화당 100개까지 저장하며 연결을 해제해도 GitHub 원본은 그대로입니다. **채팅에 넣기**는 제목과 주소만 입력창에 추가합니다. 연결만으로 에이전트에게 내용을 보내지 않습니다.
-
-## 프로바이더
-
-**설정 → 프로바이더**에서 설치된 CLI의 계정을 연결합니다. 채팅의 **모델 선택 → 프로바이더 관리**에서도 열 수 있습니다.
-
-- [Codex](https://developers.openai.com/codex/cli/reference/)와 [Claude Code](https://code.claude.com/docs/en/cli-reference)는 로그인, 로그아웃, 로그인 상태 확인을 지원합니다. 시스템 CLI 계정에서 로그아웃하면 같은 계정을 쓰는 터미널에도 적용됩니다.
-- [Gemini CLI](https://geminicli.com/docs/get-started/authentication/)는 **인증 관리**로 대화형 CLI를 열고 인증 방식을 선택합니다. 계정 변경은 `/auth`, 종료는 `/quit`입니다. 로그인 상태는 CLI에서 직접 확인합니다.
-- **프로바이더 추가**로 같은 CLI에 별도 이름과 기본 모델을 지정합니다. 추가 프로필은 `~/.cadre/providers/<id>`에 CLI별 설정 폴더를 둡니다. 인증 정보는 각 CLI가 관리합니다. OS 키체인, 조직 정책, 프로젝트 설정까지 격리하는 샌드박스는 아닙니다.
-- 채팅, 프로젝트의 에이전트 설정, 프로바이더 설정에서 해당 프로필의 모델 목록을 자동으로 불러옵니다. 새 프로필 저장 전에는 같은 종류의 시스템 CLI 목록을 표시합니다. 로그인 전 목록에는 계정에서 사용할 수 없는 모델이 포함될 수 있습니다.
-- 목록에서 모델 이름을 선택합니다. Codex에 여러 계열이 있으면 Sol, Astra 등으로 목록을 좁힐 수 있습니다. 프로필별 목록은 5분 동안 유지하며 새로고침으로 다시 조회합니다.
-- 모델을 선택하면 채팅 입력창의 모델 이름 옆에서 **추론 강도**를 고를 수 있습니다. 프로바이더 설정은 모델별 기본 강도를 저장합니다. 프로젝트 기본 채팅과 개별 에이전트에서도 강도를 따로 지정할 수 있습니다.
-- **기본값**은 해당 프로필의 모델별 설정을 따릅니다. 지정한 값이 없으면 CLI 기본값을 사용합니다. Codex와 Claude Code가 모델별로 알려 주는 단계만 표시하며, 강도 옵션이 없는 Gemini CLI는 기본값만 사용합니다.
-- 기본 프로바이더는 새 프로젝트에만 적용됩니다. 모델 우선순위는 채팅 또는 역할에서 선택한 모델 → 프로바이더 기본 모델 → CLI 기본값입니다. 사용을 끈 프로필로 새 요청을 실행할 수 없습니다.
-- CLI 실행 파일은 서비스의 PATH에서 찾습니다. PATH를 바꿨다면 실행 중인 작업과 터미널을 정리한 뒤 `cadre stop`으로 서비스를 종료하고 앱을 다시 여세요.
-
-## 모양 및 아이콘
-
-**설정 → 모양 및 아이콘** 또는 제목 표시줄의 아이콘을 누릅니다. 화면 테마(시스템·라이트·다크)와 아이콘 설정은 독립적으로 `~/.cadre/appearance.json`에 저장됩니다.
-
-스택·듀오·C 프레임에 다크·라이트 각 6가지 색을 조합합니다. 선택은 앱과 실행 중인 Dock에 즉시 반영됩니다. Finder에는 스택 다크 티타늄이 유지됩니다. `npm run icons`로 SVG 원본에서 아이콘을 다시 생성할 수 있습니다.
-
-## CLI
-
-두 바이너리는 같은 디렉터리에 둡니다. CLI와 GUI가 같은 서비스에 연결합니다.
-
-```sh
-cargo build --bins
-export PATH="$PWD/target/debug:$PATH"
-cadre add .
-cadre status
-cadre chat "이 폴더의 구조를 설명해 줘"
-cadre stop
+```powershell
+irm https://t3.codes/install.ps1 | iex
 ```
 
-`cadre chat`은 등록한 프로젝트 루트 또는 추가 작업 폴더에서 새 대화를 만듭니다. 같은 폴더가 여러 프로젝트에 등록돼 있으면 프로젝트 루트가 우선이고, 추가 폴더끼리는 등록된 프로젝트 순서로 선택합니다. GUI 종료 후에도 서비스와 작업은 유지됩니다. `cadre stop`은 모든 프로젝트의 터미널과 진행 중인 작업을 종료합니다. 개발 중 백엔드 교체 전 실행 상태를 확인하세요.
+To try it once without an install, run `npx t3@latest`.
 
-## 데이터 및 검증
+### Phone
 
-설정과 대화, 스킬 본문은 기본적으로 `~/.cadre/cadre.db`에 평문 저장합니다. 설정이나 MCP 인자에 비밀 키를 넣지 마세요. `CADRE_HOME`으로 전용 데이터 경로를 바꿀 수 있습니다. 절대 경로의 전용 폴더(권한 0700)를 지정하세요. 최근 8회 중 완료된 대화를 최대 24KB까지 다음 요청에 포함합니다. 답변은 역할별 실행이 끝나면 표시됩니다.
+Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
 
-`npm test`는 임시 데이터 경로와 모의 CLI, 모의 GitHub 응답, 실제 Electron과 PTY를 사용합니다. 로그인한 사용자 계정으로 모델을 호출하지 않습니다.
+### Sign in to an agent
+
+T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+
+[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+
+## "Wait, what are you selling me?"
+
+Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
+
+We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+
+## Documentation
+
+- [Install and first run](./docs/user/install.md)
+- [Remote access from a phone or another machine](./docs/user/remote-access.md)
+- [Permission modes](./docs/user/permission-modes.md)
+- [Source control](./docs/user/source-control.md)
+- [Connect outside agents over MCP](./docs/user/outside-agents.md)
+- [FAQ](./docs/user/faq.md)
+
+[All docs](./docs/README.md) has the full list.
+
+## Contributing
+
+We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
+- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
+- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
+- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+
+## License
+
+The source code in this repository is licensed under the [MIT License](./LICENSE).
+
+## Trademarks and forks
+
+The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
+
+If you fork, redistribute, or build on T3 Code's source code:
+
+- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
+- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
+
+Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
+
+See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
