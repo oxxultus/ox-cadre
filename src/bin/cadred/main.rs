@@ -1,0 +1,269 @@
+mod run;
+mod skills;
+mod store;
+mod terminal;
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fs,
+    os::unix::fs::PermissionsExt,
+    sync::{Arc, Mutex},
+};
+use store::{Profile, Server, Store, Workspace};
+use terminal::{Terminal, size};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{UnixListener, UnixStream},
+    sync::{Semaphore, oneshot},
+};
+
+struct App {
+    store: Mutex<Store>,
+    cancels: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    permits: Arc<Semaphore>,
+    terms: Mutex<HashMap<String, Terminal>>,
+}
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Op {
+    Overview,
+    Add {
+        path: String,
+        workspace: String,
+    },
+    Layout {
+        rev: u64,
+        workspaces: Vec<Workspace>,
+    },
+    Configure {
+        rev: u64,
+        project: String,
+        base: Profile,
+        agents: Vec<Profile>,
+        servers: Vec<Server>,
+    },
+    Discover {
+        repo: String,
+    },
+    Install {
+        repo: String,
+        sha: String,
+        path: String,
+    },
+    Skill {
+        id: String,
+    },
+    Chat {
+        id: String,
+    },
+    Send(run::Request),
+    Cancel {
+        id: String,
+    },
+    TermOpen {
+        project: String,
+        rows: u16,
+        cols: u16,
+    },
+    TermRead {
+        project: String,
+        offset: usize,
+    },
+    TermWrite {
+        project: String,
+        data: String,
+    },
+    TermResize {
+        project: String,
+        rows: u16,
+        cols: u16,
+    },
+    TermClose {
+        project: String,
+    },
+    Shutdown,
+}
+async fn dispatch(app: Arc<App>, op: Op) -> Result<Value> {
+    use Op::*;
+    match op {
+        Discover { repo } => return skills::list(&repo).await,
+        Install { repo, sha, path } => {
+            let (s, body) = skills::fetch(&repo, &sha, &path).await?;
+            app.store.lock().unwrap().install(s, &body)?;
+        }
+        Overview => return app.store.lock().unwrap().overview(),
+        Add { path, workspace } => {
+            return Ok(json!(
+                app.store
+                    .lock()
+                    .unwrap()
+                    .mutate(|c| c.add(&path, &workspace))?
+            ));
+        }
+        Layout { rev, workspaces } => app.store.lock().unwrap().mutate(|c| {
+            ensure!(rev == c.rev, "설정이 변경됐습니다. 다시 시도하세요.");
+            c.workspaces = workspaces;
+            Ok(())
+        })?,
+        Configure {
+            rev,
+            project,
+            base,
+            agents,
+            servers,
+        } => app.store.lock().unwrap().mutate(|c| {
+            ensure!(
+                rev == c.rev,
+                "설정이 변경됐습니다. 설정 창을 다시 열어 주세요."
+            );
+            let p = c
+                .projects
+                .iter_mut()
+                .find(|p| p.id == project)
+                .context("프로젝트 없음")?;
+            p.base = base;
+            p.agents = agents;
+            p.servers = servers;
+            Ok(())
+        })?,
+        Skill { id } => return Ok(json!(app.store.lock().unwrap().skill(&id)?)),
+        Chat { id } => return Ok(json!(app.store.lock().unwrap().chat(&id)?)),
+        Send(request) => return Ok(json!(run::launch(app, request)?)),
+        Cancel { id } => {
+            if let Some(tx) = app.cancels.lock().unwrap().remove(&id) {
+                let _ = tx.send(());
+            }
+        }
+        TermOpen {
+            project,
+            rows,
+            cols,
+        } => {
+            let path = app
+                .store
+                .lock()
+                .unwrap()
+                .config
+                .project(&project)?
+                .path
+                .clone();
+            let mut terms = app.terms.lock().unwrap();
+            let sz = size(rows, cols);
+            match terms.get(&project) {
+                Some(t) => t.resize(sz)?,
+                None => {
+                    terms.insert(project, Terminal::open(&path, sz)?);
+                }
+            }
+        }
+        TermRead { project, offset } => {
+            return app
+                .terms
+                .lock()
+                .unwrap()
+                .get_mut(&project)
+                .context("터미널 없음")?
+                .read(offset);
+        }
+        TermWrite { project, data } => app
+            .terms
+            .lock()
+            .unwrap()
+            .get_mut(&project)
+            .context("터미널 없음")?
+            .write(&data)?,
+        TermResize {
+            project,
+            rows,
+            cols,
+        } => app
+            .terms
+            .lock()
+            .unwrap()
+            .get(&project)
+            .context("터미널 없음")?
+            .resize(size(rows, cols))?,
+        TermClose { project } => {
+            app.terms.lock().unwrap().remove(&project);
+        }
+        Shutdown => unreachable!(),
+    }
+    Ok(Value::Null)
+}
+async fn client(
+    app: Arc<App>,
+    mut socket: UnixStream,
+    stop: Arc<tokio::sync::Notify>,
+) -> Result<()> {
+    let mut line = String::new();
+    BufReader::new((&mut socket).take(1_048_576))
+        .read_line(&mut line)
+        .await?;
+    let op = serde_json::from_str::<Op>(&line);
+    let shutdown = matches!(op, Ok(Op::Shutdown));
+    let res = match op {
+        Ok(Op::Shutdown) => Ok(json!(null)),
+        Ok(other) => dispatch(app, other).await,
+        Err(e) => Err(e.into()),
+    };
+    let mut output = match res {
+        Ok(data) => json!({"data":data}),
+        Err(e) => json!({"error":format!("{e:#}")}),
+    }
+    .to_string();
+    output.push('\n');
+    socket.write_all(output.as_bytes()).await?;
+    if shutdown {
+        stop.notify_one()
+    }
+    Ok(())
+}
+#[tokio::main]
+async fn main() -> Result<()> {
+    let home = cadre::home();
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&home)?;
+    let meta = fs::symlink_metadata(&home)?;
+    ensure!(
+        meta.is_dir() && meta.uid() == unsafe { libc::geteuid() },
+        "전용 사용자 데이터 폴더가 필요합니다."
+    );
+    if meta.mode() & 0o077 != 0 {
+        ensure!(
+            home.file_name().is_some_and(|name| name == ".cadre")
+                || fs::read_dir(&home)?.next().is_none(),
+            "CADRE_HOME must be a private directory (0700)"
+        );
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700))?;
+    }
+    let lock = fs::File::create(home.join("cadred.lock"))?;
+    if lock.try_lock().is_err() {
+        return Ok(());
+    }
+    let path = home.join("cadred.sock");
+    let _ = fs::remove_file(&path);
+    let app = Arc::new(App {
+        store: Mutex::new(Store::open(&home.join("cadre.db"))?),
+        cancels: Mutex::default(),
+        permits: Arc::new(Semaphore::new(4)),
+        terms: Mutex::default(),
+    });
+    let listener = UnixListener::bind(&path)?;
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    loop {
+        tokio::select! {
+            _=stop.notified()=>break,
+            _=tokio::signal::ctrl_c()=>break,
+            _=term.recv()=>break,
+            s=listener.accept()=>{let (s,_)=s?;tokio::spawn(client(app.clone(),s,stop.clone()));}
+        }
+    }
+    let _ = fs::remove_file(&path);
+    Ok(())
+}
