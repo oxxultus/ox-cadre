@@ -1,3 +1,9 @@
+# Cadre
+
+This is a private, unofficial desktop fork. Keep upstream history, license, and attribution intact. Publish only to the private origin. Keep upstream deployment workflows outside `.github/workflows`. Use a temporary `CADRE_HOME` for tests. Never migrate, remove, or restart the user's live T3 Code or legacy Cadre installation.
+
+## Upstream development notes
+
 # T3 Code
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.

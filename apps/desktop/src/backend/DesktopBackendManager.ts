@@ -94,7 +94,7 @@ export interface BackendReadinessProbe {
 export interface DesktopBackendStartConfig extends BackendProcessContext {
   readonly args: ReadonlyArray<string>;
   readonly env: Record<string, string | undefined>;
-  /** False passes env verbatim, preventing the Windows T3CODE_HOME from leaking into WSL. */
+  /** False passes env verbatim, preventing the Windows CADRE_HOME from leaking into WSL. */
   readonly extendEnv: boolean;
   readonly bootstrap: DesktopBackendBootstrapValue;
   readonly bootstrapDelivery: DesktopBackendBootstrapDelivery;
@@ -1114,7 +1114,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                       yield* reportStartupFailure(
                         m(
                           msg(
-                            "This version of T3 Code does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
+                            "This version of Cadre does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
                           ),
                         ),
                         "incompatible-database",
