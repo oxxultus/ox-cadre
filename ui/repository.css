@@ -1,0 +1,253 @@
+.headingBar .folderSwitch,
+.headingBar .linkCount {
+  gap: 5px;
+  font-size: 12px;
+}
+.headingBar .folderSwitch {
+  max-width: 145px;
+  min-width: 28px;
+}
+.headingBar .linkCount {
+  color: var(--ink);
+  background: var(--subtle);
+}
+@container center (width < 680px) {
+  .headingBar .folderSwitch span {
+    display: none;
+  }
+}
+.searchTabs select {
+  width: auto;
+  max-width: 50%;
+  margin-right: auto;
+  padding: 5px 8px;
+}
+.folderDialog {
+  width: min(510px, 92vw);
+  max-height: 88vh;
+}
+.folderScope,
+.repoIdentity,
+.githubHeading,
+.repoMeta,
+.repoActions,
+.repoStat,
+.repoSearch,
+.repoLabels,
+.githubState {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.folderScope,
+.repoIdentity,
+.threadScope,
+.repoMeta,
+.githubDetail small,
+.repoItem small,
+.repoStat {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.folderScope strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rootList {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+}
+.rootList button {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 10px;
+}
+.rootList button[aria-pressed='true'] {
+  background: var(--subtle);
+}
+.rootList button span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+.rootList button strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rootList small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.folderDialog .hint,
+.githubPanel .hint {
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: normal;
+}
+.repoIdentity {
+  width: 100%;
+  justify-content: flex-start;
+}
+.repoIdentity span {
+  margin-left: auto;
+  max-width: 65%;
+}
+.githubPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.githubHeading {
+  padding: 6px 14px;
+  min-height: 45px;
+  border-bottom: 1px solid var(--line);
+}
+.githubHeading button,
+.repoActions button,
+.repoSearch button {
+  padding: 6px;
+  color: var(--muted);
+}
+.githubScroll {
+  overflow: auto;
+  padding: 15px 19px 24px;
+  min-height: 0;
+}
+.threadScope {
+  margin-bottom: 12px;
+}
+.githubPanel .repoIdentity {
+  padding: 5px 4px;
+  font-size: 13px;
+}
+.githubPanel .repoIdentity strong,
+.repoItem strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.repoSearch {
+  gap: 5px;
+  margin: 10px 0 16px;
+}
+.repoSearch input {
+  min-width: 0;
+  flex: 1;
+}
+.repoSearch select {
+  width: auto;
+  padding: 8px;
+}
+.repoSearch .primary {
+  padding: 8px 12px;
+  color: var(--canvas);
+}
+.githubRow {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.repoItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 5px;
+  white-space: normal;
+}
+.repoItem strong,
+.githubDetail h3 {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.githubState {
+  gap: 4px;
+  flex: none;
+  font-size: 12px;
+}
+.githubPanel svg {
+  width: 16px;
+  height: 16px;
+}
+.githubState svg,
+.repoMeta svg {
+  width: 14px;
+  height: 14px;
+}
+.githubState.OPEN,
+.repoActions .linked {
+  color: light-dark(#08784f, #6cd9a3);
+}
+.githubState.MERGED {
+  color: light-dark(#7944c4, #c6a2ff);
+}
+.githubState.CLOSED {
+  color: light-dark(#b93229, #f68e8e);
+}
+.repoActions {
+  gap: 3px;
+}
+.repoActions button {
+  font-size: 12px;
+}
+.repoActions button:first-child {
+  margin-right: auto;
+}
+.githubDetail {
+  user-select: text;
+}
+.githubDetail h3 {
+  font-size: 17px;
+  margin: 9px 0 4px;
+}
+.repoLabels {
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 10px 0;
+}
+.repoLabels span,
+.branchPair {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--subtle);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.branchPair,
+.repoStat code {
+  font-family: ui-monospace, monospace;
+}
+.repoBody {
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  margin: 16px 0;
+}
+.githubDetail details {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.githubDetail summary {
+  cursor: pointer;
+  padding: 6px 4px;
+  border-radius: 6px;
+}
+.repoStat {
+  justify-content: space-between;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
+}
+.repoStat code {
+  flex-shrink: 0;
+  font-size: 11px;
+  max-width: 50%;
+}

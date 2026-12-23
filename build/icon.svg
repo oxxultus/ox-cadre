@@ -1,10 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="ink" x2="0.3" y2="1"><stop stop-color="#167f70"/><stop offset="1" stop-color="#05483f"/></linearGradient>
-  </defs>
-  <rect x="60" y="60" width="904" height="904" rx="214" fill="url(#ink)"/>
-  <g transform="translate(128 128) scale(16)" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke-width="4.4">
-    <path stroke="#85e1c5" d="M39 13h-5V7H8v27h6"/>
-    <path stroke="#fff" d="M40 21v-5H17v25h23v-6M27 28h10"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<defs>
+<path id="tile" d="M160 34H352C383 34 399 36 416 45Q440 57 451 80C460 97 462 114 462 144V334C462 364 460 381 451 398Q439 422 416 433C399 442 383 444 352 444H160C129 444 113 442 96 433Q73 422 61 398C52 381 50 364 50 334V144C50 114 52 97 61 80Q73 57 96 45C113 36 129 34 160 34Z"/>
+<filter id="b2" x="-120%" y="-120%" width="340%" height="340%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2"/></filter>
+<filter id="b4" x="-120%" y="-120%" width="340%" height="340%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="b7" x="-120%" y="-120%" width="340%" height="340%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="7"/></filter>
+<filter id="b12" x="-120%" y="-120%" width="340%" height="340%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12"/></filter>
+<filter id="b18" x="-120%" y="-120%" width="340%" height="340%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="18"/></filter>
+<linearGradient id="base" x2="0%" y2="100%"><stop offset="0%" stop-color="#494c52"/><stop offset="40%" stop-color="#2a2d33"/><stop offset="88%" stop-color="#131419"/><stop offset="100%" stop-color="#101115"/></linearGradient>
+<radialGradient id="light" cx=".45" cy="0" r=".88"><stop offset="0%" stop-color="#9398a2" stop-opacity="0.34"/><stop offset="100%" stop-color="#868e9f" stop-opacity="0"/></radialGradient>
+<linearGradient id="edge" x1="0%" y1="0%" x2="10%" y2="100%"><stop offset="0%" stop-color="#cbcdd1" stop-opacity="0.63"/><stop offset="22%" stop-color="#8b9099" stop-opacity="0.37"/><stop offset="76%" stop-color="#484950" stop-opacity="0.55"/><stop offset="100%" stop-color="#a9acb4" stop-opacity="0.26"/></linearGradient>
+<linearGradient id="silver" x2="0%" y2="100%"><stop offset="0%" stop-color="#565860"/><stop offset="52%" stop-color="#626670"/><stop offset="76%" stop-color="#373b45"/><stop offset="89%" stop-color="#797f88"/><stop offset="98%" stop-color="#b4bbc6"/><stop offset="100%" stop-color="#848994"/></linearGradient>
+<linearGradient id="ink" x2="0%" y2="100%"><stop offset="0%" stop-color="#1a1b20"/><stop offset="15%" stop-color="#0f1015"/><stop offset="66%" stop-color="#07080b"/><stop offset="96%" stop-color="#0a0c10"/><stop offset="100%" stop-color="#202329"/></linearGradient>
+<radialGradient id="lens" cx=".54" cy=".56" r=".65"><stop offset="0%" stop-color="#111316"/><stop offset="65%" stop-color="#07080a"/><stop offset="89%" stop-color="#0a0b0f"/><stop offset="100%" stop-color="#212328"/></radialGradient>
+<linearGradient id="rim" x1=".04" y1=".08" x2=".94" y2=".53"><stop offset="0%" stop-color="#777980" stop-opacity="0.71"/><stop offset="15%" stop-color="#5b5f68" stop-opacity="0.32"/><stop offset="32%" stop-color="#c3c8d1" stop-opacity="0.55"/><stop offset="60%" stop-color="#f4f5fb" stop-opacity="0.88"/><stop offset="78%" stop-color="#e0e4ec" stop-opacity="0.92"/><stop offset="90%" stop-color="#fff" stop-opacity="0.68"/><stop offset="100%" stop-color="#727781" stop-opacity="0.26"/></linearGradient>
+<linearGradient id="dip" x2="0%" y2="100%"><stop offset="0%" stop-color="#d6dae2" stop-opacity="0.52"/><stop offset="25%" stop-color="#333842" stop-opacity="0.31"/><stop offset="50%" stop-color="#1f2228" stop-opacity="0.8"/><stop offset="75%" stop-color="#60636c" stop-opacity="0.6"/><stop offset="100%" stop-color="#cad2df" stop-opacity="0.86"/></linearGradient>
+<linearGradient id="iris" x2="0%" y2="100%"><stop offset="0%" stop-color="#fafcff"/><stop offset="100%" stop-color="#e4e9f1"/></linearGradient>
+<clipPath id="safe"><use href="#tile"/></clipPath>
+<path id="back" d="M147 183V154Q147 98 201 98H311Q365 98 365 154V183Z"/>
+<clipPath id="clip-back"><use href="#back"/></clipPath>
+<path id="mid" d="M120 216V190Q120 131 181 131H331Q392 131 392 190V216Z"/>
+<clipPath id="clip-mid"><use href="#mid"/></clipPath>
+<path id="main" d="M170 165H342C389 165 412 188 412 233V261C412 317 377 352 321 352H191C135 352 100 317 100 261V233C100 188 123 165 170 165Z"/>
+<clipPath id="clip-main"><use href="#main"/></clipPath>
+<rect id="e0" x="180" y="216.5" width="44" height="79" rx="22"/>
+<rect id="e1" x="288" y="216.5" width="44" height="79" rx="22"/>
+</defs>
+<use href="#tile" fill="#070916" transform="translate(0 16)" filter="url(#b12)" opacity="0.35"/>
+<use href="#tile" fill="#10111a" transform="translate(0 6)" filter="url(#b4)" opacity="0.28"/>
+<use href="#tile" fill="url(#base)" />
+<use href="#tile" fill="url(#light)" />
+<use href="#tile" fill="none" stroke="url(#edge)" stroke-width="2.6"/>
+<g clip-path="url(#safe)"><use href="#back" fill="#010209" transform="translate(0 20)" filter="url(#b12)" opacity="0.67"/>
+<use href="#back" fill="#dee6ff" transform="translate(0 16)" filter="url(#b18)" opacity="0.18"/>
+<use href="#back" fill="#dfe6ef" transform="translate(0 14)" filter="url(#b7)" opacity="0.14"/>
+<use href="#back" fill="url(#silver)" transform="translate(0 10)" stroke="url(#dip)" stroke-width="2"/>
+<use href="#back" fill="none" transform="translate(0 9)" stroke="#e1e7f5" stroke-width="3" filter="url(#b2)" opacity=".43"/>
+<use href="#back" fill="#14161b" transform="translate(0 5)" filter="url(#b4)" opacity="0.58"/>
+<use href="#back" fill="url(#ink)" />
+<use href="#back" fill="url(#lens)" opacity=".78"/>
+<g clip-path="url(#clip-back)"><use href="#back" fill="none" stroke="#c1c7d4" stroke-width="14" opacity=".25" filter="url(#b7)"/><use href="#back" fill="none" stroke="#8a909a" stroke-width="4" opacity=".56" filter="url(#b2)"/><use href="#back" fill="none" stroke="url(#rim)" stroke-width="2.7" transform="translate(-1 4)" opacity=".66"/><use href="#back" fill="none" stroke="#fff" stroke-width="2" transform="translate(-2 1)" opacity=".25" filter="url(#b2)"/></g>
+<use href="#back" fill="none" stroke="url(#dip)" stroke-width="2.25"/>
+<use href="#back" fill="none" stroke="url(#rim)" stroke-width="2.5" opacity=".91"/>
+<use href="#mid" fill="#010209" transform="translate(0 22)" filter="url(#b12)" opacity="0.67"/>
+<use href="#mid" fill="#dee6ff" transform="translate(0 18)" filter="url(#b18)" opacity="0.18"/>
+<use href="#mid" fill="#dfe6ef" transform="translate(0 16)" filter="url(#b7)" opacity="0.14"/>
+<use href="#mid" fill="url(#silver)" transform="translate(0 12)" stroke="url(#dip)" stroke-width="2"/>
+<use href="#mid" fill="none" transform="translate(0 11)" stroke="#e1e7f5" stroke-width="3" filter="url(#b2)" opacity=".43"/>
+<use href="#mid" fill="#14161b" transform="translate(0 6)" filter="url(#b4)" opacity="0.58"/>
+<use href="#mid" fill="url(#ink)" />
+<use href="#mid" fill="url(#lens)" opacity=".78"/>
+<g clip-path="url(#clip-mid)"><use href="#mid" fill="none" stroke="#c1c7d4" stroke-width="14" opacity=".25" filter="url(#b7)"/><use href="#mid" fill="none" stroke="#8a909a" stroke-width="4" opacity=".56" filter="url(#b2)"/><use href="#mid" fill="none" stroke="url(#rim)" stroke-width="2.7" transform="translate(-1 4)" opacity=".66"/><use href="#mid" fill="none" stroke="#fff" stroke-width="2" transform="translate(-2 1)" opacity=".25" filter="url(#b2)"/></g>
+<use href="#mid" fill="none" stroke="url(#dip)" stroke-width="2.25"/>
+<use href="#mid" fill="none" stroke="url(#rim)" stroke-width="2.5" opacity=".91"/>
+<use href="#main" fill="#010209" transform="translate(0 28)" filter="url(#b12)" opacity="0.67"/>
+<use href="#main" fill="#dee6ff" transform="translate(0 24)" filter="url(#b18)" opacity="0.48"/>
+<use href="#main" fill="#dfe6ef" transform="translate(0 22)" filter="url(#b7)" opacity="0.3"/>
+<use href="#main" fill="url(#silver)" transform="translate(0 18)" stroke="url(#dip)" stroke-width="2"/>
+<use href="#main" fill="none" transform="translate(0 17)" stroke="#e1e7f5" stroke-width="3" filter="url(#b2)" opacity=".43"/>
+<use href="#main" fill="#14161b" transform="translate(0 9)" filter="url(#b4)" opacity="0.58"/>
+<use href="#main" fill="url(#ink)" />
+<use href="#main" fill="url(#lens)" opacity=".78"/>
+<g clip-path="url(#clip-main)"><use href="#main" fill="none" stroke="#c1c7d4" stroke-width="14" opacity=".25" filter="url(#b7)"/><use href="#main" fill="none" stroke="#8a909a" stroke-width="4" opacity=".56" filter="url(#b2)"/><use href="#main" fill="none" stroke="url(#rim)" stroke-width="2.7" transform="translate(-1 4)" opacity=".66"/><use href="#main" fill="none" stroke="#fff" stroke-width="2" transform="translate(-2 1)" opacity=".25" filter="url(#b2)"/></g>
+<use href="#main" fill="none" stroke="url(#dip)" stroke-width="2.25"/>
+<use href="#main" fill="none" stroke="url(#rim)" stroke-width="2.5" opacity=".91"/>
+<use href="#e0" fill="#dce5f8" transform="translate(0 0)" filter="url(#b12)" opacity="0.42"/>
+<use href="#e0" fill="#eef2fd" transform="translate(0 0)" filter="url(#b4)" opacity="0.44"/>
+<use href="#e0" fill="url(#iris)" stroke="#fff" stroke-width="1.4"/>
+<use href="#e1" fill="#dce5f8" transform="translate(0 0)" filter="url(#b12)" opacity="0.42"/>
+<use href="#e1" fill="#eef2fd" transform="translate(0 0)" filter="url(#b4)" opacity="0.44"/>
+<use href="#e1" fill="url(#iris)" stroke="#fff" stroke-width="1.4"/></g>
 </svg>

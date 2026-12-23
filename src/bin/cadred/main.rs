@@ -1,3 +1,5 @@
+mod models;
+mod providers;
 mod run;
 mod skills;
 mod store;
@@ -23,15 +25,52 @@ struct App {
     store: Mutex<Store>,
     cancels: Mutex<HashMap<String, oneshot::Sender<()>>>,
     permits: Arc<Semaphore>,
+    status_checks: Semaphore,
+    catalogs: Mutex<HashMap<String, (std::time::Instant, Vec<models::Model>)>>,
     terms: Mutex<HashMap<String, Terminal>>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Op {
     Overview,
+    SaveProvider {
+        rev: u64,
+        entry: providers::Provider,
+        primary: bool,
+    },
+    ProviderModels {
+        id: String,
+    },
+    SearchChats {
+        query: String,
+        workspace: String,
+    },
+    EditChat {
+        id: String,
+        change: store::ChatChange,
+    },
+    ProviderStatus {
+        id: String,
+    },
+    AuthOpen {
+        id: String,
+        logout: bool,
+        rows: u16,
+        cols: u16,
+    },
     Add {
         path: String,
         workspace: String,
+    },
+    SetWorkspace {
+        project: String,
+        root: String,
+        chat: Option<String>,
+        repo: Option<String>,
+    },
+    AddFolder {
+        project: String,
+        path: String,
     },
     Layout {
         rev: u64,
@@ -64,6 +103,8 @@ enum Op {
     },
     TermOpen {
         project: String,
+        session: Option<u16>,
+        command: Option<String>,
         rows: u16,
         cols: u16,
     },
@@ -94,6 +135,89 @@ async fn dispatch(app: Arc<App>, op: Op) -> Result<Value> {
             app.store.lock().unwrap().install(s, &body)?;
         }
         Overview => return app.store.lock().unwrap().overview(),
+        SaveProvider {
+            rev,
+            entry,
+            primary,
+        } => {
+            let id = app.store.lock().unwrap().mutate(|c| {
+                ensure!(c.rev == rev, "설정이 변경됐습니다. 다시 시도하세요.");
+                c.providers.save(entry, primary)
+            })?;
+            return Ok(json!(id));
+        }
+        ProviderModels { id } => {
+            let provider = app.store.lock().unwrap().config.provider(&id)?.clone();
+            return Ok(json!(app.list_models(&provider).await?));
+        }
+        SearchChats { query, workspace } => {
+            let ids = app
+                .store
+                .lock()
+                .unwrap()
+                .config
+                .workspaces
+                .iter()
+                .find(|w| w.id == workspace)
+                .context("프로젝트 그룹 없음")?
+                .projects
+                .clone();
+            return tokio::task::spawn_blocking(move || store::search(&query, &ids)).await?;
+        }
+        EditChat { id, change } => app.store.lock().unwrap().edit_chat(&id, change)?,
+        ProviderStatus { id } => {
+            let _permit = app.status_checks.acquire().await?;
+            let provider = app.store.lock().unwrap().config.providers.get(&id)?.clone();
+            return Ok(json!(provider.status().await?));
+        }
+        AuthOpen {
+            id,
+            logout,
+            rows,
+            cols,
+        } => {
+            let provider = app.store.lock().unwrap().config.provider(&id)?.clone();
+            let key = format!("auth-{}", store::id());
+            {
+                let mut terms = app.terms.lock().unwrap();
+                ensure!(
+                    !terms.keys().any(|k| k.starts_with("auth-")),
+                    "이미 진행 중인 로그인이 있습니다."
+                );
+                terms.insert(key.clone(), provider.auth(logout, size(rows, cols))?);
+            }
+            app.catalogs.lock().unwrap().remove(&id);
+            let owner = Arc::downgrade(&app);
+            let session = key.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+                if let Some(app) = owner.upgrade() {
+                    app.terms.lock().unwrap().remove(&session);
+                }
+            });
+            return Ok(json!(key));
+        }
+        SetWorkspace {
+            project,
+            root,
+            chat,
+            repo,
+        } => {
+            app.store.lock().unwrap().set_workspace(
+                &project,
+                &root,
+                chat.as_deref(),
+                repo.as_deref(),
+            )?;
+        }
+        AddFolder { project, path } => {
+            let key = app
+                .store
+                .lock()
+                .unwrap()
+                .mutate(|c| c.add_folder(&project, &path))?;
+            return Ok(json!(key));
+        }
         Add { path, workspace } => {
             return Ok(json!(
                 app.store
@@ -138,6 +262,8 @@ async fn dispatch(app: Arc<App>, op: Op) -> Result<Value> {
         }
         TermOpen {
             project,
+            session,
+            command,
             rows,
             cols,
         } => {
@@ -146,17 +272,38 @@ async fn dispatch(app: Arc<App>, op: Op) -> Result<Value> {
                 .lock()
                 .unwrap()
                 .config
-                .project(&project)?
-                .path
-                .clone();
+                .folder_path(&project)?
+                .to_owned();
+            let key = match session.unwrap_or(1) {
+                0 => anyhow::bail!("잘못된 터미널 번호입니다."),
+                1 => project,
+                n => format!("{project}:{n}"),
+            };
             let mut terms = app.terms.lock().unwrap();
             let sz = size(rows, cols);
-            match terms.get(&project) {
+            if let Some(command) = command {
+                ensure!(
+                    !command.trim().is_empty()
+                        && command.len() <= 8192
+                        && !command.contains(['\n', '\r', '\0']),
+                    "스크립트 명령을 확인하세요."
+                );
+                ensure!(
+                    !terms.contains_key(&key),
+                    "이미 열린 터미널입니다. 새 터미널에서 실행하세요."
+                );
+                let mut terminal = Terminal::open(&path, sz)?;
+                terminal.write(&format!("{command}\r"))?;
+                terms.insert(key.clone(), terminal);
+                return Ok(json!(key));
+            }
+            match terms.get(&key) {
                 Some(t) => t.resize(sz)?,
                 None => {
-                    terms.insert(project, Terminal::open(&path, sz)?);
+                    terms.insert(key.clone(), Terminal::open(&path, sz)?);
                 }
             }
+            return Ok(json!(key));
         }
         TermRead { project, offset } => {
             return app
@@ -251,6 +398,8 @@ async fn main() -> Result<()> {
         store: Mutex::new(Store::open(&home.join("cadre.db"))?),
         cancels: Mutex::default(),
         permits: Arc::new(Semaphore::new(4)),
+        status_checks: Semaphore::new(3),
+        catalogs: Mutex::default(),
         terms: Mutex::default(),
     });
     let listener = UnixListener::bind(&path)?;

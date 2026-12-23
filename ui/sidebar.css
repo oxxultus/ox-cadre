@@ -1,0 +1,273 @@
+aside.sidebar {
+  position: relative;
+  padding: 10px 9px 8px;
+  min-width: 0;
+}
+.sidebar .spacebar {
+  padding: 0 0 0 10px;
+  min-height: 38px;
+  margin-bottom: 8px;
+  gap: 5px;
+}
+.spacebar button,
+.sideHeading button,
+.chatMore,
+.project .quiet {
+  color: var(--muted);
+}
+.sidebar .sideAction,
+.project,
+.chatRow,
+.projectNew {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 8px 10px;
+  min-height: 37px;
+  font-size: 13.5px;
+  border-radius: 9px;
+}
+.sideAction svg,
+.spacebar > svg:first-child {
+  width: 17px;
+  height: 17px;
+}
+.sideAction kbd {
+  font:
+    11px -apple-system,
+    sans-serif;
+  color: var(--muted);
+  margin-left: auto;
+  letter-spacing: 1px;
+}
+.sidebar nav {
+  margin: 0 -4px;
+  padding: 0 4px 15px;
+  scrollbar-width: thin;
+  scrollbar-gutter: auto;
+  overflow-x: hidden;
+}
+.sideGroup {
+  margin-top: 19px;
+}
+.sideHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+.sideHeading button {
+  min-height: 26px;
+  padding: 4px 9px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.sideHeading button:first-child svg {
+  width: 13px;
+  height: 13px;
+  opacity: 0;
+}
+.sideHeading:is(:hover, :focus-within) svg,
+.sideHeading button[aria-expanded='false'] svg {
+  opacity: 1;
+}
+.sidebar .project,
+.chatRow {
+  position: relative;
+  padding: 0 3px 0 0;
+  gap: 0;
+  min-height: 35px;
+}
+.project:not(.current):hover,
+.chatRow:is(:hover, :focus-within, :has(:popover-open)),
+.selectedChat {
+  background: var(--hover);
+}
+.chatRow.selectedChat {
+  background: var(--accent);
+}
+.project .pname,
+.chatRow .history {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 8px 0;
+  gap: 6px;
+  text-align: left;
+  font-size: 13px;
+}
+.chatRow .history {
+  padding-left: 11px;
+  min-height: 34px;
+}
+.chatRow .history svg,
+.project .spin {
+  width: 14px;
+}
+.chatRow input {
+  height: 34px;
+  background: var(--canvas);
+}
+.chatRow .history:hover,
+.project .pname:hover {
+  background: transparent;
+}
+.project .folderToggle {
+  padding: 7px 10px;
+}
+.project .quiet,
+.chatMore {
+  opacity: 0;
+}
+.project:hover .quiet,
+.project .quiet:focus,
+.chatRow:is(:hover, :focus-within, :has(:popover-open)) .chatMore {
+  opacity: 1;
+}
+.projectChats {
+  margin: 2px 0 5px 18px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.projectChats button {
+  font-size: 12.5px;
+}
+.projectNew {
+  font-size: 12.5px;
+  color: var(--muted);
+  gap: 7px;
+  min-height: 30px;
+}
+.emptyChat {
+  display: block;
+  padding: 5px 10px;
+}
+.chatMenu {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  width: 173px;
+  padding: 5px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--ink);
+  box-shadow: 0 5px 26px #0002;
+}
+.chatMenu button {
+  width: 100%;
+  justify-content: start;
+  gap: 10px;
+  padding: 9px 11px;
+}
+.sidebar footer {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.collapsed .sidebar {
+  padding: 9px 7px;
+}
+.collapsed .sidebar .sideAction {
+  justify-content: center;
+  padding: 8px 0;
+  min-height: 39px;
+}
+.collapsed .sidebar .sideAction:first-child {
+  margin-bottom: 6px;
+}
+.resizeSidebar {
+  position: absolute;
+  right: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.resizeSidebar:is(:hover, :active, :focus-visible)::after {
+  content: '';
+  display: block;
+  height: 100%;
+  margin: auto;
+  width: 2px;
+  background: var(--muted);
+}
+dialog.chatSearch {
+  width: min(620px, 85vw);
+  height: min(485px, 75vh);
+  overflow: hidden;
+}
+.searchLine,
+.searchTabs,
+.searchHit,
+.restore {
+  display: flex;
+  align-items: center;
+}
+.searchLine {
+  padding: 13px 15px 12px 20px;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.searchLine input {
+  background: none;
+  font-size: 15px;
+  border: none;
+  outline: none;
+  padding: 8px 5px;
+}
+.searchLine svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.searchTabs {
+  padding: 10px 13px 7px;
+  gap: 4px;
+}
+.searchTabs button {
+  border-radius: 20px;
+  font-size: 12px;
+  padding: 5px 14px;
+  color: var(--muted);
+}
+.searchTabs button[aria-pressed='true'],
+.searchHit.highlighted {
+  background: var(--hover);
+  color: var(--ink);
+}
+.searchBody {
+  padding: 0 10px 15px;
+  overflow: auto;
+  flex: 1;
+}
+.searchBody p {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 65px;
+}
+.searchHit {
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+  gap: 11px;
+  padding: 11px 12px;
+}
+.searchHit small {
+  max-width: 29%;
+  margin-left: auto;
+}
+.searchHit > svg {
+  color: var(--muted);
+}
+.restore {
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+}

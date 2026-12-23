@@ -2,29 +2,14 @@ const { spawn } = require('node:child_process')
 const net = require('node:net')
 const path = require('node:path')
 const os = require('node:os')
-const fs = require('node:fs')
 const home = process.env.CADRE_HOME || path.join(os.homedir(), '.cadre')
 const socket = path.join(home, 'cadred.sock')
-const tools = ['codex', 'claude', 'gemini']
 process.env.PATH = [
   process.env.PATH,
   path.join(os.homedir(), '.local/bin'),
   '/opt/homebrew/bin',
   '/usr/local/bin',
 ].join(':')
-function available() {
-  return tools.filter((bin) =>
-    process.env.PATH.split(':').some((d) => {
-      if (!path.isAbsolute(d)) return false
-      try {
-        fs.accessSync(path.join(d, bin), fs.constants.X_OK)
-        return true
-      } catch {
-        return false
-      }
-    }),
-  )
-}
 function rpc(message) {
   return new Promise((resolve, reject) => {
     const line = JSON.stringify(message) + '\n'
@@ -81,7 +66,6 @@ async function request(bin, message) {
     await starting
     result = await rpc(message)
   }
-  if (message.op === 'overview') result.providers = available()
   return result
 }
-module.exports = { request }
+module.exports = { request, home }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Skeleton } from './skeleton'
+import { useImperativeHandle, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -22,36 +23,19 @@ import {
 } from 'lucide-react'
 import {
   rpc,
-  providers,
   message,
+  type LinkItem,
   type Project,
   type Chat,
   type Snapshot,
-  type Provider,
+  type ModelSelection,
   type Report,
 } from './api'
 import { Model } from './settings'
-import { lazy, Suspense } from 'react'
+import { ChatEffort, effortName, modelName } from './models'
 
-export function Mark() {
-  return (
-    <svg
-      className="mark"
-      viewBox="0 0 48 48"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="4.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path opacity=".65" d="M39 10H34V5H6v29h4" />
-      <path d="M41 20v-5H16v27h25v-6M27 28h11" />
-    </svg>
-  )
-}
+import { Mark } from './appearance'
 const drafts = new Map<string, string>()
-const Console = lazy(() => import('./terminal'))
 type PaneProps = {
   p: Project
   thread: string | null
@@ -61,8 +45,15 @@ type PaneProps = {
   focus: () => void
   select: (t: string | null) => void
   close: () => void
+  connections: () => void
   settings: () => void
-  browser: () => void
+  browser?: () => void
+  bottom?: ReactNode
+  terminal?: () => void
+  sideId?: string
+  newLinks?: LinkItem[]
+  onStarted?: () => void
+  insertRef?: React.Ref<(text: string) => void>
   refresh: () => Promise<unknown>
   report: Report
 }
@@ -101,24 +92,31 @@ export function Pane({
   select,
   close,
   settings,
+  connections,
   browser,
+  bottom,
+  terminal,
+  sideId,
+  newLinks,
+  onStarted,
+  insertRef,
   refresh,
   report,
 }: PaneProps) {
   const [chat, display] = useState<Chat>()
   const [pending, wait] = useState(false)
-  const draftKey = thread || p.id
+  const draftKey = thread || sideId || p.id
   const [draft, setText] = useState(() => drafts.get(draftKey) || '')
   function type(value: string) {
     if (value) drafts.set(draftKey, value)
     else drafts.delete(draftKey)
     setText(value)
   }
-  const [override, setModel] = useState<{ provider: Provider; model: string }>()
+  const [override, setModel] = useState<ModelSelection>()
+  const efforts = useRef(new Map<string, string | null>())
   const [auto, plan] = useState(false),
     [write, edit] = useState(false)
-  const [menu, popup] = useState(''),
-    [terminal, toggleTerm] = useState(false)
+  const [menu, popup] = useState('')
   const area = useRef<HTMLTextAreaElement>(null),
     feed = useRef<HTMLDivElement>(null)
   const lastThread = useRef(thread)
@@ -126,6 +124,7 @@ export function Pane({
   const visible = chat?.id === thread ? chat : undefined
   const running = visible?.turns.at(-1)?.status === 'running'
   const busy = pending || running || (!!thread && !visible)
+  useEffect(() => edit(false), [p.root])
   useEffect(() => {
     if (lastThread.current !== thread) {
       lastThread.current = thread
@@ -133,6 +132,7 @@ export function Pane({
       edit(false)
       plan(false)
       setText(drafts.get(draftKey) || '')
+      efforts.current.clear()
       setModel(undefined)
     }
     if (!thread) {
@@ -151,7 +151,10 @@ export function Pane({
         display(c)
         shown = true
         const turn = c.turns.at(-1)
-        if (turn) setModel((old) => old || { provider: turn.provider, model: turn.model })
+        if (turn)
+          setModel(
+            (old) => old || { provider: turn.provider, model: turn.model, effort: turn.effort },
+          )
         if (pin)
           requestAnimationFrame(() => {
             if (box) box.scrollTop = box.scrollHeight
@@ -178,7 +181,12 @@ export function Pane({
       el.style.height = Math.min(el.scrollHeight, 145) + 'px'
     }
   }, [draft])
-  const available = data.providers.includes(current.provider)
+  const entries = data.config.providers.entries
+  const label = (id: string) => entries.find((p) => p.id === id)?.name || id
+  const connection = entries.find((p) => p.id === current.provider)!
+  const model = current.model || connection.model
+  const selectedModel = modelName(current.provider, model)
+  const available = connection.enabled && data.providers.includes(current.provider)
   const called = [
     ...new Set(
       Array.from(draft.matchAll(/(?:^|\s)@([\p{L}\p{N}_-]+)/gu), (m) => m[1].toLowerCase()),
@@ -206,26 +214,32 @@ export function Pane({
     popup('')
     area.current?.focus()
   }
+  useImperativeHandle(insertRef, () => (text: string) => insert(draft + (draft ? '\n' : '') + text))
   async function send() {
     if (!draft.trim() || busy) return
+    if (!available) return connections()
     wait(true)
     popup('')
     try {
       const id = await rpc<string>({
         op: 'send',
         project: p.id,
+        root: p.root || p.id,
+        links: thread ? [] : newLinks,
         thread,
         prompt: draft,
         provider: current.provider,
         model: current.model.trim(),
+        effort: current.effort,
         automatic: auto,
         write,
       })
       type('')
       edit(false)
       plan(false)
-      select(id)
       await refresh()
+      select(id)
+      if (!thread) onStarted?.()
     } catch (e) {
       report(message(e))
     } finally {
@@ -235,52 +249,65 @@ export function Pane({
   const status = visible?.turns.at(-1)
   return (
     <section
-      className={'pane' + (active ? ' active' : '')}
+      className={(sideId ? 'pane sideChat' : 'pane') + (active ? ' active' : '')}
       onMouseDown={focus}
       onFocus={focus}
       data-project={p.name}
+      data-pid={sideId ? undefined : p.id}
     >
-      <div className="bar">
-        <strong title={p.path}>{p.name}</strong>
-        <ChevronRight />
-        <span className="truncate">{visible?.turns[0]?.prompt || '새 대화'}</span>
-        <div className="grow" />
-        <button
-          title="새 대화"
-          onClick={() => {
-            select(null)
-            setModel(undefined)
-            area.current?.focus()
-          }}
-        >
-          <Plus />
-        </button>
-        <button title="프로젝트 설정" onClick={settings}>
-          <SlidersHorizontal />
-        </button>
-        <button
-          title="터미널"
-          className={terminal ? 'selected' : ''}
-          onClick={() => toggleTerm(!terminal)}
-        >
-          <SquareTerminal />
-        </button>
-        <button title="브라우저" onClick={browser}>
-          <Globe />
-        </button>
-        {split && (
-          <button title="패널 닫기" onClick={close}>
-            <X />
+      {(split || sideId) && (
+        <div className="bar">
+          <strong title={p.path}>{p.name}</strong>
+          <ChevronRight />
+          <span className="truncate">
+            {data.chats.find((c) => c.id === thread)?.title ||
+              visible?.turns[0]?.prompt ||
+              '새 대화'}
+          </span>
+          <div className="grow" />
+          <button
+            title="새 대화"
+            onClick={() => {
+              select(null)
+              efforts.current.clear()
+              setModel(undefined)
+              area.current?.focus()
+            }}
+          >
+            <Plus />
           </button>
-        )}
-      </div>
+          <button title="프로젝트 설정" onClick={settings}>
+            <SlidersHorizontal />
+          </button>
+          {terminal && (
+            <button
+              title="터미널"
+              aria-pressed={!!bottom}
+              className={bottom ? 'selected' : ''}
+              onClick={terminal}
+            >
+              <SquareTerminal />
+            </button>
+          )}
+          {browser && (
+            <button title="브라우저" onClick={browser}>
+              <Globe />
+            </button>
+          )}
+          {split && (
+            <button title="패널 닫기" onClick={close}>
+              <X />
+            </button>
+          )}
+        </div>
+      )}
       <div className="feed" ref={feed} onClick={() => popup('')}>
         {!thread ? (
           <div className="welcome">
             <Mark />
             <h1>어떤 작업을 시작할까요?</h1>
             <p>
-              {p.name}에서 {providers[current.provider]}와 함께 작업합니다.
+              {p.name}에서 {connection.name}와 함께 작업합니다.
             </p>
             <div className="suggestions">
               {suggestions.map(([icon, label, text]) => (
@@ -292,7 +319,7 @@ export function Pane({
             </div>
           </div>
         ) : !visible ? (
-          <div className="welcome">불러오는 중…</div>
+          <Skeleton label="대화 불러오는 중" variant="chat" rows={6} />
         ) : (
           <div className="conversation">
             {visible.turns.map((t, i) => (
@@ -302,9 +329,11 @@ export function Pane({
                   <section className="answer" key={k}>
                     <div className="byline">
                       <Mark />
-                      {a.name === a.provider ? providers[a.provider] : '@' + a.name}
+                      {a.name === a.provider ? label(a.provider) : '@' + a.name}
                       <small>
-                        {a.model || (a.name === a.provider ? '' : providers[a.provider])}
+                        {modelName(a.provider, a.model) ||
+                          (a.name === a.provider ? '' : label(a.provider))}
+                        {a.effort && ' · ' + effortName(a.effort)}
                       </small>
                       {a.status === 'running' && <LoaderCircle className="spin" />}
                     </div>
@@ -322,7 +351,12 @@ export function Pane({
                     {t.answers.length > 1 && (
                       <div className="byline">
                         <GitFork />
-                        {providers[t.provider]} · 결과 종합
+                        {label(t.provider)} · 결과 종합
+                        {t.effort && (
+                          <small>
+                            {modelName(t.provider, t.model)} · {effortName(t.effort)}
+                          </small>
+                        )}
                       </div>
                     )}
                     <Body>{t.summary}</Body>
@@ -351,17 +385,39 @@ export function Pane({
           }}
         >
           {menu === 'model' && (
-            <div className="popover">
-              <h3>다음 요청의 모델</h3>
+            <div
+              className="popover modelPopover"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  popup('')
+                  area.current?.focus()
+                }
+              }}
+            >
               <Model
                 value={current}
-                available={data.providers}
+                finish={() => {
+                  popup('')
+                  area.current?.focus()
+                }}
+                data={data}
                 update={(v) => {
-                  setModel(v)
+                  if (model)
+                    efforts.current.set(current.provider + '/' + model, current.effort ?? null)
+                  setModel({ ...v, effort: efforts.current.get(v.provider + '/' + v.model) })
                   edit(false)
                 }}
               />
-              <small>선택한 모델이 답변과 병렬 작업 조율을 담당합니다.</small>
+              <button
+                className="manageConnections"
+                onClick={() => {
+                  popup('')
+                  connections()
+                }}
+              >
+                <SlidersHorizontal />
+                프로바이더 관리
+              </button>
             </div>
           )}
           {menu === 'agent' && (
@@ -380,7 +436,11 @@ export function Pane({
                   }
                 >
                   @{a.name}
-                  <small>{a.model || providers[a.provider]}</small>
+                  <small>
+                    {[label(a.provider), modelName(a.provider, a.model), effortName(a.effort)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
                 </button>
               ))}
               <button
@@ -434,15 +494,28 @@ export function Pane({
             </button>
             <button
               title="모델 선택"
+              aria-expanded={menu === 'model'}
               className="modelbutton"
               onClick={() => popup(menu === 'model' ? '' : 'model')}
             >
-              <b>{current.model || providers[current.provider]}</b>
+              <b title={[connection.name, selectedModel].filter(Boolean).join(' · ')}>
+                {connection.name}
+                {selectedModel && ' · ' + selectedModel}
+              </b>
               <ChevronDown />
             </button>
+            {available && model && (
+              <ChatEffort
+                key={connection.id}
+                connection={connection}
+                model={model}
+                value={current.effort}
+                change={(effort) => setModel({ provider: connection.id, model, effort })}
+              />
+            )}
             <div className="grow" />
             <button
-              disabled={current.provider !== 'codex' || auto}
+              disabled={connection.kind !== 'codex' || auto}
               className={write ? 'warning' : ''}
               title="Codex 단독 요청에 한해 작업 폴더에 쓰기 허용"
               onClick={() => edit(!write)}
@@ -473,20 +546,20 @@ export function Pane({
         <div className="under">
           <span>
             {next ||
-              (!available
-                ? providers[current.provider] + ' CLI 미설치'
-                : write
-                  ? '이 요청에서 파일 변경 가능'
-                  : '프로젝트 에이전트 ' + p.agents.length + '개')}
+              (!available ? (
+                <button onClick={connections}>
+                  {connection.name} {connection.enabled ? 'CLI 미설치' : '사용 꺼짐'} · 설정
+                </button>
+              ) : write ? (
+                '이 요청에서 파일 변경 가능'
+              ) : (
+                '프로젝트 에이전트 ' + p.agents.length + '개'
+              ))}
           </span>
           <span>Enter 전송 · ⇧ Enter 줄바꿈</span>
         </div>
       </div>
-      {terminal && (
-        <Suspense>
-          <Console p={p} close={() => toggleTerm(false)} />
-        </Suspense>
-      )}
+      {bottom}
     </section>
   )
 }

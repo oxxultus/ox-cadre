@@ -12,6 +12,7 @@ const LIMIT: usize = 512 * 1024;
 struct Log {
     bytes: VecDeque<u8>,
     end: usize,
+    closed: bool,
 }
 pub struct Terminal {
     master: Box<dyn MasterPty + Send>,
@@ -29,9 +30,12 @@ pub fn size(rows: u16, cols: u16) -> PtySize {
 }
 impl Terminal {
     pub fn open(path: &str, sz: PtySize) -> Result<Self> {
-        let pair = native_pty_system().openpty(sz)?;
         let mut cmd = CommandBuilder::new(std::env::var("SHELL").unwrap_or("/bin/sh".into()));
         cmd.cwd(path);
+        Self::spawn(cmd, sz)
+    }
+    pub fn spawn(mut cmd: CommandBuilder, sz: PtySize) -> Result<Self> {
+        let pair = native_pty_system().openpty(sz)?;
         cmd.env("TERM", "xterm-256color");
         let mut reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
@@ -47,6 +51,7 @@ impl Terminal {
                 let excess = l.bytes.len().saturating_sub(LIMIT);
                 l.bytes.drain(..excess);
             }
+            data.lock().unwrap().closed = true;
         });
         Ok(Self {
             master: pair.master,
@@ -66,8 +71,13 @@ impl Terminal {
             .copied()
             .collect::<Vec<_>>();
         let next = from + bytes.len();
-        let done = next == log.end && self.child.try_wait()?.is_some();
-        Ok(json!({"bytes":bytes,"next":next,"done":done}))
+        let status = if log.closed {
+            self.child.try_wait()?
+        } else {
+            None
+        };
+        let done = next == log.end && status.is_some();
+        Ok(json!({"bytes":bytes,"next":next,"done":done,"success":status.map(|s|s.success())}))
     }
     pub fn write(&mut self, text: &str) -> Result<()> {
         ensure!(text.len() <= 65536, "터미널 입력이 너무 깁니다.");

@@ -1,11 +1,14 @@
-use crate::{App, store::*};
+use crate::{
+    App,
+    providers::{Kind, Provider, check_selection},
+    store::*,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::HashSet, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
     task::JoinSet,
     time::timeout,
 };
@@ -15,9 +18,14 @@ use tokio::{
 pub struct Request {
     project: String,
     thread: Option<String>,
+    root: Option<String>,
+    #[serde(default)]
+    links: Vec<LinkedItem>,
     prompt: String,
     provider: String,
     model: String,
+    #[serde(default)]
+    effort: Option<String>,
     #[serde(default)]
     automatic: bool,
     #[serde(default)]
@@ -25,24 +33,23 @@ pub struct Request {
 }
 #[derive(Clone)]
 struct Actor {
+    connection: Provider,
     profile: Profile,
     context: String,
     servers: Vec<Server>,
 }
 impl Actor {
-    fn new(profile: Profile, project: &Project, db: &Store) -> Result<Self> {
+    fn new(mut profile: Profile, project: &Project, db: &Store) -> Result<Self> {
+        let connection = db.config.provider(&profile.provider)?.clone();
+        if profile.model.is_empty() {
+            profile.model = connection.model.clone();
+        }
+        if profile.effort.is_none() {
+            profile.effort = connection.efforts.get(&profile.model).cloned();
+        }
+        check_selection(connection.kind, &profile.model, profile.effort.as_deref())?;
         ensure!(
-            matches!(profile.provider.as_str(), "codex" | "claude" | "gemini"),
-            "지원하지 않는 제공자입니다."
-        );
-        ensure!(
-            !profile.model.starts_with('-')
-                && profile.model.len() <= 160
-                && !profile.model.contains(char::is_whitespace),
-            "모델 ID를 확인하세요."
-        );
-        ensure!(
-            profile.provider != "gemini" || profile.servers.is_empty(),
+            connection.kind != Kind::Gemini || profile.servers.is_empty(),
             "Gemini에는 Cadre MCP 연결을 지정할 수 없습니다."
         );
         let mut context = profile.instructions.clone();
@@ -61,6 +68,7 @@ impl Actor {
             .cloned()
             .collect();
         Ok(Self {
+            connection,
             profile,
             context,
             servers,
@@ -122,6 +130,7 @@ pub fn launch(app: Arc<App>, r: Request) -> Result<String> {
         Profile {
             provider: r.provider,
             model: r.model,
+            effort: r.effort,
             name: String::new(),
             ..p.base.clone()
         },
@@ -172,7 +181,7 @@ pub fn launch(app: Arc<App>, r: Request) -> Result<String> {
         "한 번에 최대 4명까지 호출할 수 있습니다."
     );
     ensure!(
-        !r.write || (mode == Mode::Direct && main.profile.provider == "codex"),
+        !r.write || (mode == Mode::Direct && main.connection.kind == Kind::Codex),
         "파일 수정은 Codex 단독 실행에서만 허용됩니다."
     );
     let mut chat = match r.thread.as_deref() {
@@ -184,6 +193,17 @@ pub fn launch(app: Arc<App>, r: Request) -> Result<String> {
         },
     };
     ensure!(chat.project == p.id, "다른 프로젝트의 대화입니다.");
+    let root = if r.thread.is_some() {
+        let saved = db.chat_root(&chat.id)?.unwrap_or_else(|| p.id.clone());
+        ensure!(
+            r.root.as_ref().is_none_or(|id| id == &saved),
+            "대화의 작업 폴더가 변경됐습니다. 다시 확인하세요."
+        );
+        saved
+    } else {
+        r.root.unwrap_or_else(|| p.id.clone())
+    };
+    let path = p.root(&root)?.to_owned();
     ensure!(
         chat.turns.last().is_none_or(|t| t.status != "running"),
         "답변이 진행 중입니다."
@@ -204,7 +224,7 @@ pub fn launch(app: Arc<App>, r: Request) -> Result<String> {
         );
     }
     let job = Job {
-        path: p.path.clone(),
+        path,
         main: main.clone(),
         agents: actors,
         mode,
@@ -215,11 +235,16 @@ pub fn launch(app: Arc<App>, r: Request) -> Result<String> {
         prompt,
         provider: main.profile.provider,
         model: main.profile.model,
+        effort: main.profile.effort,
         status: "running".into(),
         answers: vec![],
         summary: String::new(),
     });
-    db.save(&chat)?;
+    if r.thread.is_none() {
+        db.begin_chat(&chat, &root, &r.links)?;
+    } else {
+        db.save(&chat)?;
+    }
     let id = chat.id.clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.cancels.lock().unwrap().insert(id.clone(), tx);
@@ -273,6 +298,10 @@ fn plan(text: &str, agents: &[Actor]) -> Result<Vec<(Actor, String)>> {
 
 async fn execute(app: &App, chat: &mut Chat, job: Job) -> Result<()> {
     let prompt = chat.turns.last().unwrap().prompt.clone();
+    if job.mode == Mode::Plan || (job.mode == Mode::Mentions && job.agents.len() > 1) {
+        app.check_effort(&job.main.connection, &job.main.profile)
+            .await?;
+    }
     let tasks = match job.mode {
         Mode::Direct => vec![(job.main.clone(), prompt.clone())],
         Mode::Mentions => job
@@ -316,6 +345,9 @@ async fn execute(app: &App, chat: &mut Chat, job: Job) -> Result<()> {
         }
     };
     let parallel = tasks.len() > 1;
+    for (actor, _) in &tasks {
+        app.check_effort(&actor.connection, &actor.profile).await?;
+    }
     let mut set = JoinSet::new();
     for (i, (a, task)) in tasks.into_iter().enumerate() {
         let desc = if job.mode == Mode::Plan {
@@ -327,6 +359,7 @@ async fn execute(app: &App, chat: &mut Chat, job: Job) -> Result<()> {
             name: a.label(),
             provider: a.profile.provider.clone(),
             model: a.profile.model.clone(),
+            effort: a.profile.effort.clone(),
             task: desc,
             status: "running".into(),
             text: String::new(),
@@ -416,8 +449,8 @@ async fn invoke(
     write: bool,
     tools: bool,
 ) -> Result<String> {
-    let provider = &a.profile.provider;
-    let mut cmd = Command::new(provider);
+    let provider = a.connection.kind.command();
+    let mut cmd = a.connection.command()?;
     if provider == "codex" {
         cmd.arg("exec");
     }
@@ -425,8 +458,11 @@ async fn invoke(
         cmd.args(["--model", &a.profile.model]);
     }
     let servers = if tools { &a.servers[..] } else { &[] };
-    match provider.as_str() {
+    match provider {
         "codex" => {
+            if let Some(level) = &a.profile.effort {
+                cmd.args(["-c", &format!("model_reasoning_effort={}", json!(level))]);
+            }
             cmd.args([
                 "--ignore-user-config",
                 "--ephemeral",
@@ -452,6 +488,10 @@ async fn invoke(
             cmd.arg("-");
         }
         "claude" => {
+            if let Some(level) = &a.profile.effort {
+                cmd.env_remove("CLAUDE_CODE_EFFORT_LEVEL")
+                    .args(["--effort", level]);
+            }
             cmd.args([
                 "--print",
                 "--no-session-persistence",

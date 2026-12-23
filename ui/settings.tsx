@@ -1,4 +1,6 @@
-import { useId, useState, useRef, useEffect, type ReactNode } from 'react'
+import { Skeleton } from './skeleton'
+import { ModelField } from './models'
+import { useState, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -17,7 +19,6 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import {
-  providers,
   rpc,
   message,
   toggle,
@@ -26,7 +27,7 @@ import {
   type Skill,
   type Snapshot,
   type Workspace,
-  type Provider,
+  type ModelSelection,
 } from './api'
 
 export function Modal({
@@ -38,14 +39,8 @@ export function Modal({
   children: ReactNode
   close: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const el = ref.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   return (
-    <dialog ref={ref} onCancel={close} aria-label={title}>
+    <section className="settingsPage" aria-label={title}>
       <div className="dialogTitle">
         <h2>{title}</h2>
         <button aria-label="닫기" onClick={close}>
@@ -53,7 +48,7 @@ export function Modal({
         </button>
       </div>
       {children}
-    </dialog>
+    </section>
   )
 }
 function Failure({ error }: { error: string }) {
@@ -63,7 +58,7 @@ function Failure({ error }: { error: string }) {
     </div>
   ) : null
 }
-type Common = { data: Snapshot; close: () => void; refresh: () => Promise<unknown> }
+export type Common = { data: Snapshot; close: () => void; refresh: () => Promise<unknown> }
 export function Spaces({
   data,
   active,
@@ -71,7 +66,8 @@ export function Spaces({
   close,
   refresh,
 }: Common & { active: Workspace; select: (id: string) => void }) {
-  const [spaces, setSpaces] = useState(data.config.workspaces)
+  const [original] = useState(data.config.workspaces)
+  const [spaces, setSpaces] = useState(original)
   const [selected, choose] = useState(active.id)
   const w = spaces.find((v) => v.id === selected)!
   const [error, fail] = useState('')
@@ -80,7 +76,10 @@ export function Spaces({
     setSpaces(spaces.map((s) => (s === w ? { ...w, ...delta } : s)))
   function add() {
     const id = crypto.randomUUID()
-    setSpaces([...spaces, { id, name: '작업공간 ' + (spaces.length + 1), projects: [], panes: [] }])
+    setSpaces([
+      ...spaces,
+      { id, name: '프로젝트 그룹 ' + (spaces.length + 1), projects: [], panes: [] },
+    ])
     choose(id)
   }
   const reorder = (i: number, j: number) => {
@@ -99,8 +98,8 @@ export function Spaces({
     }
   }
   return (
-    <Modal title="작업공간 편집" close={close}>
-      <div className="dialogBody">
+    <Modal title="프로젝트 그룹 편집" close={close}>
+      <div className="dialogBody" data-unsaved={spaces !== original}>
         <div className="row">
           <select value={w.id} onChange={(e) => choose(e.target.value)}>
             {spaces.map((x) => (
@@ -110,7 +109,7 @@ export function Spaces({
             ))}
           </select>
           <button className="outline" onClick={add}>
-            <Plus />새 작업공간
+            <Plus />새 프로젝트 그룹
           </button>
         </div>
         <label>
@@ -171,7 +170,7 @@ export function Spaces({
             }}
           >
             <Trash2 />
-            작업공간만 삭제
+            프로젝트 그룹만 삭제
           </button>
         )}
         <Failure error={error} />
@@ -188,46 +187,61 @@ export function Spaces({
 export function Model({
   value,
   update,
-  available,
+  data,
+  finish,
 }: {
-  value: Pick<Profile, 'provider' | 'model'>
-  update: (v: { provider: Provider; model: string }) => void
-  available: Provider[]
+  finish?: () => void
+  value: ModelSelection
+  update: (v: ModelSelection) => void
+  data: Snapshot
 }) {
-  const choices = useId()
-  const aliases = { claude: ['sonnet', 'opus', 'haiku'], gemini: ['auto'], codex: [] }
+  const entries = data.config.providers.entries
+  const current = entries.find((p) => p.id === value.provider)!
   return (
     <div className="modelrow">
       <select
         aria-label="제공자"
         value={value.provider}
-        onChange={(e) => update({ provider: e.target.value as Provider, model: '' })}
+        onChange={(e) => {
+          update({ provider: e.target.value, model: '', effort: null })
+        }}
       >
-        {(Object.keys(providers) as Provider[]).map((p) => (
-          <option value={p} key={p}>
-            {providers[p]}
-            {available.includes(p) ? '' : ' · 미설치'}
-          </option>
-        ))}
+        {entries
+          .filter((p) => p.enabled || p.id === value.provider)
+          .map((p) => (
+            <option value={p.id} key={p.id} disabled={!p.enabled}>
+              {p.name}
+              {!p.enabled ? ' · 꺼짐' : data.providers.includes(p.id) ? '' : ' · 미설치'}
+            </option>
+          ))}
       </select>
-      <datalist id={choices}>
-        {aliases[value.provider].map((alias) => (
-          <option key={alias} value={alias} />
-        ))}
-      </datalist>
-      <input
-        list={choices}
-        aria-label="모델 ID"
+      <ModelField
+        key={current.id}
+        connection={current}
         value={value.model}
-        onChange={(e) => update({ provider: value.provider, model: e.target.value })}
-        placeholder="모델 ID · 비우면 CLI 기본값"
+        change={(model) =>
+          update({
+            provider: value.provider,
+            model,
+            effort: model === value.model ? value.effort : null,
+          })
+        }
+        effort={value.effort}
+        changeEffort={
+          finish
+            ? undefined
+            : (effort) =>
+                update({ provider: value.provider, model: value.model || current.model, effort })
+        }
+        finish={finish}
       />
     </div>
   )
 }
 export function Settings({ data, project, close, refresh }: Common & { project: Project }) {
   const [rev] = useState(data.config.rev)
-  const [p, set] = useState(project)
+  const [original] = useState(project)
+  const [p, set] = useState(original)
   const [index, choose] = useState(-1)
   const [error, fail] = useState('')
   const [mcp, setMcp] = useState(JSON.stringify(p.servers, null, 2))
@@ -270,7 +284,13 @@ export function Settings({ data, project, close, refresh }: Common & { project: 
   async function save() {
     try {
       const next = applyServers()
-      if ([next.base, ...next.agents].some((a) => a.provider === 'gemini' && a.servers.length))
+      if (
+        [next.base, ...next.agents].some(
+          (a) =>
+            data.config.providers.entries.find((p) => p.id === a.provider)?.kind === 'gemini' &&
+            a.servers.length,
+        )
+      )
         throw Error('Gemini의 개별 MCP 지정은 아직 지원하지 않습니다.')
       await rpc({
         op: 'configure',
@@ -288,7 +308,10 @@ export function Settings({ data, project, close, refresh }: Common & { project: 
   }
   return (
     <Modal title={p.name + ' · 에이전트와 도구'} close={close}>
-      <div className="dialogBody">
+      <div
+        className="dialogBody"
+        data-unsaved={p !== original || mcp !== JSON.stringify(original.servers, null, 2)}
+      >
         <div className="tabs">
           <button className={index < 0 ? 'selected' : ''} onClick={() => choose(-1)}>
             <Settings2 />
@@ -355,7 +378,7 @@ export function Settings({ data, project, close, refresh }: Common & { project: 
             </button>
           </div>
         )}
-        <Model value={profile} update={update} available={data.providers} />
+        <Model key={index} value={profile} update={update} data={data} />
         <label>
           지침
           <textarea
@@ -495,6 +518,7 @@ export function Skills({ data, close, refresh }: Common) {
           프로젝트 설정에서 역할별로 켜세요.
         </p>
         <Failure error={error} />
+        {busy && !result && <Skeleton label="스킬 검색 중" rows={4} />}
         {result && (
           <>
             <h3>

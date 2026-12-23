@@ -27,11 +27,15 @@ async fn main() -> Result<()> {
     let s = rpc(json!({"op":"overview"})).await?;
     if action == "status" {
         for p in s["config"]["projects"].as_array().unwrap() {
-            println!(
-                "{}\t{}",
-                p["name"].as_str().unwrap(),
-                p["path"].as_str().unwrap()
-            )
+            for folder in std::iter::once(p).chain(p["folders"].as_array().into_iter().flatten()) {
+                let repo = s["repositories"][folder["id"].as_str().unwrap()].as_str();
+                println!(
+                    "{}\t{}{}",
+                    p["name"].as_str().unwrap(),
+                    folder["path"].as_str().unwrap(),
+                    repo.map(|r| format!("\t{r}")).unwrap_or_default()
+                );
+            }
         }
         println!("{} chats", s["chats"].as_array().unwrap().len());
         return Ok(());
@@ -47,13 +51,26 @@ async fn main() -> Result<()> {
         println!("{}", path.display());
         return Ok(());
     }
-    let p = s["config"]["projects"]
-        .as_array()
-        .unwrap()
+    let projects = s["config"]["projects"].as_array().unwrap();
+    let dir = path.to_str().unwrap_or("");
+    let (p, root) = projects
         .iter()
-        .find(|p| p["path"] == path.to_str().unwrap_or(""))
+        .find(|p| p["path"] == dir)
+        .map(|p| (p, &p["id"]))
+        .or_else(|| {
+            projects.iter().find_map(|p| {
+                p["folders"]
+                    .as_array()?
+                    .iter()
+                    .find(|f| f["path"] == dir)
+                    .map(|f| (p, &f["id"]))
+            })
+        })
         .context("프로젝트에서 cadre add를 먼저 실행하세요.")?;
-    let id=rpc(json!({"op":"send","project":p["id"],"prompt":args[1..].join(" "),"provider":p["base"]["provider"],"model":p["base"]["model"]})).await?;
+    let id = rpc(json!({
+        "op":"send", "project": p["id"], "root":root, "prompt": args[1..].join(" "),
+        "provider": p["base"]["provider"], "model": p["base"]["model"], "effort": p["base"]["effort"]
+    })).await?;
     loop {
         let c = rpc(json!({"op":"chat","id":id})).await?;
         let last = c["turns"].as_array().unwrap().last().unwrap();
