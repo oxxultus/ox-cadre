@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+
+app=${1:?Usage: bash scripts/cadre-mac-release.sh /path/to/Cadre.app /new/release/directory}
+out=${2:?Provide a new output directory}
+plist="$app/Contents/Info.plist"
+feed="$app/Contents/Resources/app-update.yml"
+version=$(plutil -extract CFBundleShortVersionString raw "$plist")
+[[ $(basename "$app") == Cadre.app && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == com.oxxultus.cadre.rust ]]
+[[ $(lipo -archs "$app/Contents/MacOS/Cadre") == arm64 ]]
+[[ $(lipo -archs "$app/Contents/Resources/cadre-server") == arm64 ]]
+grep -qx 'provider: github' "$feed"
+grep -qx 'owner: oxxultus' "$feed"
+grep -qx 'repo: ox-cadre' "$feed"
+codesign --verify --deep --strict "$app"
+xcrun stapler validate "$app"
+
+# Hash the final stapled archive, never the ZIP sent for notarization.
+mkdir "$out"
+zip=Cadre-mac-arm64.zip
+ditto -c -k --keepParent "$app" "$out/$zip"
+cd "$out"
+sha512=$(openssl dgst -sha512 -binary "$zip" | openssl base64 -A)
+cat > latest-mac.yml <<EOF
+version: $version
+files:
+  - url: $zip
+    sha512: $sha512
+    size: $(stat -f %z "$zip")
+path: $zip
+sha512: $sha512
+releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
+EOF
+shasum -a 256 "$zip" latest-mac.yml > SHA256SUMS
+shasum -a 256 -c SHA256SUMS

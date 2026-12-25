@@ -1,3 +1,4 @@
+/// <reference types="remark-math" />
 // STOP USING SLOPPY WORKAROUNDS AND REGEX BULLSHIT TO FIX PROBLEMS HERE.
 // Use the parser properly, otherwise we'll end up writing a sloppy regex Markdown
 // parser inside our own Markdown plugins.

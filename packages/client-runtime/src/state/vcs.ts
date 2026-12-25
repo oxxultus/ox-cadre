@@ -527,7 +527,7 @@ export async function readRefExists<E>(
           cwd: target.cwd,
           query: target.name.slice(0, 256),
           includeMatchingRemoteRefs: true,
-          // Only a refresh confirms a ref created outside T3 Code since the last listing.
+          // Only a refresh confirms a ref created outside Cadre since the last listing.
           refresh: cursor === undefined,
           ...(cursor === undefined ? {} : { cursor }),
         },

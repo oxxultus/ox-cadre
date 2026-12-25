@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as NetService from "@t3tools/shared/Net";
 import { expect } from "e2e";
 import * as Deferred from "effect/Deferred";
@@ -9,12 +10,16 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 import { APP_DIR, T3_HOME } from "../e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
 import { prepareHome, SCENARIO_MACHINE_ENV, start } from "./start-app.ts";
 import { makeState, runPromise, test, WEB } from "./t3.ts";
 
-const HOST = "github.scenario.invalid";
+const decodeProject = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
+);
+const HOST = "github.com";
 const SCOPE = "scenario/demo";
 const HOME = `${T3_HOME}-github-issue-links`;
 
@@ -30,10 +35,9 @@ const row = {
   url: "https://" + host + "/" + scope + "/issues/42",
   state: "OPEN", stateReason: null, author: null, createdAt, updatedAt, closedAt: null,
 };
-const empty = { nodes: [], totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null } };
-const links = Array.from({ length: 21 }, (_, i) => ({
+const links = Array.from({ length: 101 }, (_, i) => ({
   number: 100 + i,
-  title: i === 20 ? "Backfill release metadata" : "Fix release check " + (i + 1),
+  title: i === 100 ? "Backfill release metadata" : "Fix release check " + (i + 1),
   url: "https://" + host + "/" + scope + "/pull/" + (100 + i),
   state: "OPEN",
   isDraft: false,
@@ -71,33 +75,28 @@ function page(nodes, query, field, vars) {
   };
 }
 
-const fetchActual = globalThis.fetch;
-globalThis.fetch = async (input, init) => {
-  const request = new Request(input, init);
-  const url = new URL(request.url);
-  if (url.hostname !== host) return fetchActual(input, init);
-  if (url.pathname === "/api/v3/user") return Response.json({ ...viewer, name: null });
-  if (url.pathname !== "/api/graphql") return new Response(null, { status: 404 });
-  const { query, variables = {} } = await request.json();
-  if (/\bsearch\s*\(/.test(query)) {
-    return Response.json({ data: { search: { ...empty, nodes: [
-      { ...row, assignees: empty, labels: empty, comments: { totalCount: 0 } },
-    ] } } });
-  }
-  const repository = {
-    viewerPermission: "WRITE",
-    labels: empty, assignableUsers: empty,
-    issue: {
-      ...row, labels: empty, assignees: empty, body: "Check the release notes.",
-      viewerCanUpdate: true, viewerCanClose: true, viewerCanReopen: false, reactionGroups: [],
-      locked: false, activeLockReason: null, viewerCanComment: true,
-      comments: { nodes: [], totalCount: 0, pageInfo: { hasPreviousPage: false, startCursor: null } },
-      closedByPullRequestsReferences: page(links, query, "closedByPullRequestsReferences", variables),
-      timelineItems: page(timeline, query, "timelineItems", variables),
-    },
+const [command, flag, hostname, path, , query, ...variables] = process.argv.slice(2);
+if (command !== "api" || flag !== "--hostname" || hostname !== host) process.exit(1);
+function response() {
+  const issue = {
+    ...row, node_id: "I42", state: "open", html_url: row.url, user: viewer,
+    labels: [], assignees: [], comments: 0, created_at: createdAt, updated_at: updatedAt,
+    body: "Check the release notes.",
   };
-  return Response.json({ data: { viewer, repository } });
-};
+  if (path === "user") return viewer;
+  if (path === "repos/" + scope) return { permissions: { push: true } };
+  if (path === "repos/" + scope + "/issues/42") return issue;
+  if (path.startsWith("search/issues?")) return { total_count: 1, items: [issue] };
+  if (path !== "graphql") process.exit(1);
+  const vars = Object.fromEntries(variables.filter(x => x.includes("=")).map(x => x.split("=")));
+  const node = {
+    id: "I42", reactionGroups: [],
+    closedByPullRequestsReferences: page(links, query, "closedByPullRequestsReferences", vars),
+    timelineItems: page(timeline, query, "timelineItems", vars),
+  };
+  return { data: vars.cursor ? { node } : { viewer, nodes: [node] } };
+}
+console.log(JSON.stringify(response()));
 `;
 
 function startFixtureServer(webOrigin: string) {
@@ -110,14 +109,12 @@ function startFixtureServer(webOrigin: string) {
       const token = yield* Deferred.make<string>();
       const path = yield* Path.Path;
       const searchPath = (yield* HostProcess.Environment).PATH ?? "";
-      const node = yield* HostProcess.ExecutablePath;
+      writeFakeCli({ directory: path.join(HOME, "bin"), name: "gh", source: upstream });
       const child = yield* start({
         cwd: APP_DIR,
-        command: node,
+        command: cadreServerExecutable,
         args: [
-          `--import=data:text/javascript;base64,${Buffer.from(upstream).toString("base64")}`,
-          "apps/server/src/bin.ts",
-          "serve",
+          "dev",
           "--host",
           "127.0.0.1",
           "--port",
@@ -131,12 +128,10 @@ function startFixtureServer(webOrigin: string) {
           ...SCENARIO_MACHINE_ENV,
           PATH: `${path.join(HOME, "bin")}:${searchPath}`,
           HOME,
-          GH_HOST: HOST,
-          GH_ENTERPRISE_TOKEN: "scenario-only-token",
           T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
         },
         onLine: (line) => {
-          const value = /^Token:\s*(\S+)/.exec(line)?.[1];
+          const value = /^pairingUrl: .*#token=(\S+)/.exec(line)?.[1];
           return value === undefined
             ? Effect.void
             : Deferred.succeed(token, value).pipe(Effect.asVoid);
@@ -173,7 +168,7 @@ test(
         }),
       );
       const added = await runPromise(makeState(HOME).cli(["project", "add", repository]));
-      const projectId = /Added project (\S+) /.exec(added.stdout)?.[1];
+      const { id: projectId } = decodeProject(added.stdout);
       if (!projectId) throw new Error("The fixture project was not added.");
       const { environmentId } = await runPromise(
         HttpClient.get(`${origin}/.well-known/t3/environment`).pipe(
@@ -200,7 +195,7 @@ test(
       await dialog.getByPlaceholder("backend.example.com").fill(origin);
       await dialog.getByPlaceholder("PAIRCODE").fill(token);
       await dialog.getByRole("button", "Add environment").tap();
-      await screen.getByRole("button", "More actions for Scenario").waitFor();
+      await screen.getByRole("button", "More actions for Cadre Rust Workspace").waitFor();
       await app.open(`/issues?${link}`);
 
       await screen.getByRole("button", /Fix release check 20/).waitFor();

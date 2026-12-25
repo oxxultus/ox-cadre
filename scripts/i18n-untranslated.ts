@@ -5,17 +5,17 @@ import * as NodePath from "node:path";
 import { vitePlusCommand } from "./check-changed-command.ts";
 
 const ROOTS = [
-  "apps/web/src",
-  "apps/mobile/src",
-  "apps/mobile-nitro/src",
+  "cadre-desktop/web/src",
+  "cadre-mobile/expo/src",
+  "cadre-mobile/nitro/src",
   "packages/client-runtime/src",
 ];
 const RULE = "no-untranslated-copy";
 // Split these one level deeper; they hold most of each app.
 const SPLIT = new Set([
-  "apps/web/src/components",
-  "apps/mobile/src/features",
-  "apps/mobile-nitro/src/features",
+  "cadre-desktop/web/src/components",
+  "cadre-mobile/expo/src/features",
+  "cadre-mobile/nitro/src/features",
 ]);
 
 const [command, args] = vitePlusCommand([

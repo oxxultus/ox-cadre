@@ -48,7 +48,7 @@ side lists and revokes it in Sharing & access like any other session, and owns i
 ## Hosted web is a client
 
 The hosted web app stores its connection catalog in the browser and connects directly to each
-environment without proxying traffic. A [hosted pairing URL](../../apps/web/src/hostedPairing.ts)
+environment without proxying traffic. A [hosted pairing URL](../../cadre-desktop/web/src/hostedPairing.ts)
 puts the backend target in the query and the pairing secret in the URL fragment so the secret never
 reaches the hosted origin, then strips it from history.
 

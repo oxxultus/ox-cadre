@@ -76,13 +76,13 @@ export function projectCloneProgressSummary(
 
 /** @public */
 export function managedUpdatesMessage(organization: string, resolve: M = mSource): string {
-  return resolve(msg`${{ organization }} manages T3 Code updates.`);
+  return resolve(msg`${{ organization }} manages Cadre updates.`);
 }
 
 /** @public */
 export function managedNightlyDeniedMessage(organization: string, resolve: M = mSource): string {
   return resolve(
-    msg`${{ organization }} manages T3 Code updates. Only stable releases can be installed.`,
+    msg`${{ organization }} manages Cadre updates. Only stable releases can be installed.`,
   );
 }
 
@@ -166,7 +166,7 @@ function managedCapabilityDeniedMessage(
         msg`${{ organization }}'s policy does not allow connecting from other devices.`,
       );
     case "connect":
-      return resolve(msg`${{ organization }}'s policy does not allow T3 Connect.`);
+      return resolve(msg`${{ organization }}'s policy does not allow Cadre Connect.`);
     case "webhookTasks":
       return resolve(msg`${{ organization }}'s policy does not allow webhook tasks.`);
     case "browserCookieImport":
@@ -194,7 +194,7 @@ export function managedCapabilityDenial(
     : undefined;
 }
 
-export const backgroundCompactionDescription = msg`Prepare context while the agent works with ${{ providers: "Codex, Claude, Pi, OpenCode 1.x" }}. For ${{ openCode: "OpenCode 2.3.1+" }}, changes apply the next time T3 Code starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.`;
+export const backgroundCompactionDescription = msg`Prepare context while the agent works with ${{ providers: "Codex, Claude, Pi, OpenCode 1.x" }}. For ${{ openCode: "OpenCode 2.3.1+" }}, changes apply the next time Cadre starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.`;
 
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | Msg> = {
   default: msg("Use default"),
@@ -218,7 +218,7 @@ const BROWSER_IMPORT_FAILURE_MESSAGES: Record<BrowserImportFailureReason, string
     "No encryption key in your Keychain. Sign in to that browser once, then retry.",
   ),
   needsFullDiskAccess: msg(
-    "Give T3 Code Full Disk Access in System Settings → Privacy & Security, then retry.",
+    "Give Cadre Full Disk Access in System Settings → Privacy & Security, then retry.",
   ),
   browserRunning: msg("Quit the browser first so its cookie database can be read."),
   unsupportedPlatform: msg("Importing from this browser isn't possible on this platform."),

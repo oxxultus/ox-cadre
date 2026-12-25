@@ -32,7 +32,7 @@ const BASE_WEB_PORT = 5733;
 const MAX_HASH_OFFSET = 3000;
 const MAX_PORT = 65535;
 const DESKTOP_DEV_LOOPBACK_HOST = "127.0.0.1";
-// Vite binds this numeric loopback (apps/web/vite.config.ts). Announcing `localhost` could send
+// Vite binds this numeric loopback (cadre-desktop/web/vite.config.ts). Announcing `localhost` could send
 // the browser, and its pairing token, to another account's listener on the other family.
 const DEV_WEB_LOOPBACK_HOST = "127.0.0.1";
 // Browsers block these ports before networking even when curl accepts them.
@@ -83,21 +83,21 @@ const MODE_ARGS = {
     "run",
     "--filter=@t3tools/contracts",
     "--filter=@t3tools/web",
-    "--filter=t3",
+    "--filter=@cadre/server",
     "--parallel",
     "dev",
   ],
-  "dev:server": ["run", "--filter=t3", "dev"],
+  "dev:server": ["run", "--filter=@cadre/server", "dev"],
   "dev:web": ["run", "--filter=@t3tools/web", "dev"],
   "dev:desktop": ["run", "--filter=@t3tools/desktop", "--filter=@t3tools/web", "dev"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
 
-// `--built`: the web package rebuilds into apps/web/dist and the backend serves
+// `--built`: the web package rebuilds into cadre-desktop/web/dist and the backend serves
 // it, so no Vite dev server runs.
 const BUILT_DEV_ARGS = [
   "run",
   "--filter=@t3tools/web",
-  "--filter=t3",
+  "--filter=@cadre/server",
   "--parallel",
   "dev:built",
 ] as const;
@@ -360,7 +360,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
 
   if (!isDesktopMode) {
     output.CADRE_PORT = String(serverPort);
-    // An inherited HOST pins Vite's HMR socket via explicitHost in apps/web/vite.config.ts.
+    // An inherited HOST pins Vite's HMR socket via explicitHost in cadre-desktop/web/vite.config.ts.
     // Only desktop mode should set it.
     delete output.HOST;
     if (mode === "dev" || mode === "dev:web") {
@@ -632,23 +632,26 @@ export const resolveModePortOffsets = Effect.fn("dev-runner.resolveModePortOffse
 
 /** Best effort: a failed first-start step warns, and dev still starts. */
 const runRepoScript = Effect.fn("dev-runner.runRepoScript")(function* (
-  script: string,
+  command: string,
   args: ReadonlyArray<string>,
   env: NodeJS.ProcessEnv,
 ) {
   const path = yield* Path.Path;
   const repoRoot = path.dirname(import.meta.dirname);
-  const exitCode = yield* ChildProcess.make(
-    yield* HostProcess.ExecutablePath,
-    [path.join(repoRoot, script), ...args],
-    { cwd: repoRoot, stdin: "ignore", stdout: "inherit", stderr: "inherit", env, extendEnv: false },
-  ).pipe(
+  const exitCode = yield* ChildProcess.make(command, args, {
+    cwd: repoRoot,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+    env,
+    extendEnv: false,
+  }).pipe(
     Effect.flatMap((child) => child.exitCode),
     Effect.scoped,
     Effect.orElseSucceed(() => -1),
   );
   if (exitCode !== 0) {
-    yield* Effect.logWarning(`[dev-runner] ${script} failed; starting anyway.`);
+    yield* Effect.logWarning(`[dev-runner] ${command} failed; starting anyway.`);
   }
 });
 
@@ -668,42 +671,39 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
 
   if (input.worktreeHome !== undefined && input.mode !== "dev:web") {
-    const stateDir = path.join(input.worktreeHome, "userdata");
-    for (const name of ["statev2.sqlite", "state.sqlite"]) {
-      const file = path.join(stateDir, name);
-      const info = yield* fs.stat(file).pipe(Effect.option);
-      if (Option.isSome(info) && Number(info.value.size) > LARGE_DEV_DATABASE_BYTES) {
-        yield* Effect.logWarning(
-          `[dev-runner] ${file} is ${Math.round(Number(info.value.size) / 1024 / 1024)} MB. With the dev server stopped, \`vp run migrate-dev-db\` rebuilds statev2.sqlite as a small copy of recent data.`,
-        );
-      }
-    }
+    const stateDir = path.join(input.worktreeHome, "rust-preview");
     const source = path.join(
       yield* HostProcess.HomeDirectory,
       ".cadre",
       "userdata",
       "statev2.sqlite",
     );
-    // A V1 state.sqlite counts as data too: the server imports it only while
-    // statev2.sqlite is missing, so seeding would hide it.
-    if (
-      input.seed &&
-      !(yield* exists(path.join(stateDir, "statev2.sqlite"))) &&
-      !(yield* exists(path.join(stateDir, "state.sqlite")))
-    ) {
+    if (input.seed && !(yield* exists(path.join(stateDir, "workspace.sqlite")))) {
       const info = yield* fs.stat(source).pipe(Effect.option);
       if (Option.isSome(info)) {
         if (Number(info.value.size) > LARGE_DEV_DATABASE_BYTES) {
           yield* Effect.logWarning(
-            `[dev-runner] ${source} exceeds 500 MiB; skipping automatic database seeding and starting with an empty database. Run \`vp run migrate-dev-db\` manually with dev stopped if needed; it may use substantial disk space before pruning.`,
+            `[dev-runner] ${source} exceeds 500 MiB; skipping automatic database seeding and starting with an empty database. Run \`vp run migrate-dev-db\` manually with dev stopped if needed; it may use substantial temporary disk space.`,
           );
         } else {
           yield* Effect.logInfo(
             `[dev-runner] seeding ${input.worktreeHome} from ${source} (read-only). --no-seed or T3CODE_DEV_SEED=0 skips this.`,
           );
           yield* runRepoScript(
-            "apps/server/scripts/migrate-dev-db.ts",
-            ["--base-dir", input.worktreeHome, "--source", source],
+            "cargo",
+            [
+              "run",
+              "--quiet",
+              "--locked",
+              "--manifest-path",
+              "cadre-server/Cargo.toml",
+              "--",
+              "migrate-dev-db",
+              "--base-dir",
+              input.worktreeHome,
+              "--source",
+              source,
+            ],
             input.env,
           );
         }
@@ -749,9 +749,15 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
 
   if (
     input.mode !== "dev:server" &&
-    !(yield* exists(path.join(repoRoot, "apps/web/node_modules/.vite/deps/_metadata.json")))
+    !(yield* exists(
+      path.join(repoRoot, "cadre-desktop/web/node_modules/.vite/deps/_metadata.json"),
+    ))
   ) {
-    yield* runRepoScript("apps/web/scripts/warm-dep-cache.ts", [], input.env);
+    yield* runRepoScript(
+      yield* HostProcess.ExecutablePath,
+      ["cadre-desktop/web/scripts/warm-dep-cache.ts"],
+      input.env,
+    );
   }
 });
 
@@ -1020,7 +1026,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   t3Home: Flag.String("home-dir").pipe(
     Flag.withDescription(
-      "Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to CADRE_HOME). Inside a git worktree this defaults to that worktree's own .cadre so dev state stays off the shared home.",
+      "Explicit T3 Code data directory; runtime state is stored under rust-preview (equivalent to CADRE_HOME). Inside a git worktree this defaults to that worktree's own .cadre so dev state stays off the shared home.",
     ),
     Flag.optional,
     Flag.map(Option.getOrUndefined),

@@ -18,11 +18,10 @@ const TEST_EXCLUDE = [
 // Directories whose tests belong to a package's own test config. desktop also
 // owns the kde-snap-shot tests through its `include`.
 const TEST_CONFIG_PACKAGES = [
-  "apps/desktop",
-  "apps/mobile",
-  "apps/mobile-nitro",
-  "apps/server",
-  "apps/web",
+  "cadre-desktop/electron",
+  "cadre-mobile/expo",
+  "cadre-mobile/nitro",
+  "cadre-desktop/web",
   "packages/client-runtime",
 ];
 
@@ -37,7 +36,7 @@ const ownedTestProjects = await (async () => {
   const files = isRepoRootTestRun ? await cliTestFiles() : undefined;
   if (!files) return undefined;
   const owner = (file: string) => {
-    if (file.startsWith("native/kde-snap-shot/")) return "apps/desktop";
+    if (file.startsWith("native/kde-snap-shot/")) return "cadre-desktop/electron";
     return TEST_CONFIG_PACKAGES.find((dir) => file.startsWith(`${dir}/`)) ?? "root";
   };
   return new Set(files.map(owner));
@@ -104,7 +103,7 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
     "GitPullRequestCreateArrowIcon",
   ],
   message:
-    "Pick a glyph by meaning from PullRequestGlyph in apps/web/src/components/pullRequest/pullRequestIcons.tsx so every surface draws the same pull request the same way.",
+    "Pick a glyph by meaning from PullRequestGlyph in cadre-desktop/web/src/components/pullRequest/pullRequestIcons.tsx so every surface draws the same pull request the same way.",
 };
 
 // Vite+ supports remote configuration before its published types include it.
@@ -286,21 +285,20 @@ export const lintIgnorePatterns = [
   "**/routeTree.gen.ts",
   "**/*.graphql.ts",
   "packages/source-control-github/schema/**",
-  "apps/server/schema/**",
-  "apps/mobile/android/**",
-  "apps/mobile/ios/**",
-  "apps/mobile/uniwind-types.d.ts",
+  "cadre-mobile/expo/android/**",
+  "cadre-mobile/expo/ios/**",
+  "cadre-mobile/expo/uniwind-types.d.ts",
   // These re-export nitrogen output, which exists only after a native prepare.
-  "apps/mobile-nitro/Modules/**/*.nitro.ts",
+  "cadre-mobile/nitro/Modules/**/*.nitro.ts",
 ];
 
 // Registered always so a disable comment for intentional English counts as used.
 // `vp run i18n:untranslated` runs it alone through vite.i18n-audit.config.ts.
 export const untranslatedCopy = {
   files: [
-    "apps/web/src/**",
-    "apps/mobile/src/**",
-    "apps/mobile-nitro/src/**",
+    "cadre-desktop/web/src/**",
+    "cadre-mobile/expo/src/**",
+    "cadre-mobile/nitro/src/**",
     "packages/client-runtime/src/**",
   ],
   excludeFiles: [
@@ -308,7 +306,7 @@ export const untranslatedCopy = {
     "**/{test,testkit,testing,fixtures}/**",
     "**/*.test-fixtures.ts",
     "**/{test-fixtures,*TestFixtures}.ts",
-    "apps/mobile/src/features/development/**",
+    "cadre-mobile/expo/src/features/development/**",
     "packages/client-runtime/src/rpc/**",
   ],
   rules: { "t3code/no-untranslated-copy": "error" as const },
@@ -323,7 +321,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "~": NodeURL.fileURLToPath(new URL("./apps/web/src", import.meta.url)),
+      "~": NodeURL.fileURLToPath(new URL("./cadre-desktop/web/src", import.meta.url)),
     },
   },
   test: {
@@ -405,16 +403,15 @@ export default defineConfig({
       "**/routeTree.gen.ts",
       "**/*.graphql.ts",
       "packages/source-control-github/schema/**",
-      "apps/server/schema/**",
-      "apps/mobile/android/**",
-      "apps/mobile/ios/**",
-      "apps/mobile/uniwind-types.d.ts",
+      "cadre-mobile/expo/android/**",
+      "cadre-mobile/expo/ios/**",
+      "cadre-mobile/expo/uniwind-types.d.ts",
       // Vendored and generated C.
-      "apps/mobile/modules/t3-highlights/Vendor/**",
-      "apps/mobile/modules/t3-highlights/cpp/generated/**",
-      "apps/mobile/modules/t3-highlights/nitrogen/generated/**",
-      "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
-      "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
+      "cadre-mobile/expo/modules/t3-highlights/Vendor/**",
+      "cadre-mobile/expo/modules/t3-highlights/cpp/generated/**",
+      "cadre-mobile/expo/modules/t3-highlights/nitrogen/generated/**",
+      "cadre-mobile/nitro/Modules/T3Highlights/lexer/Vendor/**",
+      "cadre-mobile/nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
     ],
     sortPackageJson: {},
@@ -427,7 +424,11 @@ export default defineConfig({
       },
       {
         // Short messages on one line. Collapsing also undoes the indentation `gt generate` writes.
-        files: ["apps/*/src/i18n/translations/*.json"],
+        files: [
+          "apps/*/src/i18n/translations/*.json",
+          "cadre-desktop/*/src/i18n/translations/*.json",
+          "cadre-mobile/*/src/i18n/translations/*.json",
+        ],
         options: {
           printWidth: 320,
           objectWrap: "collapse",
@@ -582,9 +583,9 @@ export default defineConfig({
       {
         // The clients have no Effect platform layer to supply these.
         files: [
-          "apps/web/**",
-          "apps/mobile/**",
-          "apps/mobile-nitro/**",
+          "cadre-desktop/web/**",
+          "cadre-mobile/expo/**",
+          "cadre-mobile/nitro/**",
           "packages/terminal-ghostty/**",
         ],
         rules: {
@@ -597,10 +598,10 @@ export default defineConfig({
       },
       {
         files: [
-          "apps/mobile/scripts/*.{ts,mts}",
-          "apps/mobile/fingerprint.config.js",
-          "apps/mobile/**/*.test.{ts,tsx}",
-          "apps/mobile/**/*.test-support.ts",
+          "cadre-mobile/expo/scripts/*.{ts,mts}",
+          "cadre-mobile/expo/fingerprint.config.js",
+          "cadre-mobile/expo/**/*.test.{ts,tsx}",
+          "cadre-mobile/expo/**/*.test-support.ts",
         ],
         rules: { "effecttsgo/node-builtin-import": "off" },
       },
@@ -614,25 +615,38 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
-        files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
+        files: [
+          "cadre-desktop/web/src/**",
+          "cadre-mobile/expo/src/**",
+          "cadre-desktop/electron/src/**",
+        ],
         // Users still pick their own project icon from the full Lucide set.
-        excludeFiles: ["apps/web/src/projectIconOptions.ts"],
+        excludeFiles: ["cadre-desktop/web/src/projectIconOptions.ts"],
         rules: { "t3code/no-sparkles-icon": "error" },
       },
       {
-        files: ["apps/web/**/*.test.{ts,tsx}"],
+        files: ["cadre-desktop/web/**/*.test.{ts,tsx}"],
         rules: { "t3code/require-disposable-render": "error" },
       },
       {
-        files: ["apps/web/src/**/*.browser.test.{ts,tsx}"],
+        files: ["cadre-desktop/web/src/**/*.browser.test.{ts,tsx}"],
         rules: { "t3code/no-frame-waits-in-browser-tests": "error" },
       },
       {
-        files: ["apps/**/src/**", "packages/**/src/**"],
+        files: [
+          "apps/**/src/**",
+          "cadre-desktop/**/src/**",
+          "cadre-mobile/**/src/**",
+          "packages/**/src/**",
+        ],
         rules: { "t3code/no-dom-test-environment": "error" },
       },
       {
-        files: ["packages/client-runtime/src/state/**", "apps/{web,mobile,desktop}/src/**"],
+        files: [
+          "packages/client-runtime/src/state/**",
+          "cadre-desktop/*/src/**",
+          "cadre-mobile/expo/src/**",
+        ],
         rules: { "t3code/no-rpc-permission-bypass": ["error", { allowRawClientAccess: false }] },
       },
       {
@@ -649,10 +663,10 @@ export default defineConfig({
       },
       {
         files: [
-          "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
-          "apps/mobile/src/features/updates/app-updates.ts",
-          "apps/web/src/components/device/DevicePhoneViewport.tsx",
-          "apps/web/src/components/device/DeviceDuoViewport.tsx",
+          "cadre-desktop/web/src/components/settings/AuthorizedClientsSettings.tsx",
+          "cadre-mobile/expo/src/features/updates/app-updates.ts",
+          "cadre-desktop/web/src/components/device/DevicePhoneViewport.tsx",
+          "cadre-desktop/web/src/components/device/DeviceDuoViewport.tsx",
         ],
         rules: { "t3code/no-rpc-permission-bypass": ["error", { allowRawClientAccess: true }] },
       },
@@ -680,22 +694,8 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/server/src/mcp/McpHttpServer.ts"],
-        rules: { "t3code/no-raw-mcp-registration": "off" },
-      },
-      {
-        // The client RPC, the layer that builds it, and the tests that stand in for a person.
-        files: [
-          "apps/server/src/ws.ts",
-          "apps/server/src/server.ts",
-          "apps/server/src/ws.test.ts",
-          "apps/server/src/workspace/TaskFolders.testkit.ts",
-        ],
-        rules: { "t3code/no-layout-command-approval-writes": "off" },
-      },
-      {
-        files: ["apps/web/src/**"],
-        excludeFiles: ["apps/web/src/components/ui/**"],
+        files: ["cadre-desktop/web/src/**"],
+        excludeFiles: ["cadre-desktop/web/src/components/ui/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
@@ -707,7 +707,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/web/src/components/pullRequest/pullRequestIcons.tsx"],
+        files: ["cadre-desktop/web/src/components/pullRequest/pullRequestIcons.tsx"],
         rules: { "eslint/no-restricted-imports": ["error", { paths: RESTRICTED_IMPORT_PATHS }] },
       },
       {
@@ -768,7 +768,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/server/src/**", "packages/source-control-*/src/server/**"],
+        files: ["packages/source-control-*/src/server/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
@@ -791,49 +791,54 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/mobile/src/**"],
+        files: ["cadre-mobile/expo/src/**"],
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": "error",
           "t3code/require-registered-list-scroll": "error",
         },
       },
       {
-        files: ["apps/mobile/src/**"],
+        files: ["cadre-mobile/expo/src/**"],
         excludeFiles: [
-          "apps/mobile/src/components/ui/AppSymbol.tsx",
-          "apps/mobile/src/components/ui/AppSymbol.android.tsx",
-          "apps/mobile/src/features/pull-requests/pullRequestGlyphs.ts",
+          "cadre-mobile/expo/src/components/ui/AppSymbol.tsx",
+          "cadre-mobile/expo/src/components/ui/AppSymbol.android.tsx",
+          "cadre-mobile/expo/src/features/pull-requests/pullRequestGlyphs.ts",
         ],
         rules: { "t3code/no-mobile-pull-request-glyph-literals": "error" },
       },
       {
-        files: ["apps/mobile/src/**"],
+        files: ["cadre-mobile/expo/src/**"],
         excludeFiles: ["**/*.test.{ts,tsx}"],
         rules: { "t3code/no-ambiguous-detail-navigation": "error" },
       },
       {
         // Raw ResizeObserver state commits miss the paint; observeResize flushes derived layout together.
-        files: ["apps/web/src/**"],
+        files: ["cadre-desktop/web/src/**"],
         excludeFiles: [
-          "apps/web/src/lib/observeResize.ts",
+          "cadre-desktop/web/src/lib/observeResize.ts",
           "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
         rules: { "t3code/no-raw-resize-observer": "error" },
       },
       {
-        files: ["apps/web/src/**"],
+        files: ["cadre-desktop/web/src/**"],
         rules: { "shadcn/no-unknown-classes": "error" },
       },
       {
-        files: ["apps/web/src/**"],
+        files: ["cadre-desktop/web/src/**"],
         rules: { "t3code/no-outset-state-indicators": "error" },
       },
       {
-        files: ["apps/web/src/**"],
+        files: ["cadre-desktop/web/src/**"],
         rules: { "t3code/max-settings-description-length": "error" },
       },
       {
-        files: ["apps/*/src/**", "packages/*/src/**"],
+        files: [
+          "apps/*/src/**",
+          "cadre-desktop/*/src/**",
+          "cadre-mobile/*/src/**",
+          "packages/*/src/**",
+        ],
         excludeFiles: [
           "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
           "**/testkit/**",
@@ -844,17 +849,20 @@ export default defineConfig({
         rules: { "t3code/no-em-dash-copy": "error" },
       },
       {
-        files: ["apps/web/src/**"],
+        files: ["cadre-desktop/web/src/**"],
         rules: { "shadcn/no-raw-colors": "error" },
       },
       {
         // Third-party marks must retain their exact colors.
-        files: ["apps/web/src/components/Icons.tsx", "apps/web/src/components/JetBrainsIcons.tsx"],
+        files: [
+          "cadre-desktop/web/src/components/Icons.tsx",
+          "cadre-desktop/web/src/components/JetBrainsIcons.tsx",
+        ],
         rules: { "shadcn/no-raw-colors": "off" },
       },
       {
-        files: ["apps/web/src/**"],
-        excludeFiles: ["apps/web/src/components/ui/**"],
+        files: ["cadre-desktop/web/src/**"],
+        excludeFiles: ["cadre-desktop/web/src/components/ui/**"],
         rules: {
           "shadcn/require-static-classes": "error",
           "shadcn/no-arbitrary-values": [
@@ -898,7 +906,7 @@ export default defineConfig({
       untranslatedCopy,
       {
         // React Compiler owns memoization; upstream rules do not ban redundant useMemo/useCallback.
-        files: ["apps/web/src/**/*.{ts,tsx}"],
+        files: ["cadre-desktop/web/src/**/*.{ts,tsx}"],
         rules: {
           "react/exhaustive-effect-dependencies": "error",
           "react/globals": "error",
@@ -923,7 +931,7 @@ export default defineConfig({
       {
         // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
         files: [
-          "apps/mobile/src/**",
+          "cadre-mobile/expo/src/**",
           "packages/client-runtime/src/**",
           "packages/contracts/src/**",
           "packages/shared/src/**",
@@ -933,44 +941,44 @@ export default defineConfig({
       },
       {
         // Directives hide bailouts from mobile's compiler-coverage check; retain hooks until its allowlist is empty.
-        files: ["apps/mobile/src/**/*.{ts,tsx}"],
+        files: ["cadre-mobile/expo/src/**/*.{ts,tsx}"],
         rules: { "t3code/no-manual-memo": ["error", { allowMemoHooks: true }] },
       },
       {
-        files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
+        files: ["cadre-desktop/web/src/**", "cadre-mobile/expo/src/**", "packages/*/src/**"],
         rules: { "t3code/no-unreasoned-state-sync": "error" },
       },
       {
         // React Compiler caches use* functions only if they call a hook.
-        files: ["apps/web/src/**/*.{ts,tsx}", "apps/mobile/src/**/*.{ts,tsx}"],
+        files: ["cadre-desktop/web/src/**/*.{ts,tsx}", "cadre-mobile/expo/src/**/*.{ts,tsx}"],
         excludeFiles: ["**/*.{test,story}.{ts,tsx}"],
         rules: { "t3code/no-hookless-use-function": "error" },
       },
       {
         files: [
-          "apps/mobile/src/features/archive/ArchivedThreadsScreen.tsx",
-          "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.tsx",
-          "apps/mobile/src/features/files/FileMarkdownPreview.tsx",
-          "apps/mobile/src/features/files/SourceFileSurface.tsx",
-          "apps/mobile/src/features/files/AttachmentFileScreen.tsx",
-          "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx",
-          "apps/mobile/src/features/files/thread-file-navigator-pane.tsx",
-          "apps/mobile/src/features/layout/nested-stacks.tsx",
-          "apps/mobile/src/features/review/ReviewSheet.tsx",
-          "apps/mobile/src/features/review/useNativeReviewDiffBridge.ts",
-          "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
-          "apps/mobile/src/features/threads/ThreadComposer.tsx",
-          "apps/mobile/src/components/ComposerSurface.tsx",
-          "apps/mobile/src/features/threads/ThreadFeed.tsx",
-          "apps/mobile/src/features/threads/ThreadQueueControl.tsx",
-          "apps/mobile/src/features/review/ReviewCommentCard.tsx",
-          "apps/mobile/src/features/threads/thread-list-items.tsx",
-          "apps/mobile/src/components/ui/SecretTextInput.android.tsx",
-          "apps/mobile/src/lib/useMobileNavigationTheme.ts",
-          "apps/mobile/src/native/T3ComposerEditor.ios.tsx",
-          "apps/mobile/src/native/T3ComposerEditor.native.tsx",
-          "apps/mobile/src/native/SelectableMarkdownText.tsx",
-          "apps/mobile/src/native/useEnrichedLinkVariants.ts",
+          "cadre-mobile/expo/src/features/archive/ArchivedThreadsScreen.tsx",
+          "cadre-mobile/expo/src/features/connection/ConnectionsNewRouteScreen.tsx",
+          "cadre-mobile/expo/src/features/files/FileMarkdownPreview.tsx",
+          "cadre-mobile/expo/src/features/files/SourceFileSurface.tsx",
+          "cadre-mobile/expo/src/features/files/AttachmentFileScreen.tsx",
+          "cadre-mobile/expo/src/features/files/ThreadFilesRouteScreen.tsx",
+          "cadre-mobile/expo/src/features/files/thread-file-navigator-pane.tsx",
+          "cadre-mobile/expo/src/features/layout/nested-stacks.tsx",
+          "cadre-mobile/expo/src/features/review/ReviewSheet.tsx",
+          "cadre-mobile/expo/src/features/review/useNativeReviewDiffBridge.ts",
+          "cadre-mobile/expo/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
+          "cadre-mobile/expo/src/features/threads/ThreadComposer.tsx",
+          "cadre-mobile/expo/src/components/ComposerSurface.tsx",
+          "cadre-mobile/expo/src/features/threads/ThreadFeed.tsx",
+          "cadre-mobile/expo/src/features/threads/ThreadQueueControl.tsx",
+          "cadre-mobile/expo/src/features/review/ReviewCommentCard.tsx",
+          "cadre-mobile/expo/src/features/threads/thread-list-items.tsx",
+          "cadre-mobile/expo/src/components/ui/SecretTextInput.android.tsx",
+          "cadre-mobile/expo/src/lib/useMobileNavigationTheme.ts",
+          "cadre-mobile/expo/src/native/T3ComposerEditor.ios.tsx",
+          "cadre-mobile/expo/src/native/T3ComposerEditor.native.tsx",
+          "cadre-mobile/expo/src/native/SelectableMarkdownText.tsx",
+          "cadre-mobile/expo/src/native/useEnrichedLinkVariants.ts",
         ],
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],

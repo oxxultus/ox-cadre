@@ -1,3 +1,4 @@
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -31,10 +32,9 @@ const boot = (devUrl: string, port: number) => {
       const token = yield* Deferred.make<string>();
       yield* start({
         cwd: APP_DIR,
-        command: yield* HostProcess.ExecutablePath,
+        command: cadreServerExecutable,
         args: [
-          "apps/server/src/bin.ts",
-          "serve",
+          "dev",
           "--host",
           "127.0.0.1",
           "--port",
@@ -51,7 +51,7 @@ const boot = (devUrl: string, port: number) => {
           ...SCENARIO_MACHINE_ENV,
         },
         onLine: (line) => {
-          const value = /^Token:\s*(\S+)/.exec(line)?.[1];
+          const value = /^pairingUrl:\s*[^#]+#token=(\S+)/.exec(line)?.[1];
           return value === undefined ? Effect.void : Effect.asVoid(Deferred.succeed(token, value));
         },
       });

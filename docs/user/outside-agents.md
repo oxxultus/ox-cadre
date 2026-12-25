@@ -30,7 +30,7 @@ Open the command palette (`Cmd/Ctrl+K`) and run **Use T3 Code in another app (MC
 The first time an outside agent connects, approve its sign-in page (via your T3 Connect account, an already-authorized browser, or a one-time pairing code from **Settings → Sharing & access** / `t3 auth pairing create`).
 
 - **Read only**: Inspect projects, threads, providers, and models.
-- **Supervised → Full access**: Also launch, message, and stop threads up to the granted permission mode. Managing [workflow runs](./workflows.md) or using approval-skipping agent modes requires **Full access** (or your policy's maximum mode).
+- **Supervised → Full access**: Also launch, message, and stop threads up to the granted permission mode. Using approval-skipping agent modes requires **Full access** (or your policy's maximum mode).
 - Sign-ins last **30 days**; revoke anytime in **Settings → Sharing & access**.
 
 ## Available tools and limits

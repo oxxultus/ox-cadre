@@ -14,11 +14,12 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { startCadre } from "../core/cadre.ts";
 import { MetricsError } from "../core/run.ts";
 import {
   ClientWireBenchmarkSchema,
   WireSnapshotSchema,
-  WireTransferBenchmarkSchema,
+  type WireScenario,
   compareWireSnapshots,
   formatWireSummary,
   normalizeWireSnapshot,
@@ -28,13 +29,9 @@ import {
 } from "./report.ts";
 
 const REPO_ROOT_URL = new URL("../../..", import.meta.url);
-const SERVER_BENCHMARK_TEST = "apps/server/benchmarks/wireTransferBenchmark.integration.test.ts";
 const CLIENT_BENCHMARK_TEST = "packages/client-runtime/benchmarks/wireEfficiency.test.ts";
 
 const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeServerJson = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(WireTransferBenchmarkSchema),
-);
 const decodeClientJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ClientWireBenchmarkSchema),
 );
@@ -96,6 +93,59 @@ const runVitestSuite = Effect.fn("wireMetrics.runVitestSuite")(function* (input:
   return Number(exitCode);
 });
 
+const measureServer = Effect.fn("wireMetrics.cadre")(function* (checkout: string) {
+  const server = yield* startCadre(checkout);
+  const turn = yield* server.turn();
+  const endpoints = [
+    ["projects", "Projects", "/api/projects", 16_384],
+    ["shell", "Workspace", "/api/orchestration/shell", 65_536],
+    [
+      "thread",
+      "Replayed conversation",
+      "/api/orchestration/threads/" + encodeURIComponent(turn.threadId),
+      131_072,
+    ],
+  ] as const;
+  const measure = Effect.fn("wireMetrics.measure")(function* (mode: "remote" | "uncompressed") {
+    const raw = {
+      rxWireBytes: 0,
+      txWireBytes: 0,
+      totalWireBytes: 0,
+      rxDecodedBytes: 0,
+      txDecodedBytes: 0,
+      totalDecodedBytes: 0,
+    };
+    const scenarios: WireScenario[] = [];
+    for (const [id, label, route, budget] of endpoints) {
+      const bytes = yield* server.request(route, mode === "remote");
+      for (const key of Object.keys(raw) as Array<keyof typeof raw>) raw[key] += bytes[key];
+      scenarios.push({
+        ...bytes,
+        bucket: "cadre-http",
+        id,
+        label,
+        transport: "http-get",
+        rxMessages: 1,
+        txMessages: 1,
+        ceiling: { totalWireBytes: budget, totalDecodedBytes: budget },
+      });
+    }
+    const budget = endpoints.reduce((sum, entry) => sum + entry[3], 0);
+    return {
+      mode,
+      buckets: [
+        { id: "cadre-http", label: "Cadre HTTP", weight: 1, raw, weighted: raw, scenarios },
+      ],
+      composite: { ...raw, ceiling: { totalWireBytes: budget, totalDecodedBytes: budget } },
+    };
+  });
+  const result: WireTransferBenchmark = {
+    schemaVersion: 1,
+    modes: { remote: yield* measure("remote"), uncompressed: yield* measure("uncompressed") },
+  };
+  return result;
+}, Effect.scoped);
+
 const runCommand = Command.make(
   "run",
   {
@@ -117,8 +167,6 @@ const runCommand = Command.make(
         const runClient = input.only === "all" || input.only === "client";
 
         const workDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-wire-metrics-" });
-        const serverJsonPath = path.join(workDir, "wire-transfer-benchmark.json");
-        const serverMdPath = path.join(workDir, "wire-transfer-benchmark.md");
         const clientJsonPath = path.join(workDir, "client-wire-benchmark.json");
         const clientMdPath = path.join(workDir, "client-wire-benchmark.md");
 
@@ -127,26 +175,15 @@ const runCommand = Command.make(
         let client: ClientWireBenchmark | undefined;
 
         if (runServer) {
-          const code = yield* runVitestSuite({
-            label: "server wire benchmark",
-            testFile: SERVER_BENCHMARK_TEST,
-            extraEnv: {
-              T3CODE_WIRE_BENCHMARK_RESULT_PATH: serverJsonPath,
-              T3CODE_WIRE_BENCHMARK_REPORT_PATH: serverMdPath,
-            },
-          });
-          if (code !== 0) failed = true;
-          if (yield* fs.exists(serverJsonPath)) {
-            const raw = yield* fs.readFileString(serverJsonPath);
-            server = yield* decodeServerJson(raw).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new MetricsError({
-                    message: "server wire benchmark wrote unexpected JSON",
-                    cause,
-                  }),
-              ),
-            );
+          server = yield* measureServer(yield* path.fromFileUrl(REPO_ROOT_URL));
+          for (const summary of [server.modes.remote, server.modes.uncompressed]) {
+            for (const scenario of summary.buckets[0]?.scenarios ?? []) {
+              if (
+                scenario.totalWireBytes > scenario.ceiling.totalWireBytes ||
+                scenario.totalDecodedBytes > scenario.ceiling.totalDecodedBytes
+              )
+                failed = true;
+            }
           }
         }
 

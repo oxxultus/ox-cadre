@@ -72,7 +72,7 @@ const TUNNEL_STDERR_TAIL_CHARS = 16_384;
 const REMOTE_READY_TIMEOUT_MS = 60_000;
 const REMOTE_MIGRATION_GRACE_MS = 120_000;
 const REMOTE_LAUNCH_BASE_TIMEOUT_MS = 90_000;
-// Matches the node-script launch command's ssh run without the launch lock wait.
+// Matches the development binary launch command's ssh run without the launch lock wait.
 const SSH_TUNNEL_CONNECT_TIMEOUT_MS = REMOTE_LAUNCH_BASE_TIMEOUT_MS;
 const SSH_TUNNEL_FORWARD_PROBE_INTERVAL_MS = 100;
 // Cold archive launches download and extract ~70 MB and may wait on an install lock.
@@ -168,7 +168,7 @@ function isNodeScriptRunner(runner: RemoteT3RunnerOptions | undefined): boolean 
 
 function sshRunnerLogFields(runner: RemoteT3RunnerOptions | undefined) {
   if (runner?.nodeScriptPath?.trim()) {
-    return { runner: "node-script", nodeScriptPath: runner.nodeScriptPath.trim() };
+    return { runner: "executable", nodeScriptPath: runner.nodeScriptPath.trim() };
   }
   if (runner?.archiveVersion?.trim()) {
     return { runner: "archive", archiveVersion: runner.archiveVersion.trim() };
@@ -288,110 +288,6 @@ function applyScriptPlaceholders(
   }
   return result;
 }
-
-const REMOTE_PICK_PORT_SCRIPT = `const fs = require("node:fs");
-const net = require("node:net");
-const filePath = process.argv[2] ?? "";
-const defaultPort = Number.parseInt(process.argv[3] ?? "", 10);
-const scanWindow = Number.parseInt(process.argv[4] ?? "", 10);
-const raw = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8").trim() : "";
-const preferred = Number.parseInt(raw, 10);
-const start = Number.isInteger(preferred) ? preferred : defaultPort;
-const end = start + scanWindow;
-
-function canBind(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.unref();
-    server.once("error", () => resolve(false));
-    server.listen(port, "127.0.0.1", () => {
-      server.close((error) => resolve(!error));
-    });
-  });
-}
-
-// macOS lets the bind above succeed while another process listens on
-// *:<port>, so also skip any port that already answers on loopback.
-function answersOnLoopback(port) {
-  return new Promise((resolve) => {
-    const socket = net.connect({ port, host: "127.0.0.1" });
-    socket.setTimeout(1000);
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once("timeout", () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-  });
-}
-
-(async () => {
-  for (let port = start; port < end; port += 1) {
-    const available = (await canBind(port)) && !(await answersOnLoopback(port));
-    if (available) {
-      process.stdout.write(String(port));
-      return;
-    }
-  }
-  process.exit(1);
-})().catch(() => process.exit(1));
-`;
-
-const REMOTE_WAIT_READY_SCRIPT = `const http = require("node:http");
-const port = Number.parseInt(process.argv[2] ?? "", 10);
-const timeoutMs = Number.parseInt(process.argv[3] ?? "", 10);
-const probeTimeoutMs = Number.parseInt(process.argv[4] ?? "", 10);
-const host = process.argv[5] || "127.0.0.1";
-if (!Number.isInteger(port) || !Number.isInteger(timeoutMs) || !Number.isInteger(probeTimeoutMs)) {
-  process.exit(1);
-}
-const deadline = Date.now() + timeoutMs;
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function probe() {
-  return new Promise((resolve) => {
-    const request = http.get(
-      {
-        hostname: host,
-        port,
-        path: "/",
-        timeout: probeTimeoutMs,
-      },
-      (response) => {
-        response.resume();
-        response.once("end", () => {
-          resolve(response.statusCode >= 200 && response.statusCode < 300 ? "ready" : "not-ready");
-        });
-        response.once("close", () => resolve("not-ready"));
-      },
-    );
-    request.once("timeout", () => {
-      request.destroy();
-      resolve("not-ready");
-    });
-    request.once("error", (error) => resolve(error?.code === "ECONNREFUSED" ? "refused" : "not-ready"));
-  });
-}
-
-(async () => {
-  let refusedOnly = true;
-  while (Date.now() < deadline) {
-    const result = await probe();
-    if (result === "ready") {
-      process.exit(0);
-    }
-    refusedOnly &&= result === "refused";
-    await sleep(100);
-  }
-  process.exit(refusedOnly ? 2 : 1);
-})().catch(() => process.exit(1));
-`;
 
 const REMOTE_NODE_ENV_SCRIPT = `prepend_path_if_dir() {
   if [ -d "$1" ]; then
@@ -666,17 +562,9 @@ t3_acquire_lock() {
 
 const REMOTE_RUNNER_SCRIPT = `#!/bin/sh
 set -eu
-@@T3_NODE_ENV_SCRIPT@@
-T3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@
-if [ -n "$T3_NODE_SCRIPT_PATH" ]; then
-  # Dev mode: a source checkout on the remote. This is the only path that
-  # needs Node, so Node discovery runs here and nowhere else.
-  ensure_remote_node_path || true
-  if ! command -v node >/dev/null 2>&1; then
-    printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\n' >&2
-    exit 1
-  fi
-  exec node "$T3_NODE_SCRIPT_PATH" "$@"
+CADRE_EXECUTABLE_PATH=@@CADRE_EXECUTABLE_PATH@@
+if [ -n "$CADRE_EXECUTABLE_PATH" ]; then
+  exec "$CADRE_EXECUTABLE_PATH" "$@"
 fi
 T3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@
 if [ -z "$T3_ARCHIVE_VERSION" ]; then
@@ -684,7 +572,7 @@ if [ -z "$T3_ARCHIVE_VERSION" ]; then
   exit 1
 fi
 T3_SYSTEM_EXECUTABLE="$(command -v cadre 2>/dev/null || true)"
-if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$T3_SYSTEM_VERSION" = "cadre v$T3_ARCHIVE_VERSION" ]; then
+if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$T3_SYSTEM_VERSION" = "cadre $T3_ARCHIVE_VERSION" ]; then
   # A matching host-provided runtime supports platforms such as musl Linux,
   # where the portable release archive cannot run.
   exec "$T3_SYSTEM_EXECUTABLE" "$@"
@@ -812,12 +700,11 @@ const REMOTE_LAUNCH_SCRIPT = `set -eu
 # sh -s executes complete commands as they arrive. Parse the entire launch before
 # taking the lock, then exit without waiting for SSH to deliver EOF.
 {
-@@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
 STATE_DIR="$HOME/.cadre/ssh-launch/$STATE_KEY"
-DEFAULT_SERVER_HOME="$HOME/.cadre"
-DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
+DEFAULT_SERVER_HOME="$HOME/.cadre-rust-preview"
+DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/rust-preview/server-runtime.json"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
 MANAGED_FILE="$STATE_DIR/managed"
@@ -842,18 +729,7 @@ cat >"$RUNNER_NEXT" <<'SH'
 @@T3_RUNNER_SCRIPT@@
 SH
 chmod 700 "$RUNNER_NEXT"
-T3_ARCHIVE_MODE=@@T3_ARCHIVE_MODE@@
-if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-  # The archive ships the helpers below inside the executable; the remote
-  # needs no Node at all. Resolving the runner once here also downloads the
-  # archive before the port and readiness probes rely on it.
-  "$RUNNER_NEXT" --version >/dev/null
-elif ! ensure_remote_node_path; then
-  if ! command -v node >/dev/null 2>&1; then
-    printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\n' >&2
-  fi
-  exit 1
-fi
+"$RUNNER_NEXT" --version >/dev/null
 # Hold the home lock until the server is recorded and ready for other launches to reuse.
 t3_acquire_lock "$LAUNCH_LOCK" @@T3_LAUNCH_LOCK_WAIT_SECONDS@@ "T3 server" launch
 RUNNER_CHANGED=0
@@ -872,22 +748,10 @@ elif [ -n "$LAUNCHER_ID" ]; then
   printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
 fi
 pick_port() {
-  if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper pick-port "$PORT_FILE" "@@T3_DEFAULT_REMOTE_PORT@@" "@@T3_REMOTE_PORT_SCAN_WINDOW@@"
-    return
-  fi
-  node - "$PORT_FILE" "@@T3_DEFAULT_REMOTE_PORT@@" "@@T3_REMOTE_PORT_SCAN_WINDOW@@" <<'NODE'
-@@T3_PICK_PORT_SCRIPT@@
-NODE
+  "$RUNNER_FILE" __ssh-helper pick-port "$PORT_FILE" "@@T3_DEFAULT_REMOTE_PORT@@" "@@T3_REMOTE_PORT_SCAN_WINDOW@@"
 }
 wait_ready() {
-  if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
-    return
-  fi
-  node - "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" <<'NODE'
-@@T3_WAIT_READY_SCRIPT@@
-NODE
+  "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
 }
 wait_for_pid_exit() {
   PID_TO_WAIT="$1"
@@ -917,8 +781,7 @@ wait_for_new_server() {
 }
 # An older client replacing a same-or-newer server would run below the database's migrations.
 keeps_running_server() {
-  [ "$T3_ARCHIVE_MODE" = "1" ] &&
-    "$RUNNER_FILE" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" >/dev/null 2>&1
+  "$RUNNER_FILE" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" >/dev/null 2>&1
 }
 @@T3_MANAGED_SERVER_RUNNING_SCRIPT@@
 # The server publishes its runtime record only after it answers, so one that
@@ -937,121 +800,21 @@ managed_server_stopping() {
 # before it starts a server, between two of them during its own update, until
 # it stops or idles behind another server.
 home_owned() {
-  if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper home-owned "$DEFAULT_SERVER_HOME" 2>/dev/null
-    return
-  fi
-  node - "$DEFAULT_SERVER_HOME" 2>/dev/null <<'NODE'
-const fs = require("node:fs");
-const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
-const held = (file) => {
-  if (!fs.existsSync(file)) return false;
-  const db = new DatabaseSync(file);
-  try {
-    db.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;");
-    return false;
-  } catch (error) {
-    return error?.errcode === 5;
-  } finally {
-    db.close();
-  }
-};
-const home = process.argv[2];
-process.exitCode =
-  held(path.join(home, "runtime", "service-serving.lock")) ||
-  held(path.join(home, "userdata", "server-owner.sqlite"))
-    ? 0
-    : 1;
-NODE
+  "$RUNNER_FILE" __ssh-helper home-owned "$DEFAULT_SERVER_HOME" 2>/dev/null
 }
 # A home shared between machines has one owner lock for all of them. The server
 # also locks a file named <boot and PID namespace>@<hostname> (serverOwnerMachine.ts),
 # so one held under another machine's name is a server that no PID or loopback
 # port here reaches. Prints that hostname. Linux only.
 owner_elsewhere() {
-  if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper owner-elsewhere "$DEFAULT_SERVER_HOME" 2>/dev/null
-    return
-  fi
-  node - "$DEFAULT_SERVER_HOME/userdata/server-owner-machines" 2>/dev/null <<'NODE'
-const fs = require("node:fs");
-const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
-const dir = process.argv[2];
-const machine = (
-  fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() +
-  "-" +
-  fs.readlinkSync("/proc/self/ns/pid")
-).replace(/[^a-z0-9-]/gi, "");
-for (const entry of fs.readdirSync(dir)) {
-  const at = entry.indexOf("@");
-  if (at <= 0 || !entry.endsWith(".sqlite") || entry.slice(0, at) === machine) continue;
-  let db;
-  try {
-    db = new DatabaseSync(path.join(dir, entry), { readOnly: true });
-    db.exec("PRAGMA busy_timeout = 0; SELECT 1 FROM sqlite_schema;");
-  } catch (error) {
-    if (error?.errcode === 5) {
-      process.stdout.write(entry.slice(at + 1, -".sqlite".length));
-      break;
-    }
-  } finally {
-    db?.close();
-  }
-}
-NODE
+  "$RUNNER_FILE" __ssh-helper owner-elsewhere "$DEFAULT_SERVER_HOME" 2>/dev/null
 }
 resolve_default_runtime_port() {
-  if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper runtime-port "$DEFAULT_RUNTIME_FILE"
-    return
-  fi
-  node - "$DEFAULT_RUNTIME_FILE" <<'NODE'
-const fs = require("node:fs");
-const runtimePath = process.argv[2] ?? "";
-try {
-	  const runtime = JSON.parse(fs.readFileSync(runtimePath, "utf8"));
-	  const pid = Number(runtime.pid);
-	  const port = Number(runtime.port);
-	  if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(port)) {
-	    process.exit(1);
-	  }
-  const origin = new URL(String(runtime.origin ?? ""));
-  const host =
-    origin.hostname === "[::1]"
-      ? "::1"
-      : ["127.0.0.1", "localhost"].includes(origin.hostname)
-        ? "127.0.0.1"
-        : "";
-  if (origin.protocol !== "http:" || !host) {
-    process.exit(1);
-  }
-  process.kill(pid, 0);
-  process.stdout.write(\`\${pid} \${port} \${host}\`);
-} catch {
-  process.exit(1);
-}
-NODE
+  "$RUNNER_FILE" __ssh-helper runtime-port "$DEFAULT_RUNTIME_FILE"
 }
 # This script ships with the SSH client; older clients do not honor this marker.
 update_remaining() {
-  if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper update-remaining "$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@"
-    return
-  fi
-  node - "$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@" <<'NODE'
-const fs = require("node:fs");
-const path = process.argv[2];
-try {
-  const { startedAt, expiresAt } = JSON.parse(fs.readFileSync(path, "utf8"));
-  const now = Date.now();
-  if (Number.isFinite(startedAt) && Number.isFinite(expiresAt) &&
-      startedAt <= now && expiresAt > now && expiresAt > startedAt) {
-    process.stdout.write(String(Math.min(expiresAt - now, @@T3_UPDATE_TTL_MS@@)));
-  }
-} catch {}
-NODE
+  "$RUNNER_FILE" __ssh-helper update-remaining "$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@"
 }
 REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
 REMOTE_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
@@ -1260,11 +1023,7 @@ if [ -z "$REMOTE_PORT" ]; then
   REMOTE_HOST="127.0.0.1"
   REMOTE_PORT="$(pick_port)" || true
   if [ -z "$REMOTE_PORT" ]; then
-    if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-      printf 'Failed to find an available port on the remote host.\\n' >&2
-    else
-      printf 'Failed to find an available port on the remote host. Ensure node is available on PATH.\\n' >&2
-    fi
+    printf 'Failed to find an available port on the remote host.\\n' >&2
     exit 1
   fi
   # Start this launch's log empty. Unlink rather than truncate: a process from an
@@ -1332,7 +1091,7 @@ exit 0
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
 STATE_DIR="$HOME/.cadre/ssh-launch/@@T3_STATE_KEY@@"
-DEFAULT_SERVER_HOME="$HOME/.cadre"
+DEFAULT_SERVER_HOME="$HOME/.cadre-rust-preview"
 RUNNER_FILE="$STATE_DIR/run-cadre.sh"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
@@ -1404,7 +1163,7 @@ export class SshMissingRunnerError extends Schema.TaggedError<SshMissingRunnerEr
   {},
 ) {
   override get message(): string {
-    return "A remote cadre runner needs an archive version or a node script path.";
+    return "A remote cadre runner needs an archive version or a Cadre executable path.";
   }
 }
 
@@ -1423,7 +1182,7 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
   );
   return stripTrailingNewlines(
     applyScriptPlaceholders(REMOTE_RUNNER_SCRIPT, {
-      T3_NODE_SCRIPT_PATH: shellSingleQuote(nodeScriptPath),
+      CADRE_EXECUTABLE_PATH: shellSingleQuote(nodeScriptPath),
       T3_ARCHIVE_VERSION: shellSingleQuote(archiveVersion),
       T3_RELEASE_BASE_URL: shellSingleQuote(releaseBaseUrl),
       // The download error reaches the desktop's error and trace, so it names the mirror
@@ -1451,11 +1210,7 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
     T3_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     T3_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
     T3_UPDATE_TTL_SECONDS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS / 1000),
-    T3_ARCHIVE_MODE: isNodeScriptRunner(input) ? "0" : "1",
-    T3_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
-    T3_PICK_PORT_SCRIPT: stripTrailingNewlines(REMOTE_PICK_PORT_SCRIPT),
-    T3_WAIT_READY_SCRIPT: stripTrailingNewlines(REMOTE_WAIT_READY_SCRIPT),
     T3_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
     T3_DEFAULT_REMOTE_PORT: String(DEFAULT_REMOTE_PORT),

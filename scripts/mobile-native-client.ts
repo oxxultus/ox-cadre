@@ -143,23 +143,23 @@ interface ClientApp {
 const clientApps = {
   expo: {
     name: "expo",
-    directory: "apps/mobile",
+    directory: "cadre-mobile/expo",
     packageName: "@t3tools/mobile",
-    bundleId: { ios: "com.t3tools.t3code.dev", android: "com.t3tools.t3code.dev" },
-    artifactNames: { ios: "T3CodeDev.app", android: "app-debug.apk" },
+    bundleId: { ios: "com.oxxultus.cadre.mobile.dev", android: "com.oxxultus.cadre.mobile.dev" },
+    artifactNames: { ios: "CadreDev.app", android: "app-debug.apk" },
     variant: "development",
     install: "vp run mobile:install",
     next: "start Metro with vp run dev:client",
   },
   nitro: {
     name: "nitro",
-    directory: "apps/mobile-nitro",
+    directory: "cadre-mobile/nitro",
     packageName: "@t3tools/mobile-nitro",
-    bundleId: { ios: "com.t3tools.nitrotrial.dev", android: "com.t3tools.nitrotrial" },
+    bundleId: { ios: "com.oxxultus.cadre.nitro.dev", android: "com.oxxultus.cadre.nitro" },
     artifactNames: { ios: "ReactNitro.app", android: "app-debug.apk" },
     variant: "nitro-development",
     install: "vp run mobile:install --app nitro",
-    next: "run vp run start in apps/mobile-nitro and launch the app with -NitroUIDevServerURL http://localhost:8081 (Android: --es NitroUIDevServerURL)",
+    next: "run vp run start in cadre-mobile/nitro and launch the app with -NitroUIDevServerURL http://localhost:8081 (Android: --es NitroUIDevServerURL)",
   },
 } as const satisfies Record<string, ClientApp>;
 const ClientApp = Context.Reference<ClientApp>("nativeClient/App", {
@@ -250,7 +250,7 @@ const command = Effect.fn("nativeClient.command")(function* (
         ...(sdk ? { ANDROID_HOME: sdk } : {}),
         APP_VARIANT: "development",
         MOBILE_VERSION_POLICY: "appVersion",
-        T3CODE_IOS_PERSONAL_TEAM: "0",
+        CADRE_IOS_PERSONAL_TEAM: "0",
         CI: "1",
         EXPO_NO_GIT_STATUS: "1",
         // macOS tar otherwise adds AppleDouble entries that change the extracted bundle.
@@ -506,18 +506,18 @@ interface RemoteCache {
   readonly token: string;
 }
 
-/** The shared task-cache login (infra/task-cache/install.sh) also authorizes native clients. */
+/** Private cache configuration is separate from the upstream task cache. */
 const remoteCache = Effect.fn("nativeClient.remoteCache")(
   function* (home: string) {
     const environment = yield* HostProcess.Environment;
-    if (environment.T3_NATIVE_CLIENT_CACHE === "off") return null;
+    if (!["on", "read"].includes(environment.CADRE_NATIVE_CLIENT_CACHE ?? "")) return null;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { endpoint } = yield* decodeEndpoint(
-      yield* fs.readFileString(path.join((yield* roots).repo, ".task-cache.json")),
+      yield* fs.readFileString(path.join(home, ".config/cadre-task-cache/endpoint.json")),
     );
     const credentials = yield* decodeCredentials(
-      yield* fs.readFileString(path.join(home, ".config/t3-task-cache/credentials.json")),
+      yield* fs.readFileString(path.join(home, ".config/cadre-task-cache/credentials.json")),
     );
     const login = credentials[endpoint];
     if (!login) return null;
@@ -549,7 +549,7 @@ const sharedSource = Effect.fn("nativeClient.sharedSource")(
       remote.name === "ci-reader"
         ? remote
         : yield* fs
-            .readFileString(path.join(home, ".config/t3-task-cache/ci-reader.json"))
+            .readFileString(path.join(home, ".config/cadre-task-cache/ci-reader.json"))
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ReaderLogin)));
     const basic = Buffer.from(`${reader.name}:${reader.token}`).toString("base64");
     return { url: `${remote.url}/${key}`, header: `authorization:Basic ${basic}` };
@@ -769,7 +769,7 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   const path = yield* Path.Path;
   const { repo, app } = yield* roots;
   const { artifactNames } = yield* ClientApp;
-  const tracked = yield* command("git", ["ls-files", `apps/mobile/${platform}`], false, repo);
+  const tracked = yield* command("git", ["ls-files", `cadre-mobile/expo/${platform}`], false, repo);
   if (tracked)
     return yield* new NativeClientError({
       message: "Native directory contains tracked files; clean prebuild would overwrite them.",
@@ -803,9 +803,9 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
     [
       "xcodebuild",
       "-workspace",
-      path.join(app, "ios/T3CodeDev.xcworkspace"),
+      path.join(app, "ios/CadreDev.xcworkspace"),
       "-scheme",
-      "T3CodeDev",
+      "CadreDev",
       ...simulatorBuild,
       "-derivedDataPath",
       output,
@@ -935,7 +935,7 @@ const prune = Effect.fn("nativeClient.prune")(
 );
 
 /** Per-user marker (any content) that keeps native builds off this machine, whatever the environment says. */
-const remoteOnlyMarker = ".config/t3-task-cache/remote-only";
+const remoteOnlyMarker = ".config/cadre-task-cache/remote-only";
 
 export type NativeBuildMode = "default" | "local" | "remote";
 
@@ -1024,7 +1024,8 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
       yield* Console.error("gh is not installed, so Blacksmith cannot build this client.");
       return false;
     }
-    const repository = environment.T3_NATIVE_CLIENT_REPOSITORY ?? "pingdotgg/t3code";
+    const repository = environment.CADRE_NATIVE_CLIENT_REPOSITORY;
+    if (!repository || repository !== "oxxultus/ox-cadre") return false;
     const { repo } = yield* roots;
     const sha = yield* command("git", ["rev-parse", "HEAD"], false, repo);
     const pushed = yield* command(
@@ -1145,7 +1146,7 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
   const path = yield* Path.Path;
   const app = yield* ClientApp;
   const key = clientKey(app, platform, abi, fingerprint);
-  const directory = path.join(home, ".cache/t3code/native-clients/artifacts", key);
+  const directory = path.join(home, ".cache/cadre/native-clients/artifacts", key);
   const artifact = { directory, file: path.join(directory, app.artifactNames[platform]) };
   if (yield* fs.exists(artifact.file)) {
     yield* Console.error(`Using cached client ${key}.`);
@@ -1184,11 +1185,7 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
         remote
           ? "The shared cache missed and Blacksmith did not build it (see above). Next:"
           : "There is no shared-cache login, so it cannot fetch or request one. Next:",
-        ...(remote
-          ? []
-          : [
-              "  - Log in with bash infra/task-cache/install.sh, and do not set T3_NATIVE_CLIENT_CACHE=off",
-            ]),
+        ...(remote ? [] : ["  - Configure the private Cadre cache or build this client locally"]),
         "  - Push HEAD, including its native changes, to GitHub and run this again",
         `  - Check that gh is logged in and may run ${buildWorkflow} on GitHub`,
         `  - Or build it on a machine that may: ${app.install} ${platform} --prepare${abi ? ` --abi ${abi}` : ""}`,
@@ -1202,9 +1199,9 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
   yield* build(platform, abi, directory, fingerprint);
   yield* writeBuildMs(directory, (yield* Clock.currentTimeMillis) - started);
   yield* prune(path.dirname(directory), fingerprint);
-  if (remote && (yield* HostProcess.Environment).T3_NATIVE_CLIENT_CACHE !== "read") {
+  if (remote && (yield* HostProcess.Environment).CADRE_NATIVE_CLIENT_CACHE !== "read") {
     // The Blacksmith workflow exists to share the client: there a failed upload fails the run.
-    const required = (yield* HostProcess.Environment).T3_NATIVE_CLIENT_SHARE === "required";
+    const required = (yield* HostProcess.Environment).CADRE_NATIVE_CLIENT_SHARE === "required";
     yield* upload(remote, platform, key, directory).pipe(
       Effect.catch((error) =>
         required
@@ -1273,7 +1270,7 @@ const reportTelemetry = Effect.fn("nativeClient.reportTelemetry")(
       Effect.orElseSucceed(() => ""),
     );
     const host =
-      environment.T3_TASK_CACHE_HOST ||
+      environment.CADRE_TASK_CACHE_HOST ||
       machine ||
       (environment.GITHUB_ACTIONS === "true"
         ? `${environment.RUNNER_ENVIRONMENT || "github"}/${environment.RUNNER_OS}/${environment.RUNNER_ARCH}`
@@ -1329,7 +1326,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
   // A session behind a gateway (a device pool) is reachable only with the config that opened it.
   const target = ["--session", session, ...(config ? ["--config", config] : [])];
   // Daemon variables in the shell (a device-pool login) override the config and authenticate
-  // as someone who does not hold this lease; T3 Code's own launcher drops them the same way.
+  // as someone who does not hold this lease; Cadre's own launcher drops them the same way.
   const agentDeviceEnvironment = config
     ? ["AGENT_DEVICE_DAEMON_BASE_URL", "AGENT_DEVICE_DAEMON_AUTH_TOKEN", "AGENT_DEVICE_CONFIG"]
     : [];
@@ -1390,7 +1387,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
         ...(app.name === "nitro"
           ? ["--relaunch", ...server.flatMap((argument) => ["--launch-args", argument])]
           : [
-              `t3code-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
+              `cadre-dev://expo-development-client/?url=${url}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`,
             ]),
         ...target,
       ],
@@ -1442,7 +1439,7 @@ const main = Command.make(
     ),
     config: Flag.String("config").pipe(
       Flag.withDescription(
-        "With --session, the agent-device config the session was opened with (T3 Code's device_open returns it in targetArgs). Needed for a device pool behind a gateway.",
+        "With --session, the agent-device config the session was opened with (Cadre's device_open returns it in targetArgs). Needed for a device pool behind a gateway.",
       ),
       Flag.optional,
     ),
@@ -1459,7 +1456,7 @@ const main = Command.make(
       Flag.optional,
     ),
     app: Flag.Literals("app", ["expo", "nitro"]).pipe(
-      Flag.withDescription("Which client: apps/mobile (expo) or apps/mobile-nitro (nitro)."),
+      Flag.withDescription("Which client: cadre-mobile/expo (expo) or cadre-mobile/nitro (nitro)."),
       Flag.withDefault("expo" as const),
     ),
   },
@@ -1532,7 +1529,7 @@ const main = Command.make(
       return yield* new NativeClientError({
         message: "HOME or USERPROFILE must be set to store native client records.",
       });
-    const cache = path.join(home, ".cache/t3code/native-clients");
+    const cache = path.join(home, ".cache/cadre/native-clients");
     const app = yield* ClientApp;
     const records = app.name === "expo" ? platform : `${app.name}-${platform}`;
     const recordPath = path.join(cache, records, `${yield* digest(device)}.json`);

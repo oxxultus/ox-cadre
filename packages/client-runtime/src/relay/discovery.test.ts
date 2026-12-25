@@ -524,7 +524,7 @@ describe("RelayEnvironmentDiscovery", () => {
   );
 
   it.effect(
-    "sees a host updated in the background when its T3 Connect registration is unchanged",
+    "sees a host updated in the background when its Cadre Connect registration is unchanged",
     () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness();

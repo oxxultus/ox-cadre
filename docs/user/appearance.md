@@ -2,6 +2,12 @@
 
 Customize T3 Code's theme, light/dark appearance, math rendering, motion, and custom CSS. Appearance settings are saved per device or browser.
 
+## Profile and app icon
+
+On first launch on Mac, choose a language, then enter your name, username, email, and photo or select **Skip**. Select your profile at the bottom of the sidebar or open **Settings → Profile**, then choose **Edit**. Only your name, username, and photo appear on the profile page. Your email is visible in the editor. The activity summary covers the last 30 days of recorded token usage, including today. The current streak counts consecutive days with usage through today. The profile stays on this device. It does not change provider sign-ins or automatically become part of a prompt. Clear the fields and remove the photo, then save to clear the profile.
+
+In **Settings → Appearance → App icon**, pick a shape, then a light or dark finish. The icon changes in Cadre and in the Mac Dock. Finder keeps the original installed icon.
+
 ## Switch themes and appearance
 
 - **Web and desktop**: Open **Settings → Appearance** to choose a theme and light, dark, or system mode. Select the light or dark preview on a theme card to pair different themes with each mode.

@@ -51,7 +51,7 @@ test(
   WEB,
   async ({ t3, app, browser }) => {
     const agent = await NodeFSP.readFile(
-      NodePath.join(APP_DIR, "apps/server/scripts/dev-replay-agent.ts"),
+      NodePath.join(APP_DIR, "cadre-server/scripts/dev-replay-agent.ts"),
       "utf8",
     );
     const project = await t3.project("demo", {

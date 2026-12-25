@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-const clientAssets = "apps/server/dist/client/assets";
+const clientAssets = "cadre-desktop/web/dist/assets";
 // Fonts and Office engines; the name check also keeps glob characters out of asarUnpack.
 const officeAsset = /^[\w.-]+\.(?:zst|wasm)$/;
 
@@ -23,7 +23,7 @@ export const macOfficeUnpackPatterns = Effect.fn("macOfficeUnpackPatterns")(func
   const digest = yield* Digest.Digest;
   const packageRoots = yield* Effect.try({
     try: () => {
-      const web = NodeModule.createRequire(path.join(repoRoot, "apps/web/package.json"));
+      const web = NodeModule.createRequire(path.join(repoRoot, "cadre-desktop/web/package.json"));
       const fonts = web.resolve("@betteroffice/fonts/package.json");
       return [
         fonts,

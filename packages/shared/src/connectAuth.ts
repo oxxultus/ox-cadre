@@ -7,7 +7,11 @@ const CONNECT_LOOPBACK_CALLBACK_PATH = "/callback";
 
 const CONNECT_AUTHORIZE_PATH = "/connect";
 
-export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
+declare const __CADRE_HOSTED_APP_URL__: string | undefined;
+export const DEFAULT_HOSTED_APP_URL =
+  typeof __CADRE_HOSTED_APP_URL__ === "undefined"
+    ? ""
+    : __CADRE_HOSTED_APP_URL__.replace(/\/$/, "");
 
 export const CONNECT_OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
 

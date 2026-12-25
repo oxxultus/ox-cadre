@@ -70,6 +70,14 @@ export const Measured = Schema.Struct({
   /** What else the machine was doing during the pass; never compared, only warned about. */
   machine: Schema.optional(MachineState),
   startup: Schema.optional(Schema.Struct({ readyMs: Schema.Number })),
+  native: Schema.optional(
+    Schema.Struct({
+      idleCpuPct: Schema.optional(Schema.Number),
+      idleRssMB: Schema.optional(Schema.Number),
+      replayMs: Schema.optional(Schema.Number),
+      replayRssMB: Schema.optional(Schema.Number),
+    }),
+  ),
   rest: Schema.optional(Window),
   firstWord: Schema.optional(Schema.Struct({ inPlace: FirstWord, worktree: FirstWord })),
   quiet: Schema.optional(Window),

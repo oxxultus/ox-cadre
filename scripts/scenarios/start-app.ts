@@ -214,9 +214,9 @@ const startApp = Effect.fn("startApp")(function* (input: {
     Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 600 }),
   );
   const metro = yield* start({
-    cwd: path.join(checkout, "apps/mobile"),
+    cwd: path.join(checkout, "cadre-mobile/expo"),
     command: "npx",
-    args: ["expo", "start", "--dev-client", "--scheme", "t3code-dev", "--lan", "--port", metroPort],
+    args: ["expo", "start", "--dev-client", "--scheme", "cadre-dev", "--lan", "--port", metroPort],
     env: {
       ...env,
       APP_VARIANT: "development",

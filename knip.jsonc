@@ -47,46 +47,14 @@
         "scenarios/*.ts",
         "setup-worktree.ts",
         "sign-macos.ts",
-        "prepare-server-compile-cache.cjs",
         "smoke-desktop-app.ts",
         "verify-windows-desktop-artifact.ts",
       ],
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],
     },
-    "apps/server": {
-      // Vite+ pack entries and the launcher used by installed background services.
-      "entry": [
-        "src/bin.ts!",
-        "src/claude-history-worker.ts!",
-        // The server reads these scripts as text and embeds them in the CLI bundle.
-        "src/**/*.raw.{js,mjs,cjs}!",
-        "scripts/cli.ts",
-        "scripts/fetch-expo-schema.ts",
-        "scripts/update-test-shard-weights.ts",
-        "scripts/verify-background-live.ts",
-        "src/provider/testFixtures/*.mjs",
-        // graphqlgen reads its config.
-        "graphql.config.ts",
-      ],
-      // The generated operations export every selection's class.
-      "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
-      // Keep the transitive Effect runtime pinned for standalone npm installs.
-      // The Vite+ web build prerequisite.
-      // Native and disk-loaded provider packages stay external to the bundle; the
-      // CLI archive and desktop sidecar stage them from this manifest.
-      "ignoreDependencies": [
-        "@effect/platform-node-shared",
-        "@t3tools/web",
-        "ffi-rs",
-        "koffi",
-        "speech-rule-engine",
-        "transcribe-cpp",
-        // Required by name inside the cleanup tagger's inline worker.
-        "onnxruntime-node",
-      ],
-    },
-    "apps/desktop": {
+    "cadre-server": { "entry": ["scripts/dev-replay-agent.ts"] },
+    "cadre-desktop/electron": {
       // Electron loads these bundles by filename rather than importing them.
       "entry": [
         "gnome-extension/extension.js!",
@@ -97,7 +65,6 @@
         "src/snapShot/SnapShotAccessibilityWorker.ts!",
         "src/boot.ts!",
         "src/compileCache.ts!",
-        "src/serverCompileCache.ts!",
         "src/main.ts!",
         "src/preload.ts!",
         "src/preview-pick-preload.ts!",
@@ -109,7 +76,7 @@
       // electron-builder from this workspace, outside its package scripts.
       "ignoreDependencies": ["playwright-core", "electron-builder"],
     },
-    "apps/web": {
+    "cadre-desktop/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node.
       "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
@@ -127,11 +94,11 @@
       // The build task in vite.config.ts depends on @t3tools/docs#build and copies its output.
       "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],
     },
-    "apps/mobile-nitro": {
+    "cadre-mobile/nitro": {
       // Nitro UI loads the bundler plugin by its path in app.json.
       "ignore": ["bundler/stripImportMetaEnv.ts"],
     },
-    "apps/mobile": {
+    "cadre-mobile/expo": {
       // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.
       "entry": [
         "index.ts!",
@@ -148,11 +115,11 @@
         "@t3tools/mobile-terminal-native",
       ],
     },
-    "apps/mobile/modules/t3-highlights": {
+    "cadre-mobile/expo/modules/t3-highlights": {
       // Nitrogen discovers HybridObject specifications by filename.
       "entry": ["src/*.nitro.ts!"],
     },
-    "apps/mobile/modules/t3-source-text": {
+    "cadre-mobile/expo/modules/t3-source-text": {
       // React Native codegen discovers component specifications by filename.
       "entry": ["src/*NativeComponent.ts!"],
     },

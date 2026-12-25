@@ -24,11 +24,9 @@ import {
   type SampleRun,
   shellRequest,
   summarize,
-  t3SystemAppend,
   withDevices,
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
-import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
@@ -290,29 +288,27 @@ const browserCase = (id: string) =>
     .map((line) => decodeDeviceCase(line))
     .find((c) => c.id === id)!;
 
-it("rebuilds the template from this checkout and sends a child T3's task prompt", () => {
+it("rebuilds the template with the Rust tool schemas and passes the task to the child", () => {
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   const system = base.system.map((block) => String(block.text));
   assert.deepEqual(system.slice(0, 2), [
     "You are Claude Code.",
-    `Main prompt.\n - Primary working directory: /home/user/app\n\n${t3SystemAppend("claude-sonnet-5-5")}`,
+    `Main prompt.\n - Primary working directory: /home/user/app\n\n`,
   ]);
-  // The eval offers the device tools, so Claude's append carries the device block.
-  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## T3 Code devices");
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
   assert.includeMembers(deferred, ["Monitor", "mcp__t3-code__delegate_task"]);
   assert.notInclude(deferred, "mcp__t3-code__retired_tool");
-  // A delegated child is never offered the tools T3 hides from subagents.
+  // Cadre checks caller permissions when the tool runs.
   assert.include(deferred, "mcp__t3-code__watch_pull_request");
   const child = buildBase(template, {
     model: "claude-sonnet-5-5",
     keepUserInstructions: false,
     subagent: true,
   });
-  assert.notInclude(String(child.system[2]?.text), "mcp__t3-code__watch_pull_request");
-  assert.notInclude(
+  assert.include(String(child.system[2]?.text), "mcp__t3-code__watch_pull_request");
+  assert.include(
     child.t3.map((tool) => tool.name),
     "mcp__t3-code__unwatch_pull_request",
   );
@@ -322,8 +318,8 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   assert.notInclude(reminders?.join(), "Codebase and user instructions");
 
   const prompt = buildMessages(makeSample(childCase, base)).at(-1)?.content.at(-1);
-  assert.equal(prompt?.text, taskPrompt({ task: childCase.prompt, role: "implementation" }));
-  assert.notEqual(prompt?.text, childCase.prompt);
+  assert.equal(prompt?.text, childCase.prompt);
+  assert.notInclude(String(prompt?.text), "<runtime_info>");
 });
 
 it("answers simple mocked commands itself and gives the simulator the sample's history", () => {
@@ -411,7 +407,7 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
     assert.notInclude(names(raw), "mcp__t3-code__pull_request_read");
     assert.notInclude(names(raw), "mcp__t3-code__link_issue");
     assert.include(names(raw), "mcp__t3-code__delegate_task");
-    assert.include(JSON.stringify(tools.system), "<pull_request_linking>");
+    assert.notInclude(JSON.stringify(tools.system), "<runtime_info>");
     assert.notInclude(JSON.stringify(raw.system), "<pull_request_linking>");
 
     const head = "c3a91f27d0b84e6a95f1c2d3e4b5a6978d0c1e2f";

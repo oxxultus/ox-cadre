@@ -451,7 +451,7 @@ describe("Spec: Managed Tunnels, Connect, Limits, T3 Chat, and Reaper", () => {
           status: "down",
           timestamp: "2026-08-25T10:00:00.000Z",
           recoveryEnabled: true,
-          nameOverride: "t3coderelay-managedendpoint-other-0000000000000004",
+          nameOverride: "cadrerelay-managedendpoint-other-0000000000000004",
         }),
         Story.Cloudflare.seedManagedTunnel({
           id: "tun-legacy-skipped",

@@ -18,7 +18,7 @@ const TEXT = { x: 15.53, y: 37, width: 94.5, height: 57 };
 const WORDMARK_FRACTION = 0.48;
 const COMPOSER_CANVAS_PT = 1024;
 const SVG_DENSITY = 300;
-const OUTPUT_DIRECTORY = "apps/mobile/assets";
+const OUTPUT_DIRECTORY = "cadre-mobile/expo/assets";
 
 export class AndroidIconRenderError extends Schema.TaggedError<AndroidIconRenderError>()(
   "AndroidIconRenderError",

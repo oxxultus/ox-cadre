@@ -1,0 +1,12 @@
+[package]
+name = "cadre-acp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "process", "sync", "time"] }
+cadre-provider-core = { path = "../../provider-core/rust" }

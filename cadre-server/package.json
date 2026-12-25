@@ -1,0 +1,25 @@
+{
+  "name": "@cadre/server",
+  "version": "0.1.17",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oxxultus/ox-cadre.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "cargo build --locked --bin cadre-server",
+    "dev": "cargo run --locked --quiet --bin cadre-server -- dev",
+    "dev:built": "cargo run --locked --quiet --bin cadre-server -- dev",
+    "start": "cargo run --locked --quiet --bin cadre-server -- serve",
+    "test": "cargo test --locked --bin cadre-server"
+  },
+  "optionalDependencies": {
+    "@transcribe-cpp/darwin-arm64-metal": "0.6.0",
+    "@transcribe-cpp/darwin-x64-cpu": "0.6.0",
+    "@transcribe-cpp/linux-arm64-cpu-vulkan": "0.6.0",
+    "@transcribe-cpp/linux-x64-cpu-vulkan": "0.6.0",
+    "@transcribe-cpp/win32-x64-cpu-vulkan": "0.6.0"
+  }
+}

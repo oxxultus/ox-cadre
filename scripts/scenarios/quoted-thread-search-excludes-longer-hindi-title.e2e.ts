@@ -37,6 +37,7 @@ test(
     const thread = await t3.thread({ project, title: "Open किताब", messages: ["Start"] });
     await t3.open(thread);
 
+    await screen.getByRole("button", "Search threads").click();
     await screen.getByRole("combobox", "Search threads").fill('"open किताब"');
     const results = screen.getByRole("listbox", "Thread search results");
     await results.getByText("Open किताब", { exact: true }).waitFor();

@@ -2,9 +2,9 @@ const fs = require("node:fs");
 
 // The manifests in scripts/lib/tagged-source-version.ts.
 const RELEASE_PACKAGE_FILES = [
-  "apps/server/package.json",
-  "apps/desktop/package.json",
-  "apps/web/package.json",
+  "cadre-server/package.json",
+  "cadre-desktop/electron/package.json",
+  "cadre-desktop/web/package.json",
   "packages/contracts/package.json",
 ];
 const VERSION_LINE = /^( {2}"version": ")[^"]*(",?)$/gm;

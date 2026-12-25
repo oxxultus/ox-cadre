@@ -141,7 +141,7 @@ runs:
     # EAS commands skip dotenv, and the Android fingerprint hashes this file.
     - name: Pull ${{ inputs.environment }} environment variables
       shell: bash
-      working-directory: apps/mobile
+      working-directory: cadre-mobile/expo
       env:
         EXPO_TOKEN: ${{ inputs.expo-token }}
         ENVIRONMENT: ${{ inputs.environment }}
@@ -163,7 +163,7 @@ runs:
 
     - name: Build
       shell: bash
-      working-directory: apps/mobile
+      working-directory: cadre-mobile/expo
       env:
         EXPO_TOKEN: ${{ inputs.expo-token }}
         MOBILE_SOURCEMAPS_R2: ${{ inputs.sourcemaps-r2 }}

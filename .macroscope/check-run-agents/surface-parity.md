@@ -7,9 +7,9 @@ tools:
   - browse_code
   - modify_pr
 include:
-  - "apps/web/src/**"
-  - "apps/mobile/src/**"
-  - "apps/mobile-nitro/src/**"
+  - "cadre-desktop/web/src/**"
+  - "cadre-mobile/expo/src/**"
+  - "cadre-mobile/nitro/src/**"
   - "packages/client-runtime/src/**"
   - "packages/contracts/src/**"
 exclude:
@@ -31,8 +31,8 @@ Read the PR description next. Its **Surfaces** section may give a reason a clien
 
 Answer four questions. Verify every finding with `browse_code` on the PR head before you post it:
 
-1. **A client left out.** The PR adds or changes something a user does or sees in some clients and not others (for example web and `apps/mobile` but not `apps/mobile-nitro`). A new feature is flagged on every client it skips: confirm the skipped client has no counterpart and name where it belongs. A change to an existing feature is flagged on every client that has that feature: name the counterpart file and symbol. Do not flag what the page lists as allowed on one client; do flag core-command keyboard shortcuts missing on either mobile client. When the contract or client-runtime piece already exists, say the missing piece is only UI.
-2. **A fix in one copy of duplicated logic.** The PR fixes non-rendering logic inside `apps/web/src`, `apps/mobile/src` or `apps/mobile-nitro/src`. Search the other apps and `packages/client-runtime` for the same function or rule. Flag the fix when another copy still has the bug (name it), or when client-runtime already holds a shared version this app re-implements (name it). If neither exists, there is no finding.
+1. **A client left out.** The PR adds or changes something a user does or sees in some clients and not others (for example web and `cadre-mobile/expo` but not `cadre-mobile/nitro`). A new feature is flagged on every client it skips: confirm the skipped client has no counterpart and name where it belongs. A change to an existing feature is flagged on every client that has that feature: name the counterpart file and symbol. Do not flag what the page lists as allowed on one client; do flag core-command keyboard shortcuts missing on either mobile client. When the contract or client-runtime piece already exists, say the missing piece is only UI.
+2. **A fix in one copy of duplicated logic.** The PR fixes non-rendering logic inside `cadre-desktop/web/src`, `cadre-mobile/expo/src` or `cadre-mobile/nitro/src`. Search the other apps and `packages/client-runtime` for the same function or rule. Flag the fix when another copy still has the bug (name it), or when client-runtime already holds a shared version this app re-implements (name it). If neither exists, there is no finding.
 3. **New shared logic placed in an app.** The PR adds pure non-rendering logic (no React, JSX, DOM, React Native or native-module API) to an app instead of `packages/client-runtime`, including derivation written inline in a hook or component. Do not flag the React hook or component itself, rendering, layout or platform adapters: `client-runtime` has no React.
 4. **Agent reach.** The PR adds a user-triggered capability (a new RPC in `packages/contracts`, or a new field on an existing command) and no MCP tool under `apps/server/src/mcp/toolkits` exposes it, or the new field does not reach that tool's input schema. Name the toolkit file, or confirm none exists. Skip client-only preferences and playback unless they trigger a command or change shared state.
 

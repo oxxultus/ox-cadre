@@ -37,7 +37,7 @@ Pre-installed and wired into login shells (`~/.bashrc`/`~/.profile`): Node 24 (v
   needed). Provider probing runs at startup and refreshes roughly every 5 minutes — restart the dev
   server to pick up a newly installed provider CLI immediately.
 
-## Android native builds (apps/mobile)
+## Android native builds (cadre-mobile/expo)
 
 The Android toolchain is pre-installed and wired into login shells: OpenJDK 17
 (`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`; the base image's default `java` is 21, so builds must
@@ -45,11 +45,11 @@ use `JAVA_HOME`), and the Android SDK at `$HOME/Android/Sdk` (`ANDROID_HOME`/`AN
 platform-tools, `platforms;android-36`, `build-tools;36.0.0`, `ndk;27.1.12297006`, and `cmake;3.22.1`.
 Gradle auto-downloads any additional pinned SDK packages on demand.
 
-- Generate the native project first: from `apps/mobile`,
+- Generate the native project first: from `cadre-mobile/expo`,
   `EXPO_NO_GIT_STATUS=1 APP_VARIANT=development npx expo prebuild --clean --platform android`
   (the `android/` folder is generated, not committed). RN 0.85 defaults: compileSdk/targetSdk 36,
   minSdk 24, NDK `27.1.12297006` (see `react-native/gradle/libs.versions.toml`).
-- Build with Gradle from `apps/mobile/android`, e.g. `./gradlew :app:assembleDebug`. First build is
+- Build with Gradle from `cadre-mobile/expo/android`, e.g. `./gradlew :app:assembleDebug`. First build is
   slow (Kotlin + C++/NDK codegen). Limit ABIs to speed things up, e.g.
   `-PreactNativeArchitectures=arm64-v8a`. Verified working end-to-end on a native module:
   `./gradlew :react-native-worklets:assembleDebug` compiles Kotlin + C++ and emits an AAR + `.so`s.

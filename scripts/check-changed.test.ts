@@ -88,9 +88,9 @@ describe("check:changed", () => {
     for (const file of [
       "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
       "apps/server/src/persistence/Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts",
-      "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
-      "apps/desktop/src/backend/DesktopBackendManager.ts",
-      "apps/desktop/src/electron/ElectronProtocol.ts",
+      "cadre-desktop/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "cadre-desktop/electron/src/backend/DesktopBackendManager.ts",
+      "cadre-desktop/electron/src/electron/ElectronProtocol.ts",
       "packages/contracts/src/settings.ts",
       "scripts/fixtures/desktop-launch/statev2.sqlite",
     ]) {
@@ -98,8 +98,8 @@ describe("check:changed", () => {
     }
     for (const file of [
       "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
-      "apps/web/src/components/chat/ChatView.tsx",
-      "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
+      "cadre-desktop/web/src/components/chat/ChatView.tsx",
+      "cadre-desktop/electron/src/updates/DesktopRemoteUpdates.ts",
       "packages/contracts/src/orchestration.ts",
     ]) {
       assert.isFalse(launches(file), file);

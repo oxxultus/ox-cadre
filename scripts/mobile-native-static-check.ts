@@ -75,7 +75,7 @@ export class NativeStaticCheckMissingToolError extends Schema.TaggedError<Native
   override get message(): string {
     const names = this.commands.join(" and ");
     const verb = this.commands.length === 1 ? "is" : "are";
-    return `${names} ${verb} not installed; cannot run Kotlin static analysis. Install via \`brew bundle install --file apps/mobile/Brewfile\` or put the JVM tools on PATH.`;
+    return `${names} ${verb} not installed; cannot run Kotlin static analysis. Install via \`brew bundle install --file cadre-mobile/expo/Brewfile\` or put the JVM tools on PATH.`;
   }
 }
 
@@ -107,7 +107,7 @@ const excludedDirectories = new Set([
 ]);
 const generatedNativeProjectDirectories = new Set(["android", "ios"]);
 
-const mobileAppRootUrl = new URL("../apps/mobile", import.meta.url);
+const mobileAppRootUrl = new URL("../cadre-mobile/expo", import.meta.url);
 const appRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(mobileAppRootUrl)),
   Effect.mapError(
@@ -131,7 +131,7 @@ const commandExists = Effect.fn("commandExists")(function* (command: string) {
 
 const warnMissingTool = (tool: NativeStaticTool, checkName: string) =>
   Effect.logWarning(
-    `${tool.command} is not installed; skipping ${checkName}. Install it with '${tool.installHint}' or run 'brew bundle install --file apps/mobile/Brewfile'.`,
+    `${tool.command} is not installed; skipping ${checkName}. Install it with '${tool.installHint}' or run 'brew bundle install --file cadre-mobile/expo/Brewfile'.`,
   );
 
 export const requireKotlinTools = Effect.fn("requireKotlinTools")(function* (available: {

@@ -25,7 +25,8 @@ const LOCATOR_INPUT = new Set([
 ]);
 // These leave the locator for a DOM element, whose click() is synthetic and fine inside act.
 const LOCATOR_EXITS = new Set(["element", "elements", "query"]);
-const HELPER = "Render with `await using screen = await render(...)` from apps/web/test/render.tsx";
+const HELPER =
+  "Render with `await using screen = await render(...)` from cadre-desktop/web/test/render.tsx";
 
 const MESSAGES = {
   reactDomClient: `${HELPER}; it owns the React root and unmounts it on dispose.`,

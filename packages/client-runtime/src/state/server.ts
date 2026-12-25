@@ -15,7 +15,6 @@ import {
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
   ServerSelfUpdateError,
-  applyWorkflowRunsUpdate,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   resolveProviderInstanceEnabled,
@@ -23,8 +22,6 @@ import {
   USAGE_CONTRACT_VERSION,
   UsageSummary,
   type UsageSummaryInput,
-  type WorkflowRunsAboutInput,
-  type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
 import {
@@ -60,12 +57,6 @@ import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
 import { sameData } from "./sameData.ts";
-import {
-  allWorkflowRunNodes,
-  groupWorkflowRuns,
-  type WorkflowRunNode,
-  workflowRunRefreshKey,
-} from "../workflows.ts";
 import {
   currentSession,
   isRpcClientError,
@@ -292,11 +283,6 @@ const IDLE_SERVER_UPDATE_STATE: ServerUpdateState = { status: "idle" };
 const EMPTY_SERVER_UPDATE_STATE_ATOM = Atom.make<ServerUpdateState>(IDLE_SERVER_UPDATE_STATE).pipe(
   Atom.withLabel("environment-data:server:update-state:empty"),
 );
-/** A run about an item, with the environment that ran it. */
-export interface WorkflowRunAboutRow {
-  readonly environmentId: EnvironmentId;
-  readonly node: WorkflowRunNode;
-}
 
 export const serverUpdateStateAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make<ServerUpdateState>(IDLE_SERVER_UPDATE_STATE).pipe(
@@ -671,7 +657,7 @@ export interface ServerUpdateRunOptions {
 /**
  * Updates one environment's server and waits until it is back on the target: follows the
  * progress stream, commits a desktop host's prepared update with its token, nudges the
- * reconnect, and validates the resumed process. apps/web wraps it in an atom command; clients
+ * reconnect, and validates the resumed process. cadre-desktop/web wraps it in an atom command; clients
  * without atoms call it directly.
  */
 const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerUpdateRunOptions) {
@@ -1187,11 +1173,10 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:hidden-thread-tags:${environmentId}`),
     ),
   );
-  /** Whether the environment's Labs → Thread groups setting is on. Off until its config loads. */
   const threadGroupsEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => get(settingsValueAtom(environmentId))?.threadGroupsEnabled === true).pipe(
-      Atom.withLabel(`environment-data:server:thread-groups-enabled:${environmentId}`),
-    ),
+    Atom.make(
+      (get) => get(configValueAtom(environmentId))?.environment.capabilities.threadGroups === true,
+    ).pipe(Atom.withLabel(`environment-data:server:thread-groups-enabled:${environmentId}`)),
   );
   const usagePricesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -1390,46 +1375,6 @@ export function createServerEnvironmentAtoms<R, E>(
       ),
     );
   });
-  const workflowsLive = createEnvironmentSubscriptionAtomFamily(runtime, {
-    label: "environment-data:server:workflows:live",
-    // Asks for what changed after the first list; a server older than that sends whole lists.
-    subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.workflowsSubscribe>) =>
-      subscribe(WS_METHODS.workflowsSubscribe, { ...input, changes: true }).pipe(
-        Stream.mapAccum(
-          (): WorkflowRunsSnapshot | undefined => undefined,
-          (snapshot, update) => {
-            const next = applyWorkflowRunsUpdate(snapshot, update);
-            return [next, [next]] as const;
-          },
-        ),
-      ),
-  });
-  const liveWorkflowSnapshot = (environmentId: EnvironmentId) => {
-    const live = workflowsLive({ environmentId, input: {} });
-    return (get: Atom.AtomContext) => Option.getOrUndefined(AsyncResult.value(get(live)));
-  };
-  // Keyed by a JSON array of environment ids, like the compaction notice, to read them as one.
-  const workflowsLiveAcross = Atom.family((environmentIdsKey: string) => {
-    const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
-      environmentId,
-      atom: workflowsLive({ environmentId, input: {} }),
-    }));
-    return Atom.make((get) =>
-      sources.map(({ environmentId, atom }) => ({ environmentId, result: get(atom) })),
-    ).pipe(Atom.withLabel(`environment-data:server:workflows:live-across:${environmentIdsKey}`));
-  });
-  // One change of a run or file at a time per target, so a double click does not act twice.
-  const workflowRunConcurrency = {
-    mode: "singleFlight" as const,
-    key: ({ environmentId, input }: { environmentId: EnvironmentId; input: { runId: string } }) =>
-      JSON.stringify([environmentId, input.runId]),
-  };
-  const workflowDefinitionScheduler = createAtomCommandScheduler();
-  const workflowDefinitionConcurrency = {
-    mode: "serial" as const,
-    key: ({ environmentId, input }: { environmentId: EnvironmentId; input: { name: string } }) =>
-      JSON.stringify([environmentId, input.name]),
-  };
   const welcome = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
@@ -1463,34 +1408,6 @@ export function createServerEnvironmentAtoms<R, E>(
       );
     }),
   });
-
-  // Read when an item's view opens: the live list holds only the newest runs of every subject.
-  const workflowRunsAbout = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "environment-data:server:workflows:about",
-    tag: WS_METHODS.workflowsAbout,
-  });
-  // Runs are keyed by the item, not a project, so any machine's automations may have touched it.
-  const workflowRunsAboutEverywhere = Atom.family(
-    ({
-      environmentIds,
-      input,
-    }: {
-      readonly environmentIds: ReadonlyArray<EnvironmentId>;
-      readonly input: WorkflowRunsAboutInput;
-    }) =>
-      Atom.make((get): ReadonlyArray<WorkflowRunAboutRow> =>
-        environmentIds.flatMap((environmentId) => {
-          const about = AsyncResult.getOrElse(
-            get(workflowRunsAbout({ environmentId, input })),
-            () => null,
-          );
-          if (about === null) return [];
-          return allWorkflowRunNodes(groupWorkflowRuns([], about.runs, about.questions)).map(
-            (node) => ({ environmentId, node }),
-          );
-        }),
-      ).pipe(Atom.withLabel("environment-data:server:workflows:about-everywhere")),
-  );
 
   return {
     configValueAtom,
@@ -1704,28 +1621,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-task:webhook-delivery",
       tag: WS_METHODS.scheduledTasksGetWebhookDelivery,
     }),
-    workflowsLive,
-    workflowsLiveAcross,
-    workflowRun: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:workflows:run",
-      tag: WS_METHODS.workflowsGet,
-      refreshTrigger: ({ environmentId, input }) => {
-        const snapshot = liveWorkflowSnapshot(environmentId);
-        return Atom.make((get) => workflowRunRefreshKey(snapshot(get), input.runId));
-      },
-      isFinal: (detail) => detail.run.endedAt !== null,
-    }),
-    workflowRunsAbout,
-    workflowRunsAboutEverywhere,
-    // Read again whenever the server loads the files or finds them wrong, which `revision` says.
-    workflowDefinition: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:workflows:definition",
-      tag: WS_METHODS.workflowsGetDefinition,
-      refreshTrigger: ({ environmentId }) => {
-        const snapshot = liveWorkflowSnapshot(environmentId);
-        return Atom.make((get) => snapshot(get)?.definition?.revision);
-      },
-    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -1883,7 +1778,9 @@ export function createServerEnvironmentAtoms<R, E>(
           ...(subscription.providerCatalogsOnDemand === true
             ? { providerCatalogsOnDemand: true }
             : {}),
-          ...(options.omitRefreshedProviders === true ? { omitProviders: true } : {}),
+          ...(options.omitRefreshedProviders === true && !input.checkForUpdates
+            ? { omitProviders: true }
+            : {}),
           // The held lists are stale or missing, so the cwd snapshot brings the current ones.
           ...(provider?.catalogDigest !== undefined &&
           provider.loadedCatalogDigest !== provider.catalogDigest
@@ -1911,6 +1808,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.cwd ?? null,
             input.fresh ?? false,
             input.refreshModels ?? false,
+            input.checkForUpdates ?? false,
             input.modelCatalogOnly ?? false,
             input.limitsOnly ?? false,
           ]),
@@ -2120,37 +2018,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.scheduledTasksRotateWebhookToken,
       scheduler: configScheduler,
       concurrency: configConcurrency,
-    }),
-    answerWorkflowQuestion: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:answer",
-      tag: WS_METHODS.workflowsAnswer,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.runId, input.name]),
-      },
-    }),
-    resumeWorkflowRun: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:resume",
-      tag: WS_METHODS.workflowsResume,
-      concurrency: workflowRunConcurrency,
-    }),
-    cancelWorkflowRun: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:cancel",
-      tag: WS_METHODS.workflowsCancel,
-      concurrency: workflowRunConcurrency,
-    }),
-    // Saves and deletes of one file go one after another: each carries its own text.
-    saveWorkflowDefinition: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:save-definition",
-      tag: WS_METHODS.workflowsSaveDefinition,
-      scheduler: workflowDefinitionScheduler,
-      concurrency: workflowDefinitionConcurrency,
-    }),
-    deleteWorkflowDefinition: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:delete-definition",
-      tag: WS_METHODS.workflowsDeleteDefinition,
-      scheduler: workflowDefinitionScheduler,
-      concurrency: workflowDefinitionConcurrency,
     }),
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",

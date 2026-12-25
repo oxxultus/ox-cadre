@@ -128,13 +128,13 @@ export const CallSite = Schema.Struct({
 });
 export type CallSite = typeof CallSite.Type;
 
-/** `nm:react-dom/cjs/x.js` → `nm:react-dom`; `apps/web/src/x.tsx` → `apps/web`. */
+/** `nm:react-dom/cjs/x.js` → `nm:react-dom`; `cadre-desktop/web/src/x.tsx` → `cadre-desktop/web`. */
 export function packageOf(source: string) {
   if (source.startsWith("nm:")) {
     const parts = source.slice(3).split("/");
     return `nm:${parts[0]?.startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0]}`;
   }
-  const match = /^(apps|packages)\/[^/]+/.exec(source);
+  const match = /^(apps|cadre-desktop|cadre-mobile|packages)\/[^/]+/.exec(source);
   return match ? match[0] : source;
 }
 

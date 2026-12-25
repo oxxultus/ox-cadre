@@ -7,6 +7,7 @@
  */
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- Host-side simulator and emulator automation uses Node subprocess and timing APIs directly.
 
+import { cadreServerExecutable } from "./lib/cadre-server.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
@@ -37,8 +38,8 @@ import {
 } from "./mobile-showcase-environment.ts";
 
 const REPO_ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
-const MOBILE_ROOT = NodePath.join(REPO_ROOT, "apps/mobile");
-const ANDROID_PACKAGE = "com.t3tools.t3code";
+const MOBILE_ROOT = NodePath.join(REPO_ROOT, "cadre-mobile/expo");
+const ANDROID_PACKAGE = "com.oxxultus.cadre.mobile";
 const APP_SCHEME = "t3code";
 // Manifest flags update expo-dev-launcher preferences before loading, hiding dev chrome in captures.
 const DEV_CLIENT_LAUNCH_FLAGS = "disableOnboarding=1&disableFab=1&disableAutoLaunch=1";
@@ -625,9 +626,8 @@ function startShowcaseServer(
   labelProbeDirectory: string,
 ): NodeChildProcess.ChildProcess {
   return spawnProcess(
-    "node",
+    cadreServerExecutable,
     [
-      "apps/server/src/bin.ts",
       "serve",
       "--host",
       SERVER_HOST,
@@ -699,7 +699,7 @@ export async function startShowcaseEnvironments(
     // The server begins listening before the ServerEnvironment layer
     // persists the environment id, so poll rather than read once.
     const environmentId = await waitForFileContent(
-      NodePath.join(baseDir, "userdata", "environment-id"),
+      NodePath.join(baseDir, "rust-preview", "workspace-id"),
       `${environment.label} environment id`,
     );
     started.push({ baseDir, environmentId, label: environment.label, port });
@@ -724,8 +724,8 @@ export function parsePairingCredentialOutput(output: string): string {
 
 export async function issuePairingCredential(baseDir: string): Promise<string> {
   const output = await commandOutput(
-    "node",
-    ["apps/server/src/bin.ts", "auth", "pairing", "create", "--base-dir", baseDir, "--json"],
+    cadreServerExecutable,
+    ["auth", "pairing", "create", "--base-dir", baseDir, "--json"],
     { env: { ...NodeProcess.env, NO_COLOR: "1" } },
   );
   return parsePairingCredentialOutput(output);
@@ -760,7 +760,7 @@ async function warmMetroBundle(
   host: string,
   config: ShowcaseConfig,
 ): Promise<void> {
-  const url = `http://${host}:${config.metroPort}/apps/mobile/index.bundle?platform=${platform}&dev=true&minify=false`;
+  const url = `http://${host}:${config.metroPort}/cadre-mobile/expo/index.bundle?platform=${platform}&dev=true&minify=false`;
   await runCommand("curl", ["--fail", "--silent", "--show-error", "--output", "/dev/null", url]);
 }
 

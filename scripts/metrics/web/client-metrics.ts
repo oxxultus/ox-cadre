@@ -10,6 +10,7 @@ import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Console from "effect/Console";
@@ -64,10 +65,9 @@ import {
 import { prepareHome, SCENARIO_MACHINE_ENV } from "../../scenarios/start-app.ts";
 import { run } from "../../scenarios/shell.ts";
 import { DIFF_FILES, pullRequestDetail, sourceFile } from "../core/fixture.ts";
-import { serveFakeGitHub } from "../core/forge.ts";
+import { buildCadre, replaySettings } from "../core/cadre.ts";
 import { describeFailure, Floors, loadWarnings } from "../core/report.ts";
 import {
-  descendantsOf,
   freePort,
   machineLoad,
   MetricsError,
@@ -82,20 +82,15 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = <S extends Schema.Top>(schema: S) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
 const encodeMetrics = Schema.encodeEffect(fromJsonStringPretty(ClientMetrics));
-const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
-const decodeObject = Schema.decodeUnknownEffect(JsonObject);
-const decodeSettings = decodeJson(JsonObject);
 const decodeLaunched = decodeJson(Schema.Struct({ threadId: Schema.String }));
-const decodeThreadShown = decodeJson(
-  Schema.Struct({ thread: Schema.Struct({ status: Schema.String }) }),
-);
+const decodeThreadShown = decodeJson(Schema.Struct({ status: Schema.String }));
 const decodeTrace = decodeJson(Trace);
 const decodeMetrics = decodeJson(ClientMetrics);
 const decodeFloors = decodeJson(Floors);
 const encodeFloors = Schema.encodeEffect(fromJsonStringPretty(Floors));
 
 /** The harness's own replay agent, so an older checkout still plays the bench recordings. */
-const REPLAY_AGENT = new URL("../../../apps/server/scripts/dev-replay-agent.ts", import.meta.url);
+const REPLAY_AGENT = new URL("../../../cadre-server/scripts/dev-replay-agent.ts", import.meta.url);
 const VIEWPORT = { width: 1512, height: 900 };
 /** How long a switch is watched: probes read the frames and long frames in this window. */
 const SETTLE_MS = 1_600;
@@ -133,7 +128,7 @@ const buildWeb = Effect.fn("clientMetrics.buildWeb")(function* (checkout: string
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const environment = yield* HostProcess.Environment;
-  const web = path.join(checkout, "apps/web");
+  const web = path.join(checkout, "cadre-desktop/web");
   yield* Console.error(`building ${web} for production...`);
   const env = Object.fromEntries(
     Object.entries(environment).filter(
@@ -152,7 +147,7 @@ const buildWeb = Effect.fn("clientMetrics.buildWeb")(function* (checkout: string
 const isMinified = Effect.fn("clientMetrics.isMinified")(function* (checkout: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const dist = path.join(checkout, "apps/web/dist");
+  const dist = path.join(checkout, "cadre-desktop/web/dist");
   const html = yield* fs.readFileString(path.join(dist, "index.html"));
   const entry = /<script[^>]+src="\/?([^"]+\.js)"/.exec(html)?.[1];
   if (entry === undefined) return null;
@@ -173,6 +168,35 @@ interface Seeded {
   readonly workingStatus: Effect.Effect<string, MetricsError>;
 }
 
+const fixtureGitHub = (head: string) => `
+const input = ${encodeJson(pullRequestDetail())};
+const now="2026-01-01T00:00:00Z", author={login:"bench"};
+const url="https://github.com/bench/project/pull/1";
+const pr={number:1,url,title:"Refactor helpers",state:"OPEN",isDraft:false,isCrossRepository:false,
+ headRefName:"bench/feature",baseRefName:"main",headRefOid:${encodeJson(head)},author,labels:[],createdAt:now,updatedAt:now,
+ body:input.body,changedFiles:input.files.length,files:input.files,
+ additions:input.files.reduce((sum,f)=>sum+f.additions,0),deletions:input.files.reduce((sum,f)=>sum+f.deletions,0)};
+const page=nodes=>({nodes,totalCount:nodes.length,pageInfo:{hasNextPage:false,hasPreviousPage:false}});
+function reply(){
+ const [cmd,action,,path] = process.argv.slice(2);
+ if(cmd==="pr" && action==="list")return [pr];
+ if(cmd==="pr" && action==="view")return pr;
+ if(cmd!=="api")process.exit(1);
+ if(path==="user")return author;
+ if(path==="graphql"){
+  const activity={author,reactionGroups:[],reviews:page([]),reviewThreads:page([]),
+   commits:page(Array.from({length:input.commits},(_,i)=>({commit:{
+    oid:i+1===input.commits?pr.headRefOid:i.toString(16).padStart(40,"a"),messageHeadline:"Module "+i,committedDate:now}}))),
+   comments:page(input.comments.map((body,i)=>({body,id:"C"+i,url:url+"#issuecomment-"+(i+1),author,createdAt:now,reactionGroups:[]}))),
+   files:page(input.files.map(({path})=>({path,viewerViewedState:"UNVIEWED"})))};
+  return {data:{viewer:author,repository:{viewerPermission:"READ",pullRequest:activity}}};
+ }
+ if(path?.startsWith("repos/bench/project/pulls/1/files"))return input.files.map(f=>({...f,status:"modified",filename:f.path}));
+ process.exit(1);
+}
+console.log(JSON.stringify(reply()));
+`;
+
 /**
  * A server on a fresh base dir under `root`, serving the checkout's built web app, with one git
  * project on a branch that has a large diff and an open PR on a fake GitHub. Stopped, with every
@@ -189,36 +213,18 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   const http = yield* HttpClient.HttpClient;
   const node = yield* HostProcess.ExecutablePath;
   const hostEnvironment = yield* HostProcess.Environment;
-  const serverDir = path.join(checkout, "apps/server");
+  const serverDir = path.join(checkout, "cadre-server");
+  const server = yield* buildCadre(checkout);
   const home = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "run-" });
   const baseDir = path.join(home, "base");
   yield* prepareHome(baseDir);
   // Every run shares one headless-shell install, so only the first run downloads it.
   yield* fs.makeDirectory(path.join(root, "tools"), { recursive: true });
   yield* fs.symlink(path.join(root, "tools"), path.join(baseDir, "tools"));
-  const settingsFile = path.join(baseDir, "userdata/settings.json");
-  const settings = yield* fs.readFileString(settingsFile).pipe(Effect.flatMap(decodeSettings));
-  const providerInstances = yield* decodeObject(settings.providerInstances);
   yield* fs.writeFileString(
-    settingsFile,
-    encodeJson({
-      ...settings,
-      providerInstances: {
-        ...providerInstances,
-        devReplay: {
-          displayName: "Replay (dev)",
-          driver: "acpRegistry",
-          config: {
-            source: "local",
-            commandPath: node,
-            commandArgs: [yield* path.fromFileUrl(REPLAY_AGENT)],
-          },
-        },
-      },
-    }),
+    path.join(baseDir, "agents.json"),
+    replaySettings(node, yield* path.fromFileUrl(REPLAY_AGENT)),
   );
-
-  const forge = yield* serveFakeGitHub({ detail: pullRequestDetail() });
   const project = path.join(home, "project");
   const git = (args: ReadonlyArray<string>) => run("git", args, { cwd: project });
   const author = ["-c", "user.email=bench@t3.codes", "-c", "user.name=bench"];
@@ -240,7 +246,16 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
       sourceFile(index, "after"),
     );
   }
-  yield* forge.setupProject(project);
+  yield* git(["checkout", "-qb", "bench/feature"]);
+  yield* git([...author, "commit", "-qam", "Feature"]);
+  const head = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
+  // Retain the GitHub identity for PR lookup while keeping all Git traffic local.
+  yield* git(["remote", "add", "origin", "https://github.com/bench/project.git"]);
+  yield* git(["config", "http.proxy", "http://127.0.0.1:1"]);
+  yield* git(["update-ref", "refs/remotes/origin/main", "main"]);
+  yield* git(["update-ref", "refs/remotes/origin/bench/feature", "HEAD"]);
+  yield* git(["branch", "--set-upstream-to", "origin/bench/feature"]);
+  writeFakeCli({ directory: path.join(baseDir, "bin"), name: "gh", source: fixtureGitHub(head) });
 
   const dropped = new Set(["T3CODE_HOME", "XDG_CONFIG_HOME", "VITE_HTTP_URL", "VITE_WS_URL"]);
   const env: Record<string, string> = {
@@ -256,16 +271,24 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     T3CODE_DEV_SEED: "0",
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     ...SCENARIO_MACHINE_ENV,
-    ...forge.env,
-    // The fake GitHub's proxy only tunnels its host; the Browser case's headless shell downloads direct.
-    NO_PROXY: `${forge.env.NO_PROXY},storage.googleapis.com`,
-    no_proxy: `${forge.env.no_proxy},storage.googleapis.com`,
+    GIT_ALLOW_PROTOCOL: "file",
+    GH_CONFIG_DIR: path.join(home, "gh"),
   };
   const port = yield* freePort;
   const child = yield* spawner.spawn(
     ChildProcess.make(
-      node,
-      ["src/bin.ts", "serve", "--base-dir", baseDir, "--port", `${port}`, "--host", "127.0.0.1"],
+      server,
+      [
+        "serve",
+        "--web-root",
+        path.resolve(checkout, "cadre-desktop/web/dist"),
+        "--base-dir",
+        baseDir,
+        "--port",
+        `${port}`,
+        "--host",
+        "127.0.0.1",
+      ],
       {
         cwd: serverDir,
         env,
@@ -277,7 +300,6 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
       },
     ),
   );
-  const pid = Number(child.pid);
   const stderr = yield* Ref.make("");
   yield* child.stderr.pipe(
     Stream.decodeText(),
@@ -287,13 +309,10 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   );
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      // Replay agents and the server's headless shell run below the server.
-      const spawned = yield* descendantsOf(pid).pipe(Effect.orElseSucceed(() => []));
       yield* child
         .kill({ killSignal: "SIGTERM", forceKillAfter: Duration.seconds(10) })
         .pipe(Effect.timeout(Duration.seconds(15)), Effect.ignore);
       yield* child.exitCode.pipe(Effect.timeout(Duration.seconds(10)), Effect.ignore);
-      if (spawned.length > 0) yield* output("kill", ["-9", ...spawned.map(String)]);
     }).pipe(Effect.ignore),
   );
   const origin = `http://127.0.0.1:${port}`;
@@ -314,7 +333,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
       }),
     ),
   );
-  yield* fs.exists(path.join(baseDir, "userdata/server-runtime.json")).pipe(
+  yield* fs.exists(path.join(baseDir, "rust-preview/server-runtime.json")).pipe(
     Effect.filterOrFail((recorded) => recorded),
     Effect.retry({ schedule: Schedule.spaced(Duration.millis(100)), times: 3_000 }),
     Effect.mapError(
@@ -323,7 +342,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   );
 
   const cli = (args: ReadonlyArray<string>, allowExit: ReadonlyArray<number> = [0]) =>
-    run(node, ["src/bin.ts", ...args, "--base-dir", baseDir], {
+    run(server, [...args, "--base-dir", baseDir], {
       cwd: serverDir,
       env,
       allowExit,
@@ -436,9 +455,9 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     pairingUrl,
     threads,
     fixtureUrl: yield* serveFixturePage,
-    workingStatus: cli(["thread", "show", working, "--messages", "0", "--json"]).pipe(
+    workingStatus: cli(["thread", "show", working, "--json"]).pipe(
       Effect.flatMap(({ stdout }) => decodeThreadShown(stdout)),
-      Effect.map(({ thread }) => thread.status),
+      Effect.map(({ status }) => status),
       Effect.mapError(
         (cause) => new MetricsError({ message: "read the working thread's status", cause }),
       ),
@@ -1301,7 +1320,7 @@ const loadSourceMaps = Effect.fn("clientMetrics.loadSourceMaps")(function* (
     const map = maps.get(fileOf(url));
     const position = map && originalPosition(map, line, column);
     if (position === undefined) return undefined;
-    // Sources sit relative to the map in apps/web/dist/assets.
+    // Sources sit relative to the map in cadre-desktop/web/dist/assets.
     return {
       source: path.relative(checkout, path.resolve(assets, position.source)),
       line: position.line,
@@ -1571,7 +1590,7 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
     );
     const mapper = yield* loadSourceMaps(
       options.checkout,
-      path.join(options.checkout, "apps/web/dist/assets"),
+      path.join(options.checkout, "cadre-desktop/web/dist/assets"),
       urls,
     );
     const analyzed = analyzeTrace(events, mapper, { skipCases: failedInTrace });
@@ -1810,7 +1829,9 @@ const measureFlags = {
   ),
   skipBuild: Flag.Boolean("skip-build").pipe(
     Flag.withDefault(false),
-    Flag.withDescription("Serve the checkout's existing apps/web/dist instead of building it."),
+    Flag.withDescription(
+      "Serve the checkout's existing cadre-desktop/web/dist instead of building it.",
+    ),
   ),
 };
 const thresholdFlag = Flag.Int("threshold").pipe(

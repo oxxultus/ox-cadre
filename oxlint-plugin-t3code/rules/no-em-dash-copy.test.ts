@@ -3,7 +3,7 @@ import { describe } from "@effect/vitest";
 import { createOxlintRuleHarness } from "../test/utils.ts";
 
 const rule = createOxlintRuleHarness("t3code/no-em-dash-copy", {
-  filename: "apps/web/src/components/Example.tsx",
+  filename: "cadre-desktop/web/src/components/Example.tsx",
 });
 
 describe("t3code/no-em-dash-copy", () => {

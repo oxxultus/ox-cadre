@@ -1,3 +1,4 @@
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,9 +39,8 @@ test(
     await repository(`${project}/api`);
     const started = await runPromise(
       run(
-        process.execPath,
+        cadreServerExecutable,
         [
-          "apps/server/src/bin.ts",
           "thread",
           "start",
           project,

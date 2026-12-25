@@ -106,6 +106,7 @@ export const DesktopUpdateStatusSchema = Schema.Literals([
   "error",
 ]);
 export const DesktopRuntimeArchSchema = Schema.Literals(["arm64", "x64", "other"]);
+export const CadreIconSchema = Schema.String.check(Schema.isPattern(/^(stack|duo|arc)-[DL][1-6]$/));
 export const DesktopThemeSchema = Schema.Literals(["light", "dark", "system"]);
 export const DesktopUpdateChannelSchema = Schema.Literals(["latest", "nightly"]);
 export const DesktopAppStageLabelSchema = Schema.Literals(["Alpha", "Beta", "Dev", "Nightly"]);
@@ -1179,8 +1180,6 @@ export interface DesktopBridge {
    * A thread pop-out is an empty window this page draws into. The main process refuses
    * `window.open`, so this lets the next `window.open("about:blank", name)` through.
    */
-  allowThreadPopout: (name: string) => Promise<void>;
-  revealThreadPopout: (name: string) => Promise<void>;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so
@@ -1254,6 +1253,7 @@ export interface DesktopBridge {
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;
   pickThemeFiles: () => Promise<readonly PickedThemeFile[] | null>;
+  setAppIcon?: (icon: string) => Promise<void>;
   setTheme: (theme: DesktopTheme) => Promise<void>;
   showContextMenu: <T extends string>(
     items: readonly ContextMenuItem<T>[],
@@ -1275,20 +1275,12 @@ export interface DesktopBridge {
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
-  /**
-   * Pastes the clipboard in the focused page of the main window, or of the thread pop-out
-   * `threadPopoutName`. Does nothing when another window has the keyboard by then.
-   */
-  pasteAsText: (threadPopoutName?: string) => Promise<void>;
+  pasteAsText: () => Promise<void>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => () => void;
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;
   getWindowFullscreenState: () => boolean;
-  /** Hears the main window, or only the thread pop-out `threadPopoutName`. */
-  onWindowFullscreenStateChange: (
-    listener: (fullscreen: boolean) => void,
-    threadPopoutName?: string,
-  ) => () => void;
+  onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => () => void;
   getWindowZoomFactor: () => number;
   /** Whether the main window is minimized or hidden, which its page cannot see while a pop-out is open. */
   onWindowHiddenStateChange: (listener: (hidden: boolean) => void) => () => void;

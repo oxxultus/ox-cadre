@@ -169,7 +169,7 @@ export function scrubErrorTag(name: unknown): string {
 const STACK_LOCATION = /^(?:at (?:.*\()?|[^\s@]*@)(\S+?):(\d{1,7})(?::\d+)?\)?$/u;
 // The shapes ingest keeps: a workspace source file or a bundle chunk.
 const APP_FILE =
-  /(?:^|\/)((?:apps|packages)\/[a-z0-9-]{1,40}\/src\/[A-Za-z0-9_./-]{1,160}|(?:dist|assets)\/[A-Za-z0-9._-]{1,120})$/u;
+  /(?:^|\/)((?:apps|cadre-desktop|cadre-mobile|packages)\/[a-z0-9-]{1,40}\/src\/[A-Za-z0-9_./-]{1,160}|(?:dist|assets)\/[A-Za-z0-9._-]{1,120})$/u;
 
 /**
  * The T3 Code frames of an error's stack as `file:line`, never its message. A message can hold

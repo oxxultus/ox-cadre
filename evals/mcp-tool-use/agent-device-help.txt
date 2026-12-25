@@ -1,4 +1,4 @@
-agent-device 0.22.0 prints this help; apps/server/src/device/deviceToolVersions.json pins that version. Regenerate from
+agent-device 0.22.0 prints this help; cadre-server/resources/deviceToolVersions.json pins that version. Regenerate from
 the repo root with: node scripts/node_modules/agent-device/bin/agent-device.mjs help [commands|record|screenshot|open|settings|fill]
 
 $ agent-device help

@@ -13,7 +13,7 @@ const PULL_REQUEST_GLYPH_NAMES = new Set([
 const ANDROID_PULL_REQUEST_GLYPH_NAMES = new Set(["merge"]);
 
 const MESSAGE =
-  "Pick a glyph by meaning from PullRequestGlyph in apps/mobile/src/features/pull-requests/pullRequestGlyphs.ts so every surface draws the same pull request the same way.";
+  "Pick a glyph by meaning from PullRequestGlyph in cadre-mobile/expo/src/features/pull-requests/pullRequestGlyphs.ts so every surface draws the same pull request the same way.";
 
 function propertyKey(node: { key: ESTree.PropertyKey }) {
   if (node.key.type === "Identifier") return node.key.name;

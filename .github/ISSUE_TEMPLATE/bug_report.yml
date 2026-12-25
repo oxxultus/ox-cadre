@@ -28,10 +28,10 @@ body:
       label: Area
       description: Which part of the project is affected?
       options:
-        - apps/web
+        - cadre-desktop/web
         - apps/server
-        - apps/desktop
-        - apps/mobile
+        - cadre-desktop/electron
+        - cadre-mobile/expo
         - packages/contracts or packages/shared
         - Build, CI, or release tooling
         - Docs

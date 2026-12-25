@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Host-side device automation uses Node subprocess and filesystem APIs directly.
 
+import { cadreServerExecutable } from "./lib/cadre-server.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -70,9 +71,8 @@ async function issuePairUrl(
   host: string,
 ) {
   const { stdout } = await run(
-    NodeProcess.execPath,
+    cadreServerExecutable,
     [
-      "apps/server/src/bin.ts",
       "auth",
       "pairing",
       "create",
@@ -220,13 +220,13 @@ async function main() {
         "start",
         "--dev-client",
         "--scheme",
-        "t3code-dev",
+        "cadre-dev",
         "--lan",
         "--port",
         String(metroPort),
       ],
       {
-        cwd: NodePath.join(REPO_ROOT, "apps/mobile"),
+        cwd: NodePath.join(REPO_ROOT, "cadre-mobile/expo"),
         // Lazily fetched chunks (dynamic import()) sometimes arrive broken on the pool's Android
         // emulators and throw SyntaxErrors; release builds have no lazy chunks either.
         env: { ...NodeProcess.env, APP_VARIANT: "development", CI: "1", EXPO_NO_METRO_LAZY: "1" },
@@ -255,7 +255,7 @@ async function main() {
         "-sf",
         "-o",
         "/dev/null",
-        `http://127.0.0.1:${metroPort}/apps/mobile/index.bundle?platform=${platform}&dev=true&minify=false`,
+        `http://127.0.0.1:${metroPort}/cadre-mobile/expo/index.bundle?platform=${platform}&dev=true&minify=false`,
       ]);
     }
 

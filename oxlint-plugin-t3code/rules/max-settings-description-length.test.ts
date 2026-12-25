@@ -3,7 +3,7 @@ import { describe } from "@effect/vitest";
 import { createOxlintRuleHarness } from "../test/utils.ts";
 
 const rule = createOxlintRuleHarness("t3code/max-settings-description-length", {
-  filename: "apps/web/src/components/settings/Example.tsx",
+  filename: "cadre-desktop/web/src/components/settings/Example.tsx",
 });
 
 const long = "Agents ".repeat(30);

@@ -1,0 +1,3 @@
+- Write a natural, specific sidebar label in the user's language, in sentence case. Aim for 24 characters and 2-4 words.
+- Before shortening, identify what would make a similar title wrong. Keep that distinction: the affected platform rather than the working one, an exact code name, or both sides of a comparison. Use “vs” for a true comparison.
+- Omit the project even if spaced differently. Cut generic verbs, process words, and redundant modifiers first. Go longer to keep meaning. Never clip a word or use ellipses.

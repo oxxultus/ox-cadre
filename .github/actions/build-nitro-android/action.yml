@@ -1,6 +1,6 @@
 name: Build Nitro Android APK
 description: >
-  Builds the Nitro UI Android release APK (apps/mobile-nitro) from a checked-out
+  Builds the Nitro UI Android release APK (cadre-mobile/nitro) from a checked-out
   repository. Signs with the release key when one is given, else with the debug key.
 
 inputs:
@@ -95,8 +95,8 @@ runs:
     - name: Cache T3Markdown vendor
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: apps/mobile-nitro/Modules/T3Markdown/vendor
-        key: nitro-t3markdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile-nitro/Modules/T3Markdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
+        path: cadre-mobile/nitro/Modules/T3Markdown/vendor
+        key: nitro-t3markdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cadre-mobile/nitro/Modules/T3Markdown/scripts/vendor.sh', 'cadre-mobile/expo/deps/react-native-enriched-markdown-*.tgz', 'cadre-mobile/expo/assets/link-icons/**', 'cadre-mobile/expo/assets/file-icons/**') }}
 
     - name: Prepare native Android project
       shell: bash
@@ -107,12 +107,12 @@ runs:
       shell: bash
       env:
         CONFIG: ${{ inputs.google-services-json }}
-      run: printf '%s' "$CONFIG" > apps/mobile-nitro/android/app/google-services.json
+      run: printf '%s' "$CONFIG" > cadre-mobile/nitro/android/app/google-services.json
 
     - name: Build Android release APK
       id: build
       shell: bash
-      working-directory: apps/mobile-nitro/android
+      working-directory: cadre-mobile/nitro/android
       env:
         VERSION_CODE: ${{ inputs.version-code }}
         VERSION_NAME: ${{ inputs.version-name }}

@@ -1,5 +1,4 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeModule from "node:module";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -7,11 +6,20 @@ import * as Schema from "effect/Schema";
 
 interface AfterPackContext {
   readonly appOutDir: string;
-  readonly packager: { readonly appInfo: { readonly productFilename: string } };
+  readonly packager: {
+    readonly appInfo: { readonly productFilename: string };
+    readonly config?: {
+      readonly publish?:
+        | readonly {
+            readonly provider: string;
+            readonly owner?: string;
+            readonly repo?: string;
+            readonly channel?: string;
+          }[]
+        | null;
+    };
+  };
 }
-
-const prepareServerCompileCache: (context: AfterPackContext) => Promise<void> =
-  NodeModule.createRequire(import.meta.url)("./prepare-server-compile-cache.cjs");
 
 // A fixed mtime keeps an unchanged loose asset's ZIP entry byte-identical across builds,
 // so the Mac updater can reuse it instead of downloading it again.
@@ -27,15 +35,6 @@ class UnpackedAssetsSymlinkError extends Schema.TaggedError<UnpackedAssetsSymlin
   }
 }
 
-class ServerCompileCacheError extends Schema.TaggedError<ServerCompileCacheError>()(
-  "ServerCompileCacheError",
-  { cause: Schema.Defect() },
-) {
-  override get message() {
-    return "Preparing the server compile cache failed";
-  }
-}
-
 const pinUnpackedAssetTimes = Effect.fn("pinUnpackedAssetTimes")(function* (
   context: AfterPackContext,
 ) {
@@ -44,7 +43,7 @@ const pinUnpackedAssetTimes = Effect.fn("pinUnpackedAssetTimes")(function* (
   const assets = path.join(
     context.appOutDir,
     `${context.packager.appInfo.productFilename}.app`,
-    "Contents/Resources/app.asar.unpacked/apps/server/dist/client/assets",
+    "Contents/Resources/app.asar.unpacked/cadre-desktop/web/dist/assets",
   );
   const actual = yield* fs
     .realPath(assets)
@@ -66,10 +65,27 @@ const pinUnpackedAssetTimes = Effect.fn("pinUnpackedAssetTimes")(function* (
 
 const afterPackEffect = Effect.fn("macosAfterPack")(function* (context: AfterPackContext) {
   yield* pinUnpackedAssetTimes(context);
-  yield* Effect.tryPromise({
-    try: () => prepareServerCompileCache(context),
-    catch: (cause) => new ServerCompileCacheError({ cause }),
-  });
+  // Cadre signs and staples the directory build before zipping it. Electron Builder writes
+  // its own feed only for ZIP and DMG targets, so a directory build needs it before signing.
+  const feed = context.packager.config?.publish?.[0];
+  if (
+    feed?.provider === "github" &&
+    feed.owner === "oxxultus" &&
+    feed.repo === "ox-cadre" &&
+    !feed.channel
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const resources = path.join(
+      context.appOutDir,
+      `${context.packager.appInfo.productFilename}.app`,
+      "Contents/Resources",
+    );
+    yield* fs.writeFileString(
+      path.join(resources, "app-update.yml"),
+      "provider: github\nowner: oxxultus\nrepo: ox-cadre\nupdaterCacheDirName: cadre-updater\n",
+    );
+  }
 });
 
 export default function afterPack(context: AfterPackContext): Promise<void> {

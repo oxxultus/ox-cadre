@@ -9,14 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { AGENT_DEVICE_SHELL, deviceFailure, makeDeviceTools, type ShellCall } from "./devices.ts";
-import {
-  buildBase,
-  buildMessages,
-  makeSample,
-  McpToolUseCase,
-  t3SubagentContext,
-  t3SystemAppend,
-} from "./run.ts";
+import { buildBase, buildMessages, makeSample, McpToolUseCase } from "./run.ts";
 
 const MAC = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const IPHONE = "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB";
@@ -61,7 +54,7 @@ const model = "claude-opus-5-5";
 const base = buildBase(capture, { model, keepUserInstructions: false });
 const json = (text: string) => JSON.parse(text);
 
-it.effect("answers device calls with T3's handlers over the case's world", () =>
+it.effect("simulates device calls with a separate device session per thread", () =>
   Effect.gen(function* () {
     const { devices, deviceHosts } = deviceCase({}).setup.world ?? {};
     const tools = yield* makeDeviceTools({ devices: devices ?? [], deviceHosts }, base.environment);
@@ -73,8 +66,8 @@ it.effect("answers device calls with T3's handlers over the case's world", () =>
     );
     const opened = json((yield* tools.call("device_open", { hostId: MAC, deviceId: IPHONE })).text);
     const { command } = opened.agentDevice;
-    assert.match(command, /^\/home\/user\/\.t3\/userdata\/device\/.+\/agent-device$/);
-    assert.include(opened.quickStart, command);
+    assert.equal(command, "/usr/local/bin/agent-device");
+    assert.includeMembers(opened.agentDevice.targetArgs, ["--session", "--udid", IPHONE]);
     assert.deepEqual(tools.launchers, [command]);
     // The image never reaches the model; T3's text result has the rest.
     assert.deepEqual(json((yield* tools.call("device_screenshot", {})).text).screenshot, {
@@ -91,17 +84,17 @@ it.effect("answers device calls with T3's handlers over the case's world", () =>
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("gives a native subagent T3's SubagentStart context instead of T3's append", () =>
-  Effect.gen(function* () {
-    const subagentContext = yield* Effect.promise(() => t3SubagentContext(model));
+it.effect("keeps native subagent hooks separate from the captured system text", () =>
+  Effect.sync(() => {
+    const subagentContext = "";
     const native = {
       ...buildBase(capture, { model, keepUserInstructions: false, nativeSubagent: true }),
       subagentContext,
     };
     const system = (blocks: typeof base.system) =>
       blocks.map((block) => String(block.text)).join("");
-    assert.include(system(base.system), t3SystemAppend(model));
-    assert.notInclude(system(native.system), t3SystemAppend(model));
+    assert.notInclude(system(base.system), "<runtime_info>");
+    assert.notInclude(system(native.system), "<runtime_info>");
     const testCase = deviceCase({ role: "native-subagent" });
     const shown = (sample: typeof native) =>
       buildMessages(makeSample(testCase, sample))[0]?.content.map((block) => String(block.text));
@@ -125,7 +118,7 @@ it.effect("gives a native subagent T3's SubagentStart context instead of T3's ap
 it("pins agent-device's help to the version T3 installs", () => {
   const versions = JSON.parse(
     NodeFS.readFileSync(
-      new URL("../../apps/server/src/device/deviceToolVersions.json", import.meta.url),
+      new URL("../../cadre-server/resources/deviceToolVersions.json", import.meta.url),
       "utf8",
     ),
   );

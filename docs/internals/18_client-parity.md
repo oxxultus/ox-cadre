@@ -4,9 +4,9 @@ T3 Code is one product on every client. The most common defect in this repo is a
 
 ## Clients
 
-- **Web** (`apps/web`), which **desktop** (`apps/desktop`) wraps and extends through Electron IPC.
-- **`apps/mobile`**, the React Native app shipping today.
-- **`apps/mobile-nitro`**, the Nitro UI client that will supersede `apps/mobile`. Every mobile change lands there too, not only in `apps/mobile`.
+- **Web** (`cadre-desktop/web`), which **desktop** (`cadre-desktop/electron`) wraps and extends through Electron IPC.
+- **`cadre-mobile/expo`**, the React Native app shipping today.
+- **`cadre-mobile/nitro`**, the Nitro UI client that will supersede `cadre-mobile/expo`. Every mobile change lands there too, not only in `cadre-mobile/expo`.
 
 A new feature, or a change to something a user does or sees, ships on every client in the same PR. A follow-up, "deferred", "later", "separate PR", "next PR in the stack" or "out of scope" is not a way to leave a client out: if the work is too large for one PR, the PR is too large, not the client optional.
 
@@ -36,4 +36,4 @@ A capability a user triggers is a service method that an MCP tool (`apps/server/
 
 ## The Surfaces section
 
-Every PR that touches a client, a contract or a user-triggered capability fills in the template's **Surfaces** section: one line each for web/desktop, `apps/mobile`, `apps/mobile-nitro`, `client-runtime` and agents. A client line says "done", or names the feature left out and which reason above applies. The `client-runtime` and agents lines may instead say why none was needed ("rendering only", "no new capability"). "N/A", a follow-up link, "deferred" or a deleted section is not a reason.
+Every PR that touches a client, a contract or a user-triggered capability fills in the template's **Surfaces** section: one line each for web/desktop, `cadre-mobile/expo`, `cadre-mobile/nitro`, `client-runtime` and agents. A client line says "done", or names the feature left out and which reason above applies. The `client-runtime` and agents lines may instead say why none was needed ("rendering only", "no new capability"). "N/A", a follow-up link, "deferred" or a deleted section is not a reason.

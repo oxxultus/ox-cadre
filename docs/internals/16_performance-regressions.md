@@ -2,15 +2,15 @@
 
 One benchmark per surface, a CI gate on wire size, and a startup profiler:
 
-| Checks                 | Run                               | Source                                                                                     |
-| :--------------------- | :-------------------------------- | :----------------------------------------------------------------------------------------- |
-| Server process         | `vp run report:server`            | [`scripts/metrics/server`](../../scripts/metrics/server)                                   |
-| Web client             | `vp run report:client`            | [`scripts/metrics/web`](../../scripts/metrics/web)                                         |
-| Mobile client          | `vp run mobile:metrics`           | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                                   |
-| Wire transfer (RX+TX)  | `vp run report:wire`              | [`scripts/metrics/wire`](../../scripts/metrics/wire)                                       |
-| Thread payload budgets | CI (`thread-transfer-report.yml`) | [`apps/server/benchmarks`](../../apps/server/benchmarks) `TransferBudget*`                 |
-| Web startup chunks     | CI (`ci.yml` Build job)           | [`apps/web/scripts/verify-eager-chunks.ts`](../../apps/web/scripts/verify-eager-chunks.ts) |
-| Cold start             | `vp run profile:startup`          | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)                         |
+| Checks                | Run                                    | Source                                                                                                       |
+| :-------------------- | :------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| Server process        | `vp run report:server`                 | [`scripts/metrics/server`](../../scripts/metrics/server)                                                     |
+| Web client            | `vp run report:client`                 | [`scripts/metrics/web`](../../scripts/metrics/web)                                                           |
+| Mobile client         | `vp run mobile:metrics`                | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                                                     |
+| Wire transfer (RX+TX) | `vp run report:wire`                   | [`scripts/metrics/wire`](../../scripts/metrics/wire)                                                         |
+| Server HTTP payloads  | `vp run report:wire run --only server` | [Cadre HTTP measurements](../../scripts/metrics/core/cadre.ts)                                               |
+| Web startup chunks    | CI (`ci.yml` Build job)                | [`cadre-desktop/web/scripts/verify-eager-chunks.ts`](../../cadre-desktop/web/scripts/verify-eager-chunks.ts) |
+| Cold start            | `vp run profile:startup`               | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)                                           |
 
 Each benchmark takes `run`, `ab <checkoutA> <checkoutB>` and `compare`, and `--help` says what
 each case measures. Isolated runs on a loaded machine say nothing: compare refs with `ab` on one
@@ -23,14 +23,11 @@ seed. A benchmark imports shared code from `core`, never from another benchmark.
 
 ## Wire and payload budgets
 
-Payload budgets are enforced in
-[`transferBudgetV2.integration.test.ts`](../../apps/server/benchmarks/transferBudgetV2.integration.test.ts)
-(whose opt-in objects are typed `Required` against contracts so new client opt-ins must be tested)
-and reported on PRs by `TransferBudgetReport.integration.ts`. Broad bidirectional (RX + TX) wire
-transfer across real HTTP, SSE, and WebSocket handlers (in both `remote` compressed and
-`uncompressed` modes) is enforced in
-[`wireTransferBenchmark.integration.test.ts`](../../apps/server/benchmarks/wireTransferBenchmark.integration.test.ts),
-and client-side subscription, prefetch, Ack, and refetch efficiency is enforced in
+On Cadre, `report:wire` reads projects, workspace and a replayed thread through the Rust server.
+The probe counts HTTP/1.1 request headers and response headers and bodies in each direction.
+The remote run offers gzip, and the uncompressed run requests the default encoding. Check the
+reported wire and decoded sizes before inferring compression. These HTTP samples exclude
+WebSockets, SSE and TLS framing. Client subscription, prefetch, Ack, and refetch costs are tested in
 [`wireEfficiency.test.ts`](../../packages/client-runtime/benchmarks/wireEfficiency.test.ts). Run
 `vp run report:wire run --out <path>` and `vp run report:wire compare <before> <after>` locally
 whenever changing wire schemas, RPC streaming, compression, config/settings/shell sync, or client
@@ -64,8 +61,14 @@ Core wire invariants:
 
 ## Server process metrics
 
-`report:server` measures server CPU, wakeups, RSS, heap, and first-request latency against a fake
-Anthropic API and the real `claude` CLI:
+Cadre builds the checkout's release binary and runs it in a temporary profile. The `startup`
+scenario includes the first successful HTTP response. `rest` measures idle process CPU and RSS.
+`pipeline` times the local CLI through a completed replay turn and samples server RSS afterwards.
+Run `vp run report:server run --quick --out /tmp/cadre-server.json`. Install Rust and curl first.
+These results exclude Electron, UI rendering and network latency to model providers.
+
+The following V8 profiling scenarios apply only to upstream checkouts with the Node server.
+They use a fake Anthropic API and the real `claude` CLI.
 
 - Use `scaling` to separate per-thread cost from fixed server overhead, and `--soak <minutes>` to
   spot rising heap slopes (leaks). A leak only shows in code the soak drives, so give a new
@@ -176,14 +179,14 @@ thread's rows, composer keys, and JS and UI frames.
 
 ## Nitro launch
 
-`apps/mobile-nitro` runs JavaScript on the main thread, and React's scheduler there is a native
+`cadre-mobile/nitro` runs JavaScript on the main thread, and React's scheduler there is a native
 timer. During a cold start UIKit is using that thread, so each scheduler turn (a passive effect
 after the first commit, a `setState` from a promise) waits 40 to 75 ms before it runs.
 
 - Anything the first screen shows goes into the first commit: read it with
   `useSyncExternalStore` or an atom and hand it to native in a layout effect. The list applies a
   snapshot in a microtask, so rows submitted in a layout effect draw in the frame that mounts it.
-- Mount the atoms that screen reads from [`index.tsx`](../../apps/mobile-nitro/src/index.tsx)
+- Mount the atoms that screen reads from [`index.tsx`](../../cadre-mobile/nitro/src/index.tsx)
   before the app module loads. An atom first mounted by the render starts loading then, and the
   screen is built twice.
 - Rows are on screen at the first `com.apple.coreanimation` `Commit` signpost after UIKit's first
@@ -201,9 +204,9 @@ after the first commit, a `setState` from a promise) waits 40 to 75 ms before it
 
 ## Mobile looping animations
 
-`apps/mobile/package.json` enables Reanimated's `DISABLE_COMMIT_PAUSING_MECHANISM` for iOS keyboard
+`cadre-mobile/expo/package.json` enables Reanimated's `DISABLE_COMMIT_PAUSING_MECHANISM` for iOS keyboard
 avoidance without React Native's `preventShadowTreeCommitExhaustion`. Continuous Reanimated frames
 (`withRepeat`) commit to the shadow tree every frame and can starve React's JS commits, freezing the
 screen (or aborting in dev with `ShadowTree.cpp: assertion failed`). Use React Native's `Animated`
 with `useNativeDriver: true` for looping animations that run beside heavy content (see
-[`thread-work-log.tsx`](../../apps/mobile/src/features/threads/thread-work-log.tsx)).
+[`thread-work-log.tsx`](../../cadre-mobile/expo/src/features/threads/thread-work-log.tsx)).

@@ -75,7 +75,7 @@ There are three ways to build one:
      app's own drag line and highlight; animate between those beats with `Kit.reveal`.
    - A capped, scrolling modal freezes at different scroll offsets per beat. Freeze at a
      viewport tall enough that nothing scrolls, and size `.app` to match.
-   - Without `claude`, turns go to the dev replay agent (`apps/server/scripts/dev-replay-agent.ts`),
+   - Without `claude`, turns go to the dev replay agent (`cadre-server/scripts/dev-replay-agent.ts`),
      which shows as an ACP provider.
 4. **Create the story:** `scripts/new.sh ~/launch-videos/<slug>`, then copy the beats in, or
    pass that directory as the staging's `<out>`. Add one `<iframe data-beat>` per beat and
@@ -148,7 +148,7 @@ Steps:
 3. **Devices.** Use the device tools (`device_list`, `device_open`); the local iPhone 18 Pro
    simulator and the `Pixel_Tablet_T3` emulator fit the 3D model and tablet frame. Install
    and pair with the `test-t3-mobile` skill: `vp run mobile:install`, Metro from
-   `apps/mobile` (`APP_VARIANT=development npx expo start --dev-client --scheme t3code-dev
+   `cadre-mobile/expo` (`APP_VARIANT=development npx expo start --dev-client --scheme t3code-dev
    --port <p> --localhost`), then its `pair-client.sh` with `--base-dir <out>/home`. Android
    also needs `adb reverse tcp:<port> tcp:<port>` for the server and Metro. Seed threads the
    beat needs by sending their prompts from the device before you record.
@@ -209,7 +209,7 @@ These came from review of the 0.1.11 videos. Each one was a real correction.
 
 - **It must look like the real app.** "Quite far off how it actually looks" was the first
   round's verdict on a mock. Stage the real app; mock only what can't be staged, rebuilt from
-  the real component (strings live in `apps/web/src/i18n/translations/en.json` under hashed
+  the real component (strings live in `cadre-desktop/web/src/i18n/translations/en.json` under hashed
   keys, so grep by the text).
 - **Punchier than the app.** Extra motion is welcome (pops, glows, punch-ins, typing), as
   long as every pixel it moves is the real UI.
@@ -237,7 +237,7 @@ These came from review of the 0.1.11 videos. Each one was a real correction.
 
 ## Look
 
-From `apps/web/src/index.css`, dark theme:
+From `cadre-desktop/web/src/index.css`, dark theme:
 
 - Background `#000` with a faint primary glow at the top (`rgba(52,107,241,.13)`).
 - Text `#f1f3f7`, secondary `#a3a3a3`, UI muted `#8e8e93`, dim `#636368`.

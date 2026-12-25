@@ -4,7 +4,7 @@ import * as NodeURL from "node:url";
 
 const DEFAULT_API_BASE_URL = "https://api.appstoreconnect.apple.com";
 const DEFAULT_BUNDLE_ID = "com.t3tools.nitrotrial";
-const DEFAULT_PBXPROJ_PATH = "apps/mobile-nitro/ios/ReactNitro.xcodeproj/project.pbxproj";
+const DEFAULT_PBXPROJ_PATH = "cadre-mobile/nitro/ios/ReactNitro.xcodeproj/project.pbxproj";
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 
 function toBase64Url(input) {

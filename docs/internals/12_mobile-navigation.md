@@ -1,6 +1,6 @@
 # Mobile navigation
 
-Home and thread routes share the [root native stack](../../apps/mobile/src/Stack.tsx) so UIKit
+Home and thread routes share the [root native stack](../../cadre-mobile/expo/src/Stack.tsx) so UIKit
 animates headers within one navigation controller; the iPad sidebar has its own stack. See
 [Mobile layout](./11_mobile-layout.md) for how the stack maps to columns, sheets, and panes.
 
@@ -9,7 +9,7 @@ animates headers within one navigation controller; the iPad sidebar has its own 
 Opening a page has two intents:
 
 - **Select** replaces the workspace's active detail page via
-  [`selectWorkspaceDetail`](../../apps/mobile/src/features/layout/workspace/workspace-detail-selection.ts),
+  [`selectWorkspaceDetail`](../../cadre-mobile/expo/src/features/layout/workspace/workspace-detail-selection.ts),
   preserving route keys when updating in place across phones and splits.
 - **Drill in** pushes a page onto the stack with `StackActions.push` so Back returns.
 
@@ -20,7 +20,7 @@ navigating between settings does not pop/push the column or unmount its header.
 
 ## UIKit and `react-native-screens` fork constraints
 
-The [react-native-screens fork](../../apps/mobile/deps/README.md#react-native-screens) preserves native header
+The [react-native-screens fork](../../cadre-mobile/expo/deps/README.md#react-native-screens) preserves native header
 behavior that is easy to break:
 
 - Keep the brand in `headerTitle` (UIKit on iOS 26.5 morphs a background-free leading toolbar item
@@ -31,14 +31,14 @@ behavior that is easy to break:
   rebuilding an unchanged group does not pull buttons out of an active UIKit animation.
 - Horizontal `ScrollView`s at their leading edge must yield to the full-screen back gesture.
 - Register header scroll views only through
-  [`NativeScrollViewMarker`](../../apps/mobile/src/native/NativeScrollViewMarker.tsx) or
+  [`NativeScrollViewMarker`](../../cadre-mobile/expo/src/native/NativeScrollViewMarker.tsx) or
   `NativeScrollView` (lint enforces this): shifting via bounds origin rather than content offset
   avoids React Native layout passes resetting scroll position under the side bar.
 
 ## Native media presentations
 
 - iOS uses AVKit for full-screen video, Quick Look for documents, and our own
-  [image viewer](../../apps/mobile/modules/t3-native-controls/ios/T3NativeImageViewer.swift) for
+  [image viewer](../../cadre-mobile/expo/modules/t3-native-controls/ios/T3NativeImageViewer.swift) for
   images (Quick Look drags images during swipe/dismiss). Do not layer a custom UIKit zoom transition
   over AVKit or Quick Look—it breaks AVKit's Close action and Quick Look's interactive dismiss.
 - Thumbnail registrations hold weak references and resolve promises only after dismissal so callers

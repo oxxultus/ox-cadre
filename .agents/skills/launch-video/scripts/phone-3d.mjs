@@ -13,10 +13,13 @@ const REPO = NodePath.resolve(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
   "../../../..",
 );
-const require = NodeModule.createRequire(NodePath.join(REPO, "apps/server/package.json"));
+const require = NodeModule.createRequire(NodePath.join(REPO, "cadre-server/package.json"));
 const { chromium } = require("playwright-core");
 const THREE_DIR = NodePath.join(REPO, "packages/client-runtime/node_modules/three");
-const GLB_PATH = NodePath.join(REPO, "apps/web/src/components/device/models/iphone-18-pro.glb");
+const GLB_PATH = NodePath.join(
+  REPO,
+  "cadre-desktop/web/src/components/device/models/iphone-18-pro.glb",
+);
 if (!process.argv[2]) throw new Error("usage: phone-3d.mjs <dir> [--probe]");
 const DIR = NodePath.resolve(process.argv[2]);
 const FRAMES_DIR = NodePath.join(DIR, "phone-frames");

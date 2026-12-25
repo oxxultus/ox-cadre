@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the eval owns a server subprocess and a scratch workspace.
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 /**
  * An isolated T3 server for one device run. Its only provider is `evalbot`, an Fx instance
  * backed by `fake-fx.ts`, so every reply is scripted. State lives under the run's `--out`.
@@ -94,7 +95,7 @@ const waitForServing = Effect.fn("environment.waitForServing")(function* (origin
 const runCli = (args: ReadonlyArray<string>) =>
   Effect.try({
     try: () => {
-      const result = NodeChildProcess.spawnSync("node", ["apps/server/src/bin.ts", ...args], {
+      const result = NodeChildProcess.spawnSync(cadreServerExecutable, [...args], {
         cwd: REPO_ROOT,
         encoding: "utf8",
       });
@@ -179,9 +180,8 @@ export const startEnvironment = Effect.fn("environment.start")(function* (
   const port = yield* freePort();
   yield* spawnLogged(
     ChildProcess.make(
-      "node",
+      cadreServerExecutable,
       [
-        "apps/server/src/bin.ts",
         "serve",
         "--host",
         "0.0.0.0",

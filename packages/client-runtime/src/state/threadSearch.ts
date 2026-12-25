@@ -116,7 +116,7 @@ export function makeThreadOpenLedger(): ThreadOpenLedger {
 }
 
 /**
- * The ledger apps/web and mobile record opens in. Their palettes and client-runtime's thread lists
+ * The ledger cadre-desktop/web and mobile record opens in. Their palettes and client-runtime's thread lists
  * rank by its subjects; web-effect provides its own through `ThreadOpens`.
  */
 export const appThreadOpens = makeThreadOpenLedger();

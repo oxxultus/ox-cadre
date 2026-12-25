@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 // `test` for web scenarios: e2e's web test plus `t3`, which seeds state and opens the signed-in
 // app. `t3-mobile.ts` is the same for the iOS app.
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
@@ -107,15 +108,11 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     allowExit: ReadonlyArray<number> = [0],
   ) {
     const hostEnvironment = yield* HostProcess.Environment;
-    return yield* run(
-      yield* HostProcess.ExecutablePath,
-      ["apps/server/src/bin.ts", ...args, "--base-dir", home],
-      {
-        cwd: APP_DIR,
-        env: { PATH: hostEnvironment.PATH, HOME: hostEnvironment.HOME, ...env },
-        allowExit,
-      },
-    );
+    return yield* run(cadreServerExecutable, [...args, "--base-dir", home], {
+      cwd: APP_DIR,
+      env: { PATH: hostEnvironment.PATH, HOME: hostEnvironment.HOME, ...env },
+      allowExit,
+    });
   });
 
   // The server writes its origin beside its database once it listens. It also prints its pairing
@@ -124,7 +121,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     return yield* decodeRuntimeState(
-      yield* fs.readFileString(path.join(home, "userdata", "server-runtime.json")),
+      yield* fs.readFileString(path.join(home, "rust-preview", "server-runtime.json")),
     );
   }).pipe(
     Effect.retry({

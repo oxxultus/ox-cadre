@@ -12,11 +12,11 @@ it.layer(NodeServices.layer)("macOfficeUnpackPatterns", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const repoRoot = path.resolve(import.meta.dirname, "../..");
-      const xlsx = NodeModule.createRequire(path.join(repoRoot, "apps/web/package.json")).resolve(
-        "@betteroffice/xlsx",
-      );
+      const xlsx = NodeModule.createRequire(
+        path.join(repoRoot, "cadre-desktop/web/package.json"),
+      ).resolve("@betteroffice/xlsx");
       const stageAppDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mac-office-test-" });
-      const assets = path.join(stageAppDir, "apps/server/dist/client/assets");
+      const assets = path.join(stageAppDir, "cadre-desktop/web/dist/assets");
       yield* fs.makeDirectory(assets, { recursive: true });
       yield* fs.copyFile(
         path.join(path.dirname(xlsx), "generated/xlsx_wasm_bg.wasm"),
@@ -25,7 +25,7 @@ it.layer(NodeServices.layer)("macOfficeUnpackPatterns", (it) => {
       yield* fs.writeFileString(path.join(assets, "app-def456.wasm"), "not an Office engine");
 
       assert.deepStrictEqual(yield* macOfficeUnpackPatterns(repoRoot, stageAppDir), [
-        "apps/server/dist/client/assets/xlsx_wasm_bg-abc123.wasm",
+        "cadre-desktop/web/dist/assets/xlsx_wasm_bg-abc123.wasm",
       ]);
     }).pipe(Effect.scoped),
   );

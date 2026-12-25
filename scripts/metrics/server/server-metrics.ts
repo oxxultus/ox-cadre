@@ -51,6 +51,7 @@ import * as Scope from "effect/Scope";
 import * as Socket from "effect/socket/Socket";
 
 import { run } from "../../scenarios/shell.ts";
+import { startCadre, nativeCheckout } from "../core/cadre.ts";
 import { serveFakeGitHub, type FakeGitHub } from "../core/forge.ts";
 import { describeFailure, loadWarnings, round } from "../core/report.ts";
 import {
@@ -607,11 +608,7 @@ const seedBaseDir = Effect.fn("serverMetrics.seedBaseDir")(function* (
   // migrate-dev-db drops it from the copy and fails if any remains.
   const dropped = yield* run(
     yield* HostProcess.ExecutablePath,
-    [
-      path.join(import.meta.dirname, "../../../apps/server/scripts/migrate-dev-db.ts"),
-      "--drop-resumable",
-      database,
-    ],
+    [path.join(checkout, "apps/server/scripts/migrate-dev-db.ts"), "--drop-resumable", database],
     { allowExit: [0, 1] },
   );
   if (dropped.exitCode !== 0) {
@@ -1630,6 +1627,41 @@ const runOnce = Effect.fn("serverMetrics.runOnce")(function* (options: RunOption
   const path = yield* Path.Path;
   const machine = yield* watchMachine;
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-server-metrics-" });
+  if (yield* nativeCheckout(options.checkout)) {
+    const server = yield* startCadre(options.checkout);
+    const selected = (name: string) => options.only.length === 0 || options.only.includes(name);
+    const native: {
+      idleCpuPct?: number;
+      idleRssMB?: number;
+      replayMs?: number;
+      replayRssMB?: number;
+    } = {};
+    if (selected("rest")) {
+      yield* Effect.sleep(Duration.seconds(options.profile.settleSeconds));
+      const start = yield* nowMs;
+      const initial = yield* sample(server.pid);
+      yield* Effect.sleep(Duration.seconds(options.profile.windowSeconds));
+      const end = yield* sample(server.pid);
+      native.idleRssMB = round(end.rss / 1e6);
+      native.idleCpuPct = round(
+        ((end.cpuSeconds - initial.cpuSeconds) * 100_000) / ((yield* nowMs) - start),
+      );
+    }
+    if (selected("pipeline")) {
+      const turns = yield* Effect.forEach(Array.from({ length: options.runs }), () =>
+        server.turn(),
+      );
+      native.replayMs = round(turns.reduce((sum, turn) => sum + turn.elapsedMs, 0) / turns.length);
+      native.replayRssMB = round((yield* sample(server.pid)).rss / 1e6);
+    }
+    const measured: Measured = {
+      machine: yield* machine,
+      native,
+      ...(selected("startup") ? { startup: { readyMs: round(server.readyMs) } } : {}),
+    };
+    yield* Console.error("Cadre process metrics", measured);
+    return { measured, profiles: {}, soakHeapGrowth: undefined, soakRetainerGrowth: undefined };
+  }
   const api = yield* serveFakeAnthropic();
   const environment: Environment = {
     home,
@@ -2070,7 +2102,8 @@ const metaFor = Effect.fn("serverMetrics.metaFor")(function* (options: RunOption
   const architecture = yield* HostProcess.Architecture;
   const environment = yield* HostProcess.Environment;
   const node = yield* HostProcess.ExecutablePath;
-  const claude = yield* output("claude", ["--version"]);
+  const native = yield* nativeCheckout(options.checkout);
+  const claude = native ? Option.some("devReplay") : yield* output("claude", ["--version"]);
   if (Option.isNone(claude)) {
     return yield* new MetricsError({ message: "The real `claude` CLI must be on PATH." });
   }
@@ -2092,7 +2125,7 @@ const metaFor = Effect.fn("serverMetrics.metaFor")(function* (options: RunOption
       yield* output("git", ["rev-parse", "--short=12", "HEAD"], options.checkout),
     ),
     noAgentScope: options.noAgentScope,
-    profile: options.profile === PROFILES.quick ? "quick" : "full",
+    profile: (native ? "cadre-" : "") + (options.profile === PROFILES.quick ? "quick" : "full"),
     agentScope:
       platform === "linux" &&
       !options.noAgentScope &&
@@ -2246,6 +2279,15 @@ const toRunOptions = Effect.fn("serverMetrics.toRunOptions")(function* (
   });
   if ("error" in selection) return yield* new MetricsError({ message: selection.error });
   const { only, threads } = selection;
+  if (
+    (yield* nativeCheckout(checkout)) &&
+    (flags.soak > 0 || only.some((s) => !["startup", "rest", "pipeline"].includes(s)))
+  ) {
+    return yield* new MetricsError({
+      message:
+        "Cadre supports startup, rest, and pipeline. The V8 profiling scenarios require an upstream checkout.",
+    });
+  }
   const options: RunOptions = {
     checkout: path.resolve(checkout),
     noAgentScope: flags.noAgentScope,
@@ -2321,7 +2363,7 @@ const runCommand = Command.make(
   }, Effect.scoped),
 ).pipe(
   Command.withDescription(
-    "Measure a checkout's server: startup, rest and first word on one server, then quiet threads (with their cost per thread), clients, many threads working, the turn pipeline, streaming and an optional soak on servers of their own. Needs the real claude CLI on PATH; on Windows the native claude.exe from claude.ai/install.ps1, since an npm claude.cmd shim cannot be started without a shell.",
+    "Cadre measures startup, idle RSS and CPU, and replay latency (startup, rest, pipeline). For upstream checkouts: startup, rest and first word on one server, then quiet threads (with their cost per thread), clients, many threads working, the turn pipeline, streaming and an optional soak on servers of their own. Needs the real claude CLI on PATH; on Windows the native claude.exe from claude.ai/install.ps1, since an npm claude.cmd shim cannot be started without a shell.",
   ),
 );
 

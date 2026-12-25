@@ -332,12 +332,6 @@ const override = Effect.fn("checkChanged.override")(function* (
   return value;
 });
 
-// Tests that read a doc; a changed doc has no test beside it to select them.
-export const docReaderTests = (files: ReadonlyArray<string>) =>
-  files.includes("docs/user/t3-connect-troubleshooting.md")
-    ? ["apps/server/src/cloud/ConnectReachability.test.ts"]
-    : [];
-
 const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly ref: Option.Option<string>;
   readonly concurrency: Option.Option<number>;
@@ -541,9 +535,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       }
     }
   }
-  for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
-  if (affected.includes("t3")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
+  if (affected.includes("@cadre/server"))
+    tests.add("packages/client-runtime/src/rpc/rustServer.test.ts");
   const { vitestTests, nodeTests } = splitTests(tests, platform);
 
   // React Compiler coverage compiles every client source file, so run only the
@@ -552,8 +546,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // runs its coverage file unfiltered. File filters mirror each coverage test.
   const compilerApps = [
     {
-      test: "apps/web/src/reactCompilerCoverage.test.ts",
-      root: "apps/web/src/",
+      test: "cadre-desktop/web/src/reactCompilerCoverage.test.ts",
+      root: "cadre-desktop/web/src/",
       // Test names keep the repo-relative path.
       name: (file: string) => file,
       compiled: (file: string) =>
@@ -562,9 +556,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       always: [],
     },
     {
-      test: "apps/mobile/src/reactCompilerCoverage.test.ts",
-      root: "apps/mobile/src/",
-      name: (file: string) => file.slice("apps/mobile/".length),
+      test: "cadre-mobile/expo/src/reactCompilerCoverage.test.ts",
+      root: "cadre-mobile/expo/src/",
+      name: (file: string) => file.slice("cadre-mobile/expo/".length),
       compiled: (file: string) => /\.tsx?$/.test(file) && !/\.(test\.tsx?|d\.ts)$/.test(file),
       // The Metro, cache, and stale-allowlist cases check more than one file, deletions included.
       always: ["^(?!.*compiles )"],
@@ -595,8 +589,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       file === "pnpm-lock.yaml" ||
       file === ".pnpmfile.cjs" ||
       file.startsWith("patches/") ||
-      file.startsWith("apps/mobile/deps/") ||
-      file.startsWith("apps/web/deps/") ||
+      file.startsWith("cadre-mobile/expo/deps/") ||
+      file.startsWith("cadre-desktop/web/deps/") ||
       path.basename(file) === "package.json",
   );
 
@@ -614,7 +608,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       yield* copy("package.json");
       yield* copy("pnpm-workspace.yaml");
       for (const pkg of packages) yield* copy(`${pkg.dir}/package.json`);
-      const modulesDir = "apps/mobile/modules";
+      const modulesDir = "cadre-mobile/expo/modules";
       if (yield* fs.exists(inRoot(modulesDir))) {
         for (const entry of directoryCandidateNames(
           yield* fs.readDirectoryEntries(inRoot(modulesDir)),
@@ -623,7 +617,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           if (yield* fs.exists(inRoot(manifest))) yield* copy(manifest);
         }
       }
-      for (const extra of ["apps/mobile/deps", "apps/web/deps", "patches", ".pnpmfile.cjs"]) {
+      for (const extra of [
+        "cadre-mobile/expo/deps",
+        "cadre-desktop/web/deps",
+        "patches",
+        ".pnpmfile.cjs",
+      ]) {
         if (yield* fs.exists(inRoot(extra))) yield* copy(extra);
       }
       const result = yield* vp(["install", "--lockfile-only", "--ignore-scripts"], temp);
@@ -640,11 +639,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
 
   // CI's Lint job checks that generated GraphQL operations match their sources.
-  const graphql = [
-    "apps/server",
-    "packages/issue-tracker-linear",
-    "packages/source-control-github",
-  ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
+  const graphql = ["packages/issue-tracker-linear", "packages/source-control-github"].filter(
+    (dir) => files.some((file) => file.startsWith(`${dir}/`)),
+  );
   // CI's Lint job checks the GT catalogs, which gt generates from these apps and the
   // packages they depend on.
   const runI18n = ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web"].some((app) =>

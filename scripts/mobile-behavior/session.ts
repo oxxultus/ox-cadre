@@ -72,7 +72,7 @@ export const startMetro = Effect.fn("session.startMetro")(function* (input: {
         ...(release ? ["--no-dev", "--minify"] : []),
       ],
       {
-        cwd: NodePath.join(checkout, "apps/mobile"),
+        cwd: NodePath.join(checkout, "cadre-mobile/expo"),
         detached: true,
         stdin: "ignore",
         extendEnv: true,

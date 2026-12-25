@@ -2,33 +2,18 @@
 // oxlint-disable effecttsgo/node-builtin-import
 import * as NodeUtil from "node:util";
 import * as NodeCrypto from "node:crypto";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as CodexTextGeneration from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { threadTitleEvaluationCases } from "./cases.ts";
 import {
   formatThreadTitleContext,
   type ThreadTitleMessage,
 } from "@t3tools/provider-core/server/threadTitleContext";
-import * as ThreadTitleLinks from "../../apps/server/src/textGeneration/ThreadTitleLinks.ts";
-import * as SourceControlProviderRegistry from "../../apps/server/src/sourceControl/SourceControlProviderRegistry.ts";
-import * as SourceControlBuiltInDrivers from "../../apps/server/src/sourceControl/builtInDrivers.ts";
-import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
-import * as VcsProcess from "../../apps/server/src/vcs/VcsProcess.ts";
-import * as VcsDriverRegistry from "../../apps/server/src/vcs/VcsDriverRegistry.ts";
-import * as VcsProjectConfig from "../../apps/server/src/vcs/VcsProjectConfig.ts";
-import * as GitVcsDriver from "../../apps/server/src/vcs/GitVcsDriver.ts";
-import * as ProcessRunner from "../../apps/server/src/processRunner.ts";
-import * as ServerConfig from "../../apps/server/src/config.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -59,7 +44,6 @@ const Results = Schema.fromJsonString(
   ),
 );
 const decodeResults = Schema.decodeUnknownEffect(Results);
-const decodeSettings = Schema.decodeUnknownEffect(CodexSettings);
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 await Effect.runPromise(
@@ -67,8 +51,26 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-title-evaluation-" });
-    const generation = yield* CodexTextGeneration.makeCodexTextGeneration(
-      yield* decodeSettings({}),
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const input = path.join(cwd, "input.json");
+    const reply = path.join(cwd, "reply.json");
+    const decodeTitle = Schema.decodeEffect(
+      Schema.fromJsonString(
+        Schema.Struct({
+          title: Schema.String,
+          needsRefinement: Schema.optionalKey(Schema.Boolean),
+        }),
+      ),
+    );
+    const command = ChildProcess.make(
+      "cargo",
+      ["run", "--quiet", "--locked", "--example", "thread-title", "--", cwd],
+      {
+        cwd: path.resolve(import.meta.dirname, "../../cadre-server"),
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "inherit",
+      },
     );
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
@@ -79,37 +81,42 @@ await Effect.runPromise(
     for (const fixture of threadTitleEvaluationCases) {
       if (values.case?.length && !values.case.includes(fixture.id)) continue;
       const previous = baseline.find((entry) => entry.id === fixture.id);
-      if (values.baseline && !previous) throw new Error(`Baseline is missing ${fixture.id}.`);
+      if (values.baseline && !previous)
+        return yield* Effect.die(new Error(`Baseline is missing ${fixture.id}.`));
       const firstMessage: ThreadTitleMessage | undefined = fixture.messages.find(
         (message) => message.role === "user",
       );
-      if (!firstMessage) throw new Error(`Fixture ${fixture.id} has no user message.`);
+      if (!firstMessage)
+        return yield* Effect.die(new Error(`Fixture ${fixture.id} has no user message.`));
       const context = formatThreadTitleContext(fixture.messages);
       const message = values.initial ? firstMessage.text : context.message;
       const attachments = values.initial ? firstMessage.attachments : context.attachments;
       const [elapsed, { generated, linkedContextDigest }] = yield* Effect.gen(function* () {
-        const linkedContext = yield* ThreadTitleLinks.resolveThreadTitleLinks({
-          cwd,
-          message,
-        });
-        const linkedContextDigest = NodeCrypto.createHash("sha256")
-          .update(linkedContext ?? "")
-          .digest("hex");
+        // The Rust title generator uses the supplied conversation without fetching linked pages.
+        const linkedContextDigest = NodeCrypto.createHash("sha256").update("").digest("hex");
         if (previous && previous.linkedContextDigest !== linkedContextDigest) {
-          throw new Error(
-            `Linked context changed for ${fixture.id}. Record a new baseline before comparing titles.`,
+          return yield* Effect.die(
+            new Error(
+              `Linked context changed for ${fixture.id}. Record a new baseline before comparing titles.`,
+            ),
           );
         }
-        const generated = yield* generation.generateThreadTitle({
-          cwd,
-          message,
-          ...("projectTitle" in fixture ? { projectTitle: fixture.projectTitle } : {}),
-          ...("instructions" in fixture ? { instructions: fixture.instructions } : {}),
-          previousTitle: values.initial ? undefined : fixture.previousTitle,
-          attachments,
-          linkedContext,
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model },
-        });
+        yield* fs.writeFileString(
+          input,
+          yield* encodeReport({
+            model,
+            message,
+            ...("projectTitle" in fixture ? { projectTitle: fixture.projectTitle } : {}),
+            ...("instructions" in fixture ? { instructions: fixture.instructions } : {}),
+            previousTitle: values.initial ? undefined : fixture.previousTitle,
+            attachments: (attachments ?? [])
+              .map((a) => "- " + a.name + " (" + a.mimeType + ", " + a.sizeBytes + " bytes)")
+              .join("\n"),
+          }),
+        );
+        const status = yield* spawner.exitCode(command);
+        if (status !== 0) return yield* Effect.die(new Error("Cadre title generation failed."));
+        const generated = yield* fs.readFileString(reply).pipe(Effect.flatMap(decodeTitle));
         return { generated, linkedContextDigest };
       }).pipe(Effect.timed);
       const oldTitle = previous?.title ?? fixture.previousTitle;
@@ -148,26 +155,5 @@ await Effect.runPromise(
     yield* Effect.log(
       `Wrote ${results.length} cases to ${outputDirectory}. Score review.json before opening answer-key.json. Latency is in results.json.`,
     );
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        ProcessRunner.layer,
-        SourceControlProviderRegistry.layer.pipe(
-          Layer.provide(SourceControlBuiltInDrivers.layer),
-          Layer.provide(FeatureFlags.layer),
-          Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),
-          Layer.provide(GitVcsDriver.layer),
-          Layer.provide(VcsProcess.layer),
-          Layer.provide(FetchHttpClient.layer),
-        ),
-      ).pipe(
-        Layer.provideMerge(
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-title-evaluation-state-" }),
-        ),
-        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
-      ),
-    ),
-    Effect.scoped,
-  ),
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

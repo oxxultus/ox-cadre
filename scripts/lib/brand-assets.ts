@@ -125,5 +125,5 @@ export const DEVELOPMENT_ICON_OVERRIDES = resolveWebIconOverrides("development",
 
 export const DEVELOPMENT_PUBLIC_ICON_OVERRIDES = resolveWebIconOverrides(
   "development",
-  "apps/web/public",
+  "cadre-desktop/web/public",
 );

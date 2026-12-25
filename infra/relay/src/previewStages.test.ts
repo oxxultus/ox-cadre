@@ -15,8 +15,8 @@ describe("preview stages", () => {
 
   it("targets only this stage's tunnels and the records that point at them", () => {
     const zone = "tunnels.example.com";
-    const mine = `t3coderelay-managedendpoint-pr-42-${KEY}`;
-    const otherStage = `t3coderelay-managedendpoint-pr-7-${KEY}`;
+    const mine = `cadrerelay-managedendpoint-pr-42-${KEY}`;
+    const otherStage = `cadrerelay-managedendpoint-pr-7-${KEY}`;
     const otherKey = "fedcba9876543210";
     const targets = previewSweepTargets({
       stage: "pr-42",

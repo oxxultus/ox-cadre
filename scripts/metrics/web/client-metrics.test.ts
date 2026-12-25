@@ -180,14 +180,17 @@ describe("analyzeTrace", () => {
     if (url.endsWith("lib.js")) {
       return { source: "node_modules/.pnpm/x@1/node_modules/@base-ui/react/a.js", line: 0 };
     }
-    if (url.endsWith("app.js")) return { source: "apps/web/src/Panel.tsx", line: line + 11 };
+    if (url.endsWith("app.js"))
+      return { source: "cadre-desktop/web/src/Panel.tsx", line: line + 11 };
     return undefined;
   };
 
   it("splits each marked step's input task into forced work and JS by source", () => {
     const result = analyzeTrace(events, mapper)!;
     expect(result.profiled).toBe(true);
-    expect(result.callSites).toEqual([{ site: "apps/web/src/Panel.tsx:12", ms: 10, count: 2 }]);
+    expect(result.callSites).toEqual([
+      { site: "cadre-desktop/web/src/Panel.tsx:12", ms: 10, count: 2 },
+    ]);
     const diff = result.steps.find((entry) => entry.label === "switch:diff")!;
     expect(diff).toMatchObject({
       windows: 1,
@@ -197,19 +200,19 @@ describe("analyzeTrace", () => {
       sampledMs: 20.5,
     });
     expect(diff.selfByPackage).toEqual([
-      { name: "apps/web", ms: 11 },
+      { name: "cadre-desktop/web", ms: 11 },
       { name: "nm:@base-ui/react", ms: 9.5 },
     ]);
     expect(diff.bySource).toEqual([
-      { name: "apps/web/src/Panel.tsx", ms: 20.5 },
+      { name: "cadre-desktop/web/src/Panel.tsx", ms: 20.5 },
       { name: "nm:@base-ui/react/a.js", ms: 9.5 },
     ]);
     expect(diff.byPackage).toEqual([
-      { name: "apps/web", ms: 20.5 },
+      { name: "cadre-desktop/web", ms: 20.5 },
       { name: "nm:@base-ui/react", ms: 9.5 },
     ]);
     expect(diff.longTasks).toEqual([
-      { atMs: 200, ms: 60, top: [{ name: "apps/web/src/Panel.tsx", ms: 10 }] },
+      { atMs: 200, ms: 60, top: [{ name: "cadre-desktop/web/src/Panel.tsx", ms: 10 }] },
     ]);
     const key = result.steps.find((entry) => entry.label === "palette:key")!;
     expect(key).toMatchObject({ inputTaskMs: 5, sampledMs: 0, longTasks: [] });

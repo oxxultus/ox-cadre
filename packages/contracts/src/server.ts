@@ -839,7 +839,9 @@ export const ServerReportClientErrorInput = Schema.Struct({
   appFrames: Schema.optionalKey(
     Schema.Array(
       Schema.String.check(
-        Schema.isPattern(/^(?:apps|packages|dist|assets)\/[A-Za-z0-9_./-]{1,200}(?::\d{1,7})?$/),
+        Schema.isPattern(
+          /^(?:apps|cadre-desktop|cadre-mobile|packages|dist|assets)\/[A-Za-z0-9_./-]{1,200}(?::\d{1,7})?$/,
+        ),
       ),
     ).check(Schema.isMaxLength(8)),
   ),

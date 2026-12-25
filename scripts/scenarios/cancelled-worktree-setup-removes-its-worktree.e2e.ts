@@ -1,3 +1,4 @@
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 import * as NodeNet from "node:net";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
@@ -55,9 +56,8 @@ test(
     );
     const started = await runPromise(
       run(
-        process.execPath,
+        cadreServerExecutable,
         [
-          "apps/server/src/bin.ts",
           "thread",
           "start",
           project,

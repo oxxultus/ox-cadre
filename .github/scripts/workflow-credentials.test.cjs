@@ -6,7 +6,8 @@ const { test } = require("node:test");
 const { setMobileVersion } = require("./set-mobile-version.cjs");
 const { RELEASE_PACKAGE_FILES, setReleaseVersion } = require("./set-release-version.cjs");
 
-const read = (path) => readFileSync(join(__dirname, "..", path), "utf8");
+const read = (path) =>
+  readFileSync(join(__dirname, "..", path.replace(/^workflows\//, "upstream-workflows/")), "utf8");
 
 function jobs(path) {
   const body = read(path).split(/^jobs:\n/m)[1];
@@ -261,9 +262,9 @@ for (const [permission, consumed] of [
 }
 
 test("a version override rewrites only the app version", () => {
-  const config = read("../apps/mobile/app.config.ts");
+  const config = read("../cadre-mobile/expo/app.config.ts");
   const next = setMobileVersion(config, "9.8.7");
-  assert.match(next, /^ {2}version: repoEnv\.T3CODE_MOBILE_VERSION \?\? "9\.8\.7",$/m);
+  assert.match(next, /^ {2}version: repoEnv\.CADRE_MOBILE_VERSION \?\? "9\.8\.7",$/m);
   assert.equal(setMobileVersion(next, "9.8.7"), next);
   assert.deepEqual(
     next.split("\n").filter((line, index) => line !== config.split("\n")[index]).length,

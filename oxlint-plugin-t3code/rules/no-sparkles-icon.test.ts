@@ -3,7 +3,7 @@ import { describe } from "@effect/vitest";
 import { createOxlintRuleHarness } from "../test/utils.ts";
 
 const rule = createOxlintRuleHarness("t3code/no-sparkles-icon", {
-  filename: "apps/web/src/components/chat/Example.tsx",
+  filename: "cadre-desktop/web/src/components/chat/Example.tsx",
 });
 
 describe("t3code/no-sparkles-icon", () => {

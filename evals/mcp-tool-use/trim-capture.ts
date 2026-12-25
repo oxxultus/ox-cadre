@@ -29,7 +29,6 @@ const CLAUDE_SKILLS = new Set([
   "fewer-permission-prompts",
   "loop",
   "claude-api",
-  "workflow-authoring",
   "run",
   "plugin-authoring",
   "init",

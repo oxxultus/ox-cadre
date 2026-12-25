@@ -10,14 +10,14 @@ screen never asks which platform or window width it is on.
 
 ## The layers
 
-1. **Router.** The [root stack](../../apps/mobile/src/Stack.tsx) is the layout state: what is
+1. **Router.** The [root stack](../../cadre-mobile/expo/src/Stack.tsx) is the layout state: what is
    selected, what is pushed, which sheet is open. Rotating, folding or resizing renders the same
    stack differently. Nothing remembers which column a page was in. Each route declares what it
-   is with a [preset](../../apps/mobile/src/features/layout/route-options.ts) (`pageRoute`,
+   is with a [preset](../../cadre-mobile/expo/src/features/layout/route-options.ts) (`pageRoute`,
    `sheetRoute`, `modalRoute`, `immersiveRoute`); the preset owns detents, corner radius, header
    appearance and the Android fallback. See [Mobile navigation](./12_mobile-navigation.md).
-2. **Workspace shell.** [`features/layout`](../../apps/mobile/src/features/layout/) owns placement
-   and widths, from the width class in [`layout.ts`](../../apps/mobile/src/lib/layout.ts):
+2. **Workspace shell.** [`features/layout`](../../cadre-mobile/expo/src/features/layout/) owns placement
+   and widths, from the width class in [`layout.ts`](../../cadre-mobile/expo/src/lib/layout.ts):
    - _Expanded_: sidebar, content and inspector columns.
    - _Medium_ (600–720pt wide): the sidebar sits beside a list and floats over a page.
    - _Compact_ (under 600pt either way): the sidebar is the root, and pages push.
@@ -33,9 +33,9 @@ screen never asks which platform or window width it is on.
    exists to prevent.
 4. **Design system.** Every pane, page, sheet and modal has an `AppBar` with the same contract on
    both platforms; a sheet or modal passes `onClose`.
-   [`PaneContext`](../../apps/mobile/src/components/ui/Pane.tsx) tells the bar which column it is
+   [`PaneContext`](../../cadre-mobile/expo/src/components/ui/Pane.tsx) tells the bar which column it is
    in, so it adds that column's controls, such as the sidebar toggle. Where content meets the bar
-   comes from [`useBarInset`](../../apps/mobile/src/components/ui/useBarInset.ts). Chrome
+   comes from [`useBarInset`](../../cadre-mobile/expo/src/components/ui/useBarInset.ts). Chrome
    branches by platform only here.
 5. **Native.** On iOS 26, the columns are `UISplitViewController` columns with a navigation bar
    each. On Android and on iPadOS 18–25, the shell draws the same columns in JS from the window
@@ -60,9 +60,9 @@ Platform splits live in layers 1, 2 and 4, as `.ios` and `.android` files.
 
 ## Bottom insets in the Nitro client
 
-`apps/mobile-nitro` draws its own tab bars, so the system safe area alone cannot place anything at
+`cadre-mobile/nitro` draws its own tab bars, so the system safe area alone cannot place anything at
 the bottom. Native code decides what covers a screen, and feature code asks
-[`ui/bottomInsets.ts`](../../apps/mobile-nitro/src/ui/bottomInsets.ts) (`useSafeArea` has no
+[`ui/bottomInsets.ts`](../../cadre-mobile/nitro/src/ui/bottomInsets.ts) (`useSafeArea` has no
 bottom edge):
 
 - **The screen's bottom safe area includes the app's chrome over it.** On iOS, the floating tab

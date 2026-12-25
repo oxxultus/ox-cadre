@@ -37,7 +37,7 @@ it("offers the matching pin action in the title menu only for eligible threads",
   expect(threadTitleActions({ ...thread, archivedAt: NOW }, NOW)).toBeNull();
 });
 
-it("keeps flat project-folder rows in send order when threads share a hidden group", () => {
+it("keeps a project’s group together in send order and collapses it inside the folder", () => {
   const group = { id: "group-a", name: "Alpha" };
   const at = (minute: number) => `2026-06-01T00:0${minute}:00.000Z`;
   const thread = (id: string, sentAt: string, inGroup: boolean) => ({
@@ -47,17 +47,34 @@ it("keeps flat project-folder rows in send order when threads share a hidden gro
     latestUserAuthoredMessageAt: sentAt,
     group: inGroup ? group : null,
   });
+  const folderThreads = [
+    thread("older-grouped", at(1), true),
+    thread("latest", at(3), false),
+    thread("middle-grouped", at(2), true),
+  ];
   const { activeThreads } = partitionThreadList({
-    threads: [
-      thread("older-grouped", at(1), true),
-      thread("latest", at(3), false),
-      thread("middle-grouped", at(2), true),
-    ],
+    threads: folderThreads,
     now: NOW,
     sortActiveBySend: true,
     isWorking: () => false,
   });
   expect(activeThreads.map((row) => row.id)).toEqual(["latest", "middle-grouped", "older-grouped"]);
+  const { environmentId, projectId } = active!;
+  const layout = buildThreadListItems({
+    threads: folderThreads,
+    environmentId,
+    searchQuery: "",
+    now: NOW,
+    projectFolders: {
+      groups: [{ key: "project", memberProjectRefs: [{ environmentId, projectId }] }],
+      collapsedKeys: new Set(),
+      showAllKeys: new Set(),
+    },
+    toggledGroupKeys: new Set([group.id]),
+  });
+  const rows = buildThreadListRowItems({ ...layout, pendingTasks: [] });
+  expect(rows.map((row) => row.type)).toEqual(["list-project-folder", "list-thread", "list-group"]);
+  expect(layout.groupHeadings?.[0]?.heading.count).toBe(2);
 });
 
 it("swaps Snooze into full swipe without promoting the second button when snooze is gated", () => {

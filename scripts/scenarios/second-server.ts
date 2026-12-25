@@ -1,5 +1,6 @@
 // A second T3 server for scenarios that need another machine: its own T3 home, the replay
 // agent, and a pairing token for Settings > Connections > Add environment.
+import { cadreServerExecutable } from "../lib/cadre-server.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -23,17 +24,15 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
   paired: (target: { readonly host: string; readonly token: string }) => void,
 ) {
   const path = yield* Path.Path;
-  const node = yield* HostProcess.ExecutablePath;
   const hostEnvironment = yield* HostProcess.Environment;
   const port = yield* (yield* NetService.NetService).reserveLoopbackPort();
   yield* prepareHome(SECOND_HOME);
   const token = yield* Deferred.make<string>();
   const server = yield* start({
     cwd: APP_DIR,
-    command: node,
+    command: cadreServerExecutable,
     args: [
-      "apps/server/src/bin.ts",
-      "serve",
+      "dev",
       "--host",
       "127.0.0.1",
       "--port",
@@ -50,7 +49,7 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
       ...SCENARIO_MACHINE_ENV,
     },
     onLine: (line) => {
-      const value = /^Token:\s*(\S+)/.exec(line)?.[1];
+      const value = /^pairingUrl:\s*[^#]+#token=(\S+)/.exec(line)?.[1];
       return value === undefined ? Effect.void : Deferred.succeed(token, value).pipe(Effect.asVoid);
     },
   });

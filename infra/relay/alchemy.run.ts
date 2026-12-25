@@ -20,7 +20,7 @@ import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./src/
 import * as RelayWorker from "./src/worker.ts";
 
 export default Alchemy.Stack(
-  "T3CodeRelay",
+  "CadreRelay",
   {
     providers: Layer.mergeAll(
       Axiom.providers(),
@@ -31,7 +31,7 @@ export default Alchemy.Stack(
     ),
     // Secrets are sealed client-side under infra/state-key's KMS key before they reach the store.
     state: Cloudflare.state().pipe(
-      Layer.provide(AWS.stateEncryption({ kmsKeyId: "alias/t3code-alchemy-state" })),
+      Layer.provide(AWS.stateEncryption({ kmsKeyId: "alias/cadre-alchemy-state" })),
     ),
   },
   Effect.gen(function* () {

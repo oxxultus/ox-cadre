@@ -3,12 +3,12 @@ import { assert, describe } from "@effect/vitest";
 import { createOxlintRuleHarness } from "../test/utils.ts";
 
 const guardedMobileFile = createOxlintRuleHarness("t3code/no-mobile-uniwind-theme-escape-hatches", {
-  filename: "apps/mobile/src/features/settings/NewThemeSurface.tsx",
+  filename: "cadre-mobile/expo/src/features/settings/NewThemeSurface.tsx",
 });
 const reviewedInteropFile = createOxlintRuleHarness(
   "t3code/no-mobile-uniwind-theme-escape-hatches",
   {
-    filename: "apps/mobile/src/features/home/HomeHeader.tsx",
+    filename: "cadre-mobile/expo/src/features/home/HomeHeader.tsx",
     ruleOptions: [{ allowUniwindTheme: true }],
   },
 );

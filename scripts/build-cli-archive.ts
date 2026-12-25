@@ -9,59 +9,20 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { fromYaml } from "@t3tools/shared/schemaYaml";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import rootPackageJson from "../package.json" with { type: "json" };
-import serverPackageJson from "../apps/server/package.json" with { type: "json" };
-
-import {
-  assertStagedPathWithinStageDir,
-  createStagePatchedDependencies,
-  createStageWorkspaceConfig,
-  pruneCursorSdkBuilds,
-  pruneOnnxBindings,
-  resolveFffNativeDependencies,
-  STAGE_INSTALL_ARGS,
-} from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
-import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
-import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
 type BuildPlatform = typeof BuildPlatform.Type;
 type BuildArch = typeof BuildArch.Type;
-
-const WorkspaceConfig = Schema.Struct({
-  catalog: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  allowBuilds: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
-});
-const decodeWorkspaceConfig = Schema.decodeEffect(fromYaml(WorkspaceConfig));
-const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const StageWorkspaceConfig = Schema.Struct({
-  enableGlobalVirtualStore: Schema.optional(Schema.Boolean),
-  supportedArchitectures: Schema.Struct({
-    os: Schema.Array(Schema.String),
-    cpu: Schema.Array(Schema.String),
-    libc: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  allowBuilds: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
-  patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  nodeLinker: Schema.optional(Schema.Literals(["hoisted"])),
-});
-const encodeStageWorkspaceConfig = Schema.encodeEffect(fromYaml(StageWorkspaceConfig));
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("..", import.meta.url))),
@@ -136,134 +97,6 @@ const requireInput = Effect.fn("requireInput")(function* (inputPath: string, hin
 });
 
 /** Installed runtimes cannot rely on pnpm's store layout surviving archival. */
-const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
-  readonly repoRoot: string;
-  readonly stageDir: string;
-  readonly platform: BuildPlatform;
-  readonly arch: BuildArch;
-  readonly version: string;
-}) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const workspace = yield* decodeWorkspaceConfig(
-    yield* fs.readFileString(path.join(input.repoRoot, "pnpm-workspace.yaml")),
-  );
-  const catalog = workspace.catalog ?? {};
-  const serverDependencies = resolveCatalogDependencies(
-    serverPackageJson.dependencies,
-    catalog,
-    "apps/server",
-  );
-  const fffNodeVersion = serverDependencies["@ff-labs/fff-node"];
-  if (fffNodeVersion === undefined) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: "apps/server/package.json#dependencies['@ff-labs/fff-node']",
-      hint: "The archive stages fff's platform binary from this version.",
-    });
-  }
-  const dependencies = {
-    ...selectCliRuntimeExternalDependencies(serverDependencies),
-    ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
-  };
-  const patchedDependencies = createStagePatchedDependencies(
-    workspace.patchedDependencies ?? {},
-    dependencies,
-  );
-
-  yield* fs.writeFileString(
-    path.join(input.stageDir, "package.json"),
-    `${yield* encodeJsonString({
-      name: "t3-runtime",
-      version: input.version,
-      private: true,
-      packageManager: rootPackageJson.packageManager,
-      dependencies,
-    })}\n`,
-  );
-  yield* fs.writeFileString(
-    path.join(input.stageDir, "pnpm-workspace.yaml"),
-    yield* encodeStageWorkspaceConfig({
-      ...createStageWorkspaceConfig({
-        platform: input.platform,
-        arch: input.arch,
-        ...(workspace.allowBuilds ? { allowBuilds: workspace.allowBuilds } : {}),
-        patchedDependencies,
-        overrides: resolveCatalogDependencies(workspace.overrides ?? {}, catalog, "apps/server"),
-      }),
-      nodeLinker: "hoisted",
-    }),
-  );
-  if (Object.keys(patchedDependencies).length > 0) {
-    yield* fs.copy(path.join(input.repoRoot, "patches"), path.join(input.stageDir, "patches"));
-  }
-
-  const install = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
-  yield* runCommand(
-    ChildProcess.make(install.command, install.args, {
-      cwd: input.stageDir,
-      shell: install.shell,
-      stdout: "inherit",
-      stderr: "inherit",
-    }),
-    "vp install --prod (cli archive runtime externals)",
-  );
-
-  yield* pruneOnnxBindings(input.stageDir, input.platform, input.arch);
-  yield* pruneCursorSdkBuilds(input.stageDir);
-  const platformKey = cliArchivePlatformKey(input.platform, input.arch);
-  const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
-  const foreignPrebuilds = (yield* fs
-    .readDirectory(prebuildsDir)
-    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))).filter(
-    (entry) => entry !== platformKey,
-  );
-  if (foreignPrebuilds.length > 0) {
-    yield* assertStagedPathWithinStageDir(input.stageDir, prebuildsDir, "prune node-pty prebuilds");
-  }
-  for (const entry of [
-    "package.json",
-    "pnpm-workspace.yaml",
-    "pnpm-lock.yaml",
-    "patches",
-    "node_modules/.pnpm",
-    "node_modules/.modules.yaml",
-    "node_modules/.pnpm-workspace-state-v1.json",
-    "node_modules/.bin",
-    ...foreignPrebuilds.map((entry) => `node_modules/node-pty/prebuilds/${entry}`),
-  ]) {
-    yield* fs.remove(path.join(input.stageDir, entry), { recursive: true, force: true });
-  }
-  // Nested .bin shims are unused symlinks, which the npm registry rejects in tarballs.
-  yield* removeNestedBinDirectories(fs, path, path.join(input.stageDir, "node_modules"));
-});
-
-const removeNestedBinDirectories = Effect.fn("build-cli-archive.removeNestedBinDirectories")(
-  function* (
-    fs: FileSystem.FileSystem,
-    path: Path.Path,
-    root: string,
-  ): Effect.fn.Return<void, PlatformError.PlatformError> {
-    const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []));
-    for (const { name: entry, type } of entries) {
-      const child = path.join(root, entry);
-      if (entry === ".bin") {
-        yield* fs.remove(child, { recursive: true, force: true });
-        continue;
-      }
-      const kind =
-        type === "Unknown"
-          ? yield* fs.lstat(child).pipe(
-              Effect.map((info) => info.type),
-              Effect.orElseSucceed(() => undefined),
-            )
-          : type;
-      if (kind === "Directory") {
-        yield* removeNestedBinDirectories(fs, path, child);
-      }
-    }
-  },
-);
-
 const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, target: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -274,69 +107,6 @@ const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, ta
   for (const entry of maps) {
     yield* fs.remove(path.join(target, entry), { force: true });
   }
-});
-
-/** Node links libatomic.so.1, which Ubuntu server and container images lack, so cadre carries its own. */
-const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input: {
-  readonly repoRoot: string;
-  readonly contentDir: string;
-  readonly executablePath: string;
-}) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const ldd = yield* spawner.string(ChildProcess.make("ldd", [input.executablePath]));
-  const source = /libatomic\.so\.1 => (\/\S+)/.exec(ldd)?.[1];
-  if (source === undefined) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: "libatomic.so.1",
-      hint: `ldd did not resolve it for ${input.executablePath}. Install libatomic1 on the build host.`,
-    });
-  }
-  yield* fs.makeDirectory(path.join(input.contentDir, "lib"));
-  yield* fs.copyFile(source, path.join(input.contentDir, "lib/libatomic.so.1"));
-
-  // libatomic is GPL-3.0-or-later WITH GCC-exception-3.1, so its terms and source travel with it.
-  const owner = yield* spawner.string(
-    ChildProcess.make("dpkg-query", ["-S", yield* fs.realPath(source)]),
-  );
-  // Keep the arch qualifier so a second installed arch cannot add its own line.
-  const [, qualifiedPkg, pkg] = /^(([^:\s]+)(?::[^:\s]+)?): /.exec(owner) ?? [];
-  const versions = qualifiedPkg
-    ? yield* spawner.string(
-        ChildProcess.make("dpkg-query", [
-          "-W",
-          "-f=${Version} ${source:Package} ${source:Version}",
-          qualifiedPkg,
-        ]),
-      )
-    : "";
-  const [version, sourcePackage, sourceVersion] = versions.trim().split(" ");
-  if (!pkg || !version || !sourcePackage || !sourceVersion) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: `dpkg package for ${source}`,
-      hint: "The archive copies libatomic's license and source reference from its Ubuntu package.",
-    });
-  }
-  const header = [
-    `libatomic.so.1 is copied from the Ubuntu package ${pkg} ${version}.`,
-    `Source: https://launchpad.net/ubuntu/+source/${sourcePackage}/${sourceVersion}`,
-  ].join("\n");
-  // Vendored because CI runner images strip /usr/share/doc.
-  const license = yield* fs.readFileString(
-    path.join(input.repoRoot, "scripts/licenses/libatomic.LICENSE"),
-  );
-  yield* fs.writeFileString(
-    path.join(input.contentDir, "lib/libatomic.so.1.LICENSE"),
-    `${header}\n\n${license}`,
-  );
-
-  // RUNPATH resolves through symlinks and is not inherited by child processes, unlike LD_LIBRARY_PATH.
-  yield* runCommand(
-    ChildProcess.make("patchelf", ["--set-rpath", "$ORIGIN/lib", input.executablePath]),
-    "patchelf --set-rpath",
-  );
-  yield* Effect.log(`[cli-archive] Bundled ${source} as lib/libatomic.so.1.`);
 });
 
 const MacSigningConfig = Config.all({
@@ -441,7 +211,7 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
   // A stale id would let await-notarization approve bytes from an earlier build.
   if (deferred !== undefined) yield* fs.remove(deferred, { force: true });
 
-  const entitlements = path.join(input.repoRoot, "apps/server/resources/cli-entitlements.plist");
+  const entitlements = path.join(input.repoRoot, "cadre-server/resources/cli-entitlements.plist");
   const libraries = (yield* fs.readDirectory(input.contentDir, { recursive: true }))
     .filter(
       (entry) =>
@@ -531,39 +301,6 @@ const WindowsSigningConfig = Config.all({
   ),
 });
 
-/** Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates. */
-const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(function* (
-  executablePath: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const bytes = yield* fs.readFile(executablePath);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const peOffset = view.getUint32(0x3c, true);
-  if (view.getUint32(peOffset, true) !== 0x00004550) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: executablePath,
-      hint: "Expected a PE executable to strip the stale signature entry from.",
-    });
-  }
-  const optionalHeader = peOffset + 24;
-  const magic = view.getUint16(optionalHeader, true);
-  // PE data directories start at +112 (PE32+) or +96 (PE32); index 4 holds the certificate offset and size.
-  const securityEntry = optionalHeader + (magic === 0x20b ? 112 : 96) + 4 * 8;
-  const offset = view.getUint32(securityEntry, true);
-  const size = view.getUint32(securityEntry + 4, true);
-  if (offset === 0 && size === 0) return;
-  if (offset + size === bytes.byteLength) {
-    // Let signtool replace intact certificate tables ending at EOF.
-    return;
-  }
-  view.setUint32(securityEntry, 0, true);
-  view.setUint32(securityEntry + 4, 0, true);
-  yield* fs.writeFile(executablePath, bytes);
-  yield* Effect.log(
-    `[cli-archive] Cleared the stale Authenticode entry (offset ${String(offset)}, size ${String(size)}) left by --build-sea.`,
-  );
-});
-
 const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
   executablePath: string,
 ) {
@@ -575,7 +312,6 @@ const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
     yield* Effect.log("[cli-archive] Windows signing disabled (missing Azure Trusted Signing).");
     return;
   }
-  yield* stripStaleAuthenticodeEntry(executablePath);
   if ((yield* HostProcess.Platform) !== "win32") {
     yield* signWithJsign(executablePath);
     yield* Effect.log("[cli-archive] Signed cadre.exe (Azure Trusted Signing via jsign).");
@@ -611,36 +347,30 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
-  const serverDir = path.join(repoRoot, "apps/server");
   const executableName = input.platform === "win" ? "cadre.exe" : "cadre";
-  // tsdown suffixes cross-built executables; prefer the exact target over the plain host build.
-  const targetKey = `${input.platform === "mac" ? "darwin" : input.platform}-${input.arch}`;
-  const targetExecutable = path.join(
-    serverDir,
-    "dist-exe",
-    `t3-${targetKey}${input.platform === "win" ? ".exe" : ""}`,
+  const binaryName = input.platform === "win" ? "cadre-server.exe" : "cadre-server";
+  const targetDir = path.resolve(
+    repoRoot,
+    yield* Config.String("CARGO_TARGET_DIR").pipe(Config.withDefault("cadre-server/target")),
   );
-  // The unsuffixed executable is valid only for the host platform and architecture.
-  const hostPlatform = yield* HostProcess.Platform;
-  const hostKey = `${hostPlatform === "win32" ? "win" : hostPlatform}-${yield* HostProcess.Architecture}`;
-  const builtExecutable = (yield* fs.exists(targetExecutable))
-    ? targetExecutable
-    : targetKey === hostKey
-      ? path.join(serverDir, "dist-exe", executableName)
-      : targetExecutable;
-  const webClient = path.join(serverDir, "dist/client");
-  const resourceMonitorDir = Option.getOrElse(input.resourceMonitorDir, () =>
-    path.join(serverDir, "dist/resource-monitor"),
-  );
-
+  const os = { mac: "apple-darwin", linux: "unknown-linux-gnu", win: "pc-windows-msvc" }[
+    input.platform
+  ];
+  const triple = (input.arch === "arm64" ? "aarch64" : "x86_64") + "-" + os;
+  const host = yield* HostProcess.Platform;
+  const native =
+    (host === "win32" ? "win" : host === "darwin" ? "mac" : host) === input.platform &&
+    (yield* HostProcess.Architecture) === input.arch;
+  const builtExecutable = path.join(targetDir, native ? "" : triple, "release", binaryName);
+  const webClient = path.join(repoRoot, "cadre-desktop/web/dist");
   yield* requireInput(
     builtExecutable,
-    `Run \`node apps/server/scripts/cli.ts build-exe${targetKey === hostKey ? "" : ` --target ${targetKey}`}\` first.`,
+    "Run cargo build --release --locked --manifest-path cadre-server/Cargo.toml" +
+      (native ? "" : " --target " + triple),
   );
-  yield* requireInput(path.join(webClient, "index.html"), "Run `vp run --filter t3 build` first.");
   yield* requireInput(
-    resourceMonitorDir,
-    "Build the resource monitor or pass --resource-monitor-dir.",
+    path.join(webClient, "index.html"),
+    "Run vp run --filter @t3tools/web build first.",
   );
 
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
@@ -651,19 +381,10 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
-  yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
-  yield* stageRuntimeExternals({
-    repoRoot,
-    stageDir: contentDir,
-    platform: input.platform,
-    arch: input.arch,
-    version: input.version,
-  });
-
-  const executablePath = path.join(contentDir, executableName);
-  if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+  if (Option.isSome(input.resourceMonitorDir)) {
+    yield* fs.copy(input.resourceMonitorDir.value, path.join(contentDir, "resource-monitor"));
   }
+  const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
     yield* Effect.try({
@@ -691,7 +412,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     cliArchiveFileName(input.version, input.platform, input.arch),
   );
   yield* fs.remove(archivePath, { force: true });
-  if (input.platform === "win" && hostPlatform !== "win32") {
+  if (input.platform === "win" && host !== "win32") {
     yield* runCommand(
       ChildProcess.make("zip", ["-q", "-r", "-X", path.resolve(archivePath), stem], {
         cwd: stageRoot,
@@ -735,9 +456,7 @@ const command = Command.make(
     ),
     outputDir: Flag.String("output-dir").pipe(Flag.withDefault("release-cli")),
     resourceMonitorDir: Flag.String("resource-monitor-dir").pipe(
-      Flag.withDescription(
-        "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
-      ),
+      Flag.withDescription("Optional directory with native resource monitors."),
       Flag.optional,
     ),
     notarySubmissionFile: Flag.String("notary-submission-file").pipe(

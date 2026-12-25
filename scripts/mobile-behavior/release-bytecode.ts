@@ -17,11 +17,13 @@ import { run } from "../scenarios/shell.ts";
 import { DeviceError } from "./device.ts";
 
 const BUNDLE_PATH =
-  "/apps/mobile/index.ts.bundle?platform=ios&dev=false&hot=false&minify=true&transform.engine=hermes&transform.bytecode=1&transform.routerRoot=app&transform.reactCompiler=true&unstable_transformProfile=hermes-stable";
+  "/cadre-mobile/expo/index.ts.bundle?platform=ios&dev=false&hot=false&minify=true&transform.engine=hermes&transform.bytecode=1&transform.routerRoot=app&transform.reactCompiler=true&unstable_transformProfile=hermes-stable";
 
 /** The checkout's own hermesc, so the bytecode matches the Hermes in its dev client. */
 function hermesc(checkout: string, host: string) {
-  const fromApp = NodeModule.createRequire(NodePath.join(checkout, "apps/mobile/package.json"));
+  const fromApp = NodeModule.createRequire(
+    NodePath.join(checkout, "cadre-mobile/expo/package.json"),
+  );
   const fromReactNative = NodeModule.createRequire(fromApp.resolve("react-native/package.json"));
   const platform = host === "darwin" ? "osx-bin" : "linux64-bin";
   return NodePath.join(

@@ -279,7 +279,7 @@ async function initializeRepository(input: {
 }
 
 async function seedT3CodeWorkspace(workspaceRoot: string): Promise<void> {
-  await NodeFSP.mkdir(NodePath.join(workspaceRoot, "apps/mobile/src/features/home"), {
+  await NodeFSP.mkdir(NodePath.join(workspaceRoot, "cadre-mobile/expo/src/features/home"), {
     recursive: true,
   });
   await NodeFSP.writeFile(
@@ -288,7 +288,7 @@ async function seedT3CodeWorkspace(workspaceRoot: string): Promise<void> {
   );
   await NodeFSP.writeFile(NodePath.join(workspaceRoot, "favicon.svg"), PROJECT_FAVICONS.t3code);
   await NodeFSP.writeFile(
-    NodePath.join(workspaceRoot, "apps/mobile/src/features/home/environmentPresence.ts"),
+    NodePath.join(workspaceRoot, "cadre-mobile/expo/src/features/home/environmentPresence.ts"),
     BASE_ENVIRONMENT_PRESENCE,
   );
   await initializeRepository({
@@ -298,11 +298,11 @@ async function seedT3CodeWorkspace(workspaceRoot: string): Promise<void> {
   });
   await runGit(workspaceRoot, ["checkout", "-b", "feat/remote-command-center"]);
   await NodeFSP.writeFile(
-    NodePath.join(workspaceRoot, "apps/mobile/src/features/home/environmentPresence.ts"),
+    NodePath.join(workspaceRoot, "cadre-mobile/expo/src/features/home/environmentPresence.ts"),
     UPDATED_ENVIRONMENT_PRESENCE,
   );
   await NodeFSP.writeFile(
-    NodePath.join(workspaceRoot, "apps/mobile/src/features/home/RemoteHandoffCard.tsx"),
+    NodePath.join(workspaceRoot, "cadre-mobile/expo/src/features/home/RemoteHandoffCard.tsx"),
     REMOTE_HANDOFF_CARD,
   );
 }

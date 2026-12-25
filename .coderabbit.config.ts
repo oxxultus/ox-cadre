@@ -7,13 +7,13 @@ const DOC_RULES = [
   {
     files: "docs/internals/01_architecture.md",
     applyTo:
-      "{apps/server/src/orchestration-v2,apps/server/src/checkpointing,packages/contracts/src,apps/desktop/src/snapShot}/**/*.ts",
+      "{apps/server/src/orchestration-v2,apps/server/src/checkpointing,packages/contracts/src,cadre-desktop/electron/src/snapShot}/**/*.ts",
     instructions:
       "Hold changed code to the architectural boundaries in docs/internals/01_architecture.md.",
   },
   {
     files: "docs/internals/02_effect-services.md",
-    applyTo: "{apps,packages,infra}/**/*.ts",
+    applyTo: "{apps,cadre-desktop,cadre-mobile,packages,infra}/**/*.ts",
     instructions: "Hold changed code to the rules in docs/internals/02_effect-services.md.",
   },
   {
@@ -33,7 +33,7 @@ const DOC_RULES = [
   {
     files: "docs/internals/05_remote.md",
     applyTo:
-      "{apps/server/src/peer,apps/server/src/environment,packages/ssh,packages/tailscale,apps/desktop/src/preview,apps/desktop/src/ssh}/**/*.ts",
+      "{apps/server/src/peer,apps/server/src/environment,packages/ssh,packages/tailscale,cadre-desktop/electron/src/preview,cadre-desktop/electron/src/ssh}/**/*.ts",
     instructions:
       "Hold remote route, peer link, SSH, and preview tunnel changes to docs/internals/05_remote.md.",
   },
@@ -70,36 +70,36 @@ const DOC_RULES = [
   },
   {
     files: "docs/internals/10_web-ui.md",
-    applyTo: "apps/web/src/**/*.{tsx,css}",
+    applyTo: "cadre-desktop/web/src/**/*.{tsx,css}",
     instructions: "Hold changed code to the rules in docs/internals/10_web-ui.md.",
   },
   {
     files: "docs/internals/11_mobile-layout.md",
-    applyTo: "apps/mobile/src/**/*.{ts,tsx}",
+    applyTo: "cadre-mobile/expo/src/**/*.{ts,tsx}",
     instructions: "Hold mobile layout and pane changes to docs/internals/11_mobile-layout.md.",
   },
   {
     files: "docs/internals/12_mobile-navigation.md",
-    applyTo: "apps/mobile/{src,modules}/**/*.{ts,tsx,swift,kt}",
+    applyTo: "cadre-mobile/expo/{src,modules}/**/*.{ts,tsx,swift,kt}",
     instructions:
       "Hold mobile navigation, native header, and media presentation changes to docs/internals/12_mobile-navigation.md.",
   },
   {
     files: "docs/internals/13_mobile-development.md",
-    applyTo: "apps/mobile/{src/lib,modules,scripts}/**/*.{ts,tsx,mts}",
+    applyTo: "cadre-mobile/expo/{src/lib,modules,scripts}/**/*.{ts,tsx,mts}",
     instructions:
       "Hold mobile HMR, native module, and React Compiler changes to docs/internals/13_mobile-development.md.",
   },
   {
     files: "docs/internals/14_i18n.md",
     applyTo:
-      "{apps/web/src,apps/mobile/src,apps/desktop/src,packages/client-runtime/src,packages/shared/src}/**/*.{ts,tsx}",
+      "{cadre-desktop/web/src,cadre-mobile/expo/src,cadre-desktop/electron/src,packages/client-runtime/src,packages/shared/src}/**/*.{ts,tsx}",
     instructions:
       "Hold user-facing copy and translations to the rules in docs/internals/14_i18n.md.",
   },
   {
     files: "docs/internals/15_testing.md",
-    applyTo: "{apps,packages,infra}/**/*.{ts,tsx}",
+    applyTo: "{apps,cadre-desktop,cadre-mobile,packages,infra}/**/*.{ts,tsx}",
     path: "**/*.test.*",
     instructions:
       "Hold changed tests to the rules in docs/internals/15_testing.md. Request tests only as those rules allow.",
@@ -107,22 +107,23 @@ const DOC_RULES = [
   {
     files: "docs/internals/16_performance-regressions.md",
     applyTo:
-      "{apps/server/src/orchestration-v2,apps/server/integration,apps/mobile/src}/**/*.{ts,tsx}",
+      "{apps/server/src/orchestration-v2,apps/server/integration,cadre-mobile/expo/src}/**/*.{ts,tsx}",
     instructions:
       "Hold wire payload, indexing, and mobile animation changes to docs/internals/16_performance-regressions.md.",
   },
   {
     files: "docs/internals/17_scripts.md",
-    applyTo: "{scripts,apps/*/scripts,packages/*/scripts,infra/*/scripts}/**/*.{ts,mts}",
+    applyTo:
+      "{scripts,apps/*/scripts,cadre-desktop/*/scripts,cadre-mobile/*/scripts,packages/*/scripts,infra/*/scripts}/**/*.{ts,mts}",
     instructions:
       "Hold repository and package scripts to docs/internals/17_scripts.md: use Effect, effect/cli, NodeServices, and NodeRuntime.runMain rather than raw node:fs, node:child_process, or hand-rolled process.argv parsing.",
   },
   {
     files: "docs/internals/18_client-parity.md",
     applyTo:
-      "{apps/web/src,apps/desktop/src,apps/mobile/src,apps/mobile-nitro/src,packages/client-runtime/src,packages/contracts/src}/**/*.{ts,tsx}",
+      "{cadre-desktop/web/src,cadre-desktop/electron/src,cadre-mobile/expo/src,cadre-mobile/nitro/src,packages/client-runtime/src,packages/contracts/src}/**/*.{ts,tsx}",
     instructions:
-      "Hold client and contract changes to docs/internals/18_client-parity.md: a new feature ships on web/desktop, apps/mobile and apps/mobile-nitro in the same PR; a change to an existing feature reaches every client that has it, unless the PR's Surfaces section names a reason that page lists (never a follow-up, 'deferred', 'later' or 'separate PR'); shared non-rendering logic lives in packages/client-runtime; user-triggered capabilities reach an MCP tool.",
+      "Hold client and contract changes to docs/internals/18_client-parity.md: a new feature ships on web/desktop, cadre-mobile/expo and cadre-mobile/nitro in the same PR; a change to an existing feature reaches every client that has it, unless the PR's Surfaces section names a reason that page lists (never a follow-up, 'deferred', 'later' or 'separate PR'); shared non-rendering logic lives in packages/client-runtime; user-triggered capabilities reach an MCP tool.",
   },
   {
     files: "AGENTS.md",

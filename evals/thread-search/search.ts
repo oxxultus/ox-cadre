@@ -1,14 +1,15 @@
 // Runs one case through the real search: messages into the server's index, its search, then each
 // client's own ordering.
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+// oxlint-disable effecttsgo/node-builtin-import -- Local subprocess fixture with an in-memory database.
+import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
 import {
   EnvironmentId,
-  EventId,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
   ThreadId,
+  ProjectId,
+  OrchestrationSearchThreadsResult,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import {
   foldSearchQuery,
   isMessageWordMatch,
@@ -18,16 +19,9 @@ import {
 } from "@t3tools/shared/paletteSearch";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as References from "effect/References";
 
-import { filterCommandPaletteItems } from "../../apps/mobile/src/features/keyboard/commandPaletteItems.ts";
-import { filterCommandPaletteItems as filterNitroPaletteItems } from "../../apps/mobile-nitro/src/features/keyboard/commandPaletteItems.ts";
-import * as ProjectionStore from "../../apps/server/src/orchestration-v2/ProjectionStore.ts";
-import * as ProjectStore from "../../apps/server/src/orchestration-v2/ProjectStore.ts";
-import * as ThreadSearch from "../../apps/server/src/orchestration-v2/ThreadSearch.ts";
-import * as SqlitePersistence from "../../apps/server/src/persistence/Sqlite.ts";
-import { presentThreadShell } from "../../packages/client-runtime/src/state/models.ts";
+import { filterCommandPaletteItems } from "../../cadre-mobile/expo/src/features/keyboard/commandPaletteItems.ts";
+import { filterCommandPaletteItems as filterNitroPaletteItems } from "../../cadre-mobile/nitro/src/features/keyboard/commandPaletteItems.ts";
 import {
   canLeadThreadList,
   searchThreadList,
@@ -64,7 +58,7 @@ interface PaletteSubmenu extends Omit<PaletteItem, "kind" | "run"> {
 
 // The web app's types need its own tsconfig, so the module is loaded by URL and typed here.
 const { buildNestedSearchItems, filterCommandPaletteGroups } = (await import(
-  new URL("../../apps/web/src/components/CommandPalette.logic.ts", import.meta.url).href
+  new URL("../../cadre-desktop/web/src/components/CommandPalette.logic.ts", import.meta.url).href
 )) as {
   readonly buildNestedSearchItems: (
     items: ReadonlyArray<PaletteSubmenu>,
@@ -93,114 +87,43 @@ export type Surface = "web palette" | "thread list" | "mobile palette" | "nitro 
 /** Row titles per client surface, top first. A project's own row reads `project: <name>`. */
 export type SurfaceRows = Readonly<Record<Surface, ReadonlyArray<string>>>;
 
-const layer = Layer.mergeAll(
-  ThreadSearch.layer,
-  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-  ProjectStore.layer,
-).pipe(
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-  Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
-);
-
 const environmentId = EnvironmentId.make("local");
-const providerInstanceId = ProviderInstanceId.make("codex");
-
-const seed = Effect.fn("threadSearch.seed")(function* (entry: SearchCase, now: DateTime.Utc) {
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const projects = yield* ProjectStore.ProjectStoreV2;
-  const createdAt = DateTime.subtract(now, { days: 30 });
-  for (const title of new Set(entry.threads.map((thread) => thread.project))) {
-    const projectId = ProjectId.make(title);
-    yield* projects.apply({
-      sequence: 0,
-      eventId: EventId.make(`created:${title}`),
-      aggregateKind: "project",
-      aggregateId: projectId,
-      occurredAt: DateTime.formatIso(createdAt),
-      commandId: null,
-      causationEventId: null,
-      correlationId: null,
-      metadata: {},
-      type: "project.created",
-      payload: {
-        projectId,
-        title,
-        workspaceRoot: `/home/user/${title}`,
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: DateTime.formatIso(createdAt),
-        updatedAt: DateTime.formatIso(createdAt),
+const decodeMatches = Schema.decodeSync(Schema.fromJsonString(OrchestrationSearchThreadsResult));
+const fixture = (entry: SearchCase, now: DateTime.Utc) => {
+  const rows = entry.threads.map((t) => ({
+    ...t,
+    at: DateTime.formatIso(DateTime.subtract(now, { days: t.daysAgo ?? 0, hours: 1 })),
+  }));
+  const threads = rows.map((t) => ({
+    environmentId,
+    id: ThreadId.make(t.title),
+    title: t.title,
+    projectId: ProjectId.make(t.project),
+    createdAt: t.at,
+    updatedAt: t.at,
+    branch: null,
+    latestUserMessageAt: t.messages?.length ? t.at : null,
+    latestUserAuthoredMessageAt: t.messages?.length ? t.at : null,
+    opens: null,
+  }));
+  const { matches } = decodeMatches(
+    NodeChildProcess.execFileSync(
+      "cargo",
+      ["run", "--quiet", "--locked", "--example", "search-fixtures"],
+      {
+        encoding: "utf8",
+        cwd: NodePath.resolve(import.meta.dirname, "../../cadre-server"),
+        input: JSON.stringify({ query: entry.query, threads: rows }),
       },
-    });
-  }
-  for (const thread of entry.threads) {
-    const threadId = ThreadId.make(thread.title);
-    const at = DateTime.subtract(now, { days: thread.daysAgo ?? 0, hours: 1 });
-    yield* projections.apply({
-      id: EventId.make(`created:${threadId}`),
-      type: "thread.created",
-      threadId,
-      providerInstanceId,
-      occurredAt: at,
-      payload: {
-        createdBy: "user",
-        creationSource: "web",
-        id: threadId,
-        projectId: ProjectId.make(thread.project),
-        title: thread.title,
-        providerInstanceId,
-        modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        linkedPullRequest: null,
-        branchPullRequest: null,
-        activeProviderThreadId: null,
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-        forkedFrom: null,
-        createdAt: at,
-        updatedAt: at,
-        archivedAt: null,
-        settledOverride: null,
-        settledAt: null,
-        lastVisitedAt: null,
-        deletedAt: null,
-      },
-    });
-    for (const [index, text] of (thread.messages ?? ["Start"]).entries()) {
-      const messageAt = DateTime.add(at, { minutes: index });
-      yield* projections.apply({
-        id: EventId.make(`message:${threadId}:${index}`),
-        type: "message.updated",
-        threadId,
-        providerInstanceId,
-        occurredAt: messageAt,
-        payload: {
-          createdBy: "user",
-          creationSource: "web",
-          id: MessageId.make(`${threadId}:${index}`),
-          threadId,
-          runId: null,
-          nodeId: null,
-          role: "user",
-          text,
-          attachments: [],
-          streaming: false,
-          createdAt: messageAt,
-          updatedAt: messageAt,
-        },
-      });
-    }
-  }
-});
+    ),
+  );
+  return { threads, matches };
+};
 
 export const searchRows = Effect.fn("threadSearch.searchRows")(function* (entry: SearchCase) {
   const now = yield* DateTime.now;
   const nowMs = DateTime.toEpochMillis(now);
-  yield* seed(entry, now);
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const search = yield* ThreadSearch.ThreadSearch;
+  const { threads, matches } = fixture(entry, now);
   const { query } = entry;
   const machines = new Map(entry.threads.map(({ title, machine }) => [title, machine]));
   const openTitles = new Set<string>(
@@ -208,9 +131,6 @@ export const searchRows = Effect.fn("threadSearch.searchRows")(function* (entry:
   );
   const machineOf = (thread: { readonly title: string }) => machines.get(thread.title) ?? null;
 
-  const { threads: shells } = yield* yield* projections.readShellSnapshot({ location: "active" });
-  const threads = shells.map((shell) => presentThreadShell(environmentId, shell));
-  const { matches } = yield* search.search({ query });
   const subjects = new Map(
     threads.map((thread) => [
       thread.id,
@@ -360,7 +280,7 @@ export const searchRows = Effect.fn("threadSearch.searchRows")(function* (entry:
       filterNitroPaletteItems(mobileItems, query, messageKeys, nowMs, matchByThread, palette.lead),
     ),
   } satisfies SurfaceRows;
-}, Effect.provide(layer));
+});
 
 export interface SurfaceResult {
   readonly surface: Surface;

@@ -41,9 +41,9 @@ it("reports the single stable tag on HEAD unless a release manifest was edited",
   expect(resolve()).toBe("0.1.6");
 
   // A nightly or preview job on the tagged commit aligns the manifests to its own version.
-  repo.writeManifest("apps/web/package.json", "0.1.7-preview.1");
+  repo.writeManifest("cadre-desktop/web/package.json", "0.1.7-preview.1");
   expect(resolveTaggedSourceVersion(repo.root, "0.1.7-preview.1")).toBe("0.1.7-preview.1");
-  repo.writeManifest("apps/web/package.json", "0.1.5");
+  repo.writeManifest("cadre-desktop/web/package.json", "0.1.5");
   expect(resolve()).toBe("0.1.6");
 
   repo.git("tag", "v0.1.7");

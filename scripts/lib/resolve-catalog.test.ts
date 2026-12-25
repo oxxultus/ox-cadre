@@ -16,7 +16,7 @@ describe("resolveCatalogDependencies", () => {
           lodash: "4.17.21",
         },
         catalog,
-        "apps/desktop",
+        "cadre-desktop/electron",
       ),
       {
         "@clerk/backend": "3.18.1",

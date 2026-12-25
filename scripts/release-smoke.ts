@@ -13,23 +13,23 @@ const workspaceFiles = [
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
-  "apps/server/package.json",
-  "apps/desktop/package.json",
-  "apps/web/package.json",
-  "apps/mobile/package.json",
-  "apps/mobile/modules/t3-highlights/package.json",
-  "apps/mobile/modules/t3-source-text/package.json",
-  "apps/mobile/modules/t3-review-diff/package.json",
-  "apps/mobile/modules/t3-terminal/package.json",
-  "apps/mobile-nitro/package.json",
-  "apps/mobile-nitro/Modules/T3Clerk/package.json",
-  "apps/mobile-nitro/Modules/T3Highlights/package.json",
-  "apps/mobile-nitro/Modules/T3Markdown/package.json",
-  "apps/mobile-nitro/Modules/T3Platform/package.json",
-  "apps/mobile-nitro/Modules/T3ReviewDiff/package.json",
-  "apps/mobile-nitro/Modules/T3Terminal/package.json",
-  "apps/mobile-nitro/Modules/T3UIKit/package.json",
-  "apps/mobile-nitro/Modules/T3Voice/package.json",
+  "cadre-server/package.json",
+  "cadre-desktop/electron/package.json",
+  "cadre-desktop/web/package.json",
+  "cadre-mobile/expo/package.json",
+  "cadre-mobile/expo/modules/t3-highlights/package.json",
+  "cadre-mobile/expo/modules/t3-source-text/package.json",
+  "cadre-mobile/expo/modules/t3-review-diff/package.json",
+  "cadre-mobile/expo/modules/t3-terminal/package.json",
+  "cadre-mobile/nitro/package.json",
+  "cadre-mobile/nitro/Modules/T3Clerk/package.json",
+  "cadre-mobile/nitro/Modules/T3Highlights/package.json",
+  "cadre-mobile/nitro/Modules/T3Markdown/package.json",
+  "cadre-mobile/nitro/Modules/T3Platform/package.json",
+  "cadre-mobile/nitro/Modules/T3ReviewDiff/package.json",
+  "cadre-mobile/nitro/Modules/T3Terminal/package.json",
+  "cadre-mobile/nitro/Modules/T3UIKit/package.json",
+  "cadre-mobile/nitro/Modules/T3Voice/package.json",
   "apps/docs/package.json",
   "apps/marketing/package.json",
   "infra/relay/package.json",
@@ -81,7 +81,7 @@ function copyWorkspaceManifestFixture(targetRoot: string): void {
   }
 
   // Fork tarballs that file: dependencies install from.
-  for (const forks of ["apps/mobile/deps", "apps/web/deps"]) {
+  for (const forks of ["cadre-mobile/expo/deps", "cadre-desktop/web/deps"]) {
     const source = NodePath.resolve(repoRoot, forks);
     if (NodeFS.existsSync(source)) {
       NodeFS.cpSync(source, NodePath.resolve(targetRoot, forks), { recursive: true });
@@ -265,9 +265,9 @@ try {
   assertContains(lockfile, "lockfileVersion:", "Expected pnpm-lock.yaml to be regenerated.");
 
   for (const relativePath of [
-    "apps/server/package.json",
-    "apps/desktop/package.json",
-    "apps/web/package.json",
+    "cadre-server/package.json",
+    "cadre-desktop/electron/package.json",
+    "cadre-desktop/web/package.json",
     "packages/contracts/package.json",
   ]) {
     assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");

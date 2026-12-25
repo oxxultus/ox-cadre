@@ -10,7 +10,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { withCodexAppServerClient } from "../../apps/server/src/provider/CodexProvider.ts";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as CodexClient from "../../packages/effect-codex-app-server/src/client.ts";
 import { cases, hasPassingMajority } from "./cases.ts";
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -108,7 +109,18 @@ const command = Command.make(
       ? yield* fs.readFileString(baseline).pipe(Effect.flatMap(decodeBaseline))
       : [];
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-suggestion-eval-" });
-    const { client } = yield* withCodexAppServerClient({ cwd, binaryPath: "codex" });
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const child = yield* spawner.spawn(
+      ChildProcess.make("codex", ["app-server"], { cwd, shell: false }),
+    );
+    const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+      Effect.provide(yield* Layer.build(CodexClient.layerChildProcess(child))),
+    );
+    yield* client.request("initialize", {
+      clientInfo: { name: "cadre_evals", title: "Cadre", version: "0.1.17" },
+      capabilities: { experimentalApi: true, optOutNotificationMethods: null },
+    });
+    yield* client.notify("initialized", undefined);
     const results = [];
     const summary = [];
     for (const test of cases) {

@@ -45,6 +45,7 @@ test(
       await screen.getByText("second fixture turn complete").waitFor();
     }
 
+    await screen.getByRole("button", "Search threads").click();
     await screen.getByRole("combobox", "Search threads").fill('"cafe"');
     const results = screen.getByRole("listbox", "Thread search results");
     await results.getByText("Break notes", { exact: true }).waitFor();
