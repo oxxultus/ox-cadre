@@ -256,20 +256,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
+      assert.equal(release.appId, "com.oxxultus.cadre.rust");
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
       assert.deepStrictEqual(release.publish, [
         {
           provider: "github",
-          owner: "pingdotgg",
-          repo: "t3code",
+          owner: "oxxultus",
+          repo: "ox-cadre",
           releaseType: "release",
         },
       ]);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({ env: { CADRE_DESKTOP_UPDATE_REPOSITORY: "oxxultus/ox-cadre" } }),
         ),
       ),
     ),
@@ -319,7 +320,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({ env: { CADRE_DESKTOP_UPDATE_REPOSITORY: "oxxultus/ox-cadre" } }),
         ),
       ),
     ),
@@ -487,13 +488,20 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
+  it.effect("keeps the upstream macOS preview inactive and its PR bundle untrusted", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      const active = yield* path.fromFileUrl(
+        new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
+      );
+      assert.isFalse(yield* fs.exists(active));
       const workflow = yield* fs.readFileString(
         yield* path.fromFileUrl(
-          new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
+          new URL(
+            "../.github/upstream-workflows/desktop-macos-preview-publish.yml",
+            import.meta.url,
+          ),
         ),
       );
       const { jobs } = yield* Schema.decodeEffect(
@@ -525,7 +533,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.oxxultus.cadre.mobile",
+      appId: "com.oxxultus.cadre.rust",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -548,7 +556,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.oxxultus.cadre.mobile</string>");
+    assert.include(entitlements, "<string>ABC1234567.com.oxxultus.cadre.rust</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
@@ -563,7 +571,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   });
 
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
-    const configuration = { appId: "com.oxxultus.cadre.mobile", teamId: "ABC1234567" };
+    const configuration = { appId: "com.oxxultus.cadre.rust", teamId: "ABC1234567" };
     const profile = (entitlements: string, outside = "") =>
       `0\x82\x1f\x9a\x06\t*\x86H<?xml version="1.0"?><plist version="1.0"><dict>${outside}<key>Entitlements</key><dict>${entitlements}</dict></dict></plist>\x00\x01`;
     const teamWildcardGroups = `<key>keychain-access-groups</key>
@@ -605,7 +613,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         configuration,
       ),
       {
-        touchIdKeychainAccessGroup: "ABC1234567.com.oxxultus.cadre.mobile.webauthn",
+        touchIdKeychainAccessGroup: "ABC1234567.com.oxxultus.cadre.rust.webauthn",
         browserPasskeys: true,
       },
     );
@@ -621,7 +629,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     );
     assert.match(
       entitlements,
-      /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.com\.t3tools\.t3code\.webauthn<\/string>\s*<\/array>/u,
+      /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.com\.oxxultus\.cadre\.rust\.webauthn<\/string>\s*<\/array>/u,
     );
     assert.match(
       entitlements,

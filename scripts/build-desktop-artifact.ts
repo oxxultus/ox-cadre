@@ -54,7 +54,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "com.oxxultus.cadre";
+const DESKTOP_APP_ID = "com.oxxultus.cadre.rust";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2652,7 +2652,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   rustServer = rustServerName(platform),
 ) {
   const buildConfig: Record<string, unknown> = {
-    appId: `${DESKTOP_APP_ID}.rust`,
+    appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
     artifactName: "Cadre-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],

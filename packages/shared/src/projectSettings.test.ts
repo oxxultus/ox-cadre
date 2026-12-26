@@ -139,7 +139,7 @@ describe("resolveProjectSettings", () => {
     },
   );
 
-  it("moves text generation off an instance the project turned off", () => {
+  it("uses environment activation for text generation despite old project flags", () => {
     const codex = ProviderInstanceId.make("codex");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
@@ -149,7 +149,14 @@ describe("resolveProjectSettings", () => {
       },
     };
     expect(
-      resolveProjectSettings(settings, projectId).settings.textGenerationModelSelection.instanceId,
+      resolveProjectSettings(settings, projectId).settings.textGenerationModelSelection,
+    ).toEqual(settings.textGenerationModelSelection);
+    const disabled = {
+      ...settings,
+      providerInstances: { [codex]: { driver: ProviderDriverKind.make("codex"), enabled: false } },
+    };
+    expect(
+      resolveProjectSettings(disabled, projectId).settings.textGenerationModelSelection.instanceId,
     ).toBe(ProviderInstanceId.make("claudeAgent"));
     expect(
       resolveProjectSettings(settings, otherProjectId).settings.textGenerationModelSelection,
