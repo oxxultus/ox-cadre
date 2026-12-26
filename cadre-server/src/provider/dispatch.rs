@@ -97,8 +97,15 @@ pub(crate) fn dispatch_watch(
     )
 }
 
-pub(crate) fn dispatch_workflow(app: App,input: Value, meta:&Value) -> Result<Value> {
-    dispatch_inner(app,input,true,None,None,Some(turn::Origin::Workflow(meta)))
+pub(crate) fn dispatch_workflow(app: App, input: Value, meta: &Value) -> Result<Value> {
+    dispatch_inner(
+        app,
+        input,
+        true,
+        None,
+        None,
+        Some(turn::Origin::Workflow(meta)),
+    )
 }
 pub(crate) fn dispatch_scheduled(
     app: App,

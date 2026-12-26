@@ -4,7 +4,7 @@ use crate::provider;
 use std::io::Read;
 
 fn declared(root: &Path) -> Result<Vec<Value>> {
-    let file = match crate::files::open_asset(root, Path::new("t3.json")) {
+    let file = match crate::files::open_asset(root, Path::new("cadre.json")) {
         Ok(file) => file,
         Err(err)
             if err
@@ -15,7 +15,7 @@ fn declared(root: &Path) -> Result<Vec<Value>> {
         }
         Err(err) => return Err(err),
     };
-    ensure!(file.metadata()?.is_file(), "Invalid t3.json");
+    ensure!(file.metadata()?.is_file(), "Invalid cadre.json");
     let mut bytes = Vec::new();
     file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
     ensure!(
@@ -23,7 +23,7 @@ fn declared(root: &Path) -> Result<Vec<Value>> {
         "Project configuration too large"
     );
     let config: Value = serde_json::from_slice(&bytes)?;
-    ensure!(config.is_object(), "Invalid t3.json");
+    ensure!(config.is_object(), "Invalid cadre.json");
     let Some(layout) = config.get("worktreeLayout") else {
         return Ok(vec![]);
     };

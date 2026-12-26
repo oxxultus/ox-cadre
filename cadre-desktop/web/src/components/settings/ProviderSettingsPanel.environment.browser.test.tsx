@@ -462,7 +462,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
     await using _screen = await render(panel({ targetInstanceId: instanceId }));
 
     await expect
-      .element(page.getByRole("button", { name: `Delete instance ${instanceId}` }))
+      .element(page.getByRole("button", { name: "Delete instance Antigravity" }))
       .toBeVisible();
   });
 
@@ -471,11 +471,15 @@ describe("EnvironmentProviderSettings instance removal", () => {
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
       providerInstances: {
-        [customId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          displayName: "Work Codex",
+        },
       },
     };
     await using _screen = await render(panel({ targetInstanceId: customId }));
-    const remove = page.getByRole("button", { name: `Delete instance ${customId}` });
+    const remove = page.getByRole("button", { name: "Delete instance Work Codex" });
     await userEvent.click(remove);
 
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();

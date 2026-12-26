@@ -32,7 +32,7 @@
       <div class="wrap hero">
         <div class="intro">
           <a class="edition" href="#release"
-            ><b>0.1.65</b> 워크플로 업데이트 <span aria-hidden="true">→</span></a
+            ><b>0.1.66</b> 프로젝트 설정 업데이트 <span aria-hidden="true">→</span></a
           >
           <h1>한 프로젝트에서 <br />여러 에이전트와<br /><em>함께 개발하세요.</em></h1>
           <p>
@@ -142,30 +142,28 @@
       <section id="release" class="wrap row">
         <div>
           <p class="eyebrow">RELEASE NOTES</p>
-          <h2>Cadre 0.1.65</h2>
-          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.65"
+          <h2>Cadre 0.1.66</h2>
+          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.66"
             >릴리스 노트와 체크섬 ↗</a
           >
         </div>
         <div class="copy">
-          <h3>실행 중 바뀐 부분만 전송합니다</h3>
+          <h3>선택한 프로젝트에서 바로 시작하세요</h3>
           <p>
-            워크플로를 처음 열거나 다시 연결할 때는 전체 상태를 받습니다. 이후에는 새로 시작한
-            작업이나 답변을 마친 승인 요청처럼 달라진 항목만 받아 목록에 반영합니다.
+            사이드바에서 프로젝트를 하나 선택한 뒤 새 채팅을 누르거나 ⇧⌘O를 누르면 해당 프로젝트에서
+            대화가 시작됩니다. 대화 목록에서 연결된 PR과 실행 중인 자식 에이전트 수도 확인할 수
+            있습니다.
           </p>
-          <div
-            class="graph"
-            role="img"
-            aria-label="워크플로 상태 갱신 전송량. 0.1.64는 194,509 바이트, 0.1.65는 2,585 바이트입니다."
-          >
-            <div><span>0.1.64</span><b>194,509 B</b></div>
-            <div class="track"><span></span></div>
-            <div><span>0.1.65</span><b>2,585 B</b></div>
-            <div class="track"><span></span></div>
-          </div>
-          <small
-            >실행 기록 100건이 있는 테스트 환경에서 시작, 대기, 승인, 완료 알림 네 건의 합계입니다.
-            최초 연결은 제외했습니다.</small
+          <h3>프로젝트 설정은 <code>cadre.json</code>에</h3>
+          <p>
+            기존 프로젝트와 새 프로젝트 모두 폴더 맨 위의 <code>cadre.json</code>을 읽습니다.
+            <code>t3.json</code>만 있다면 내용을 복사해 새 파일로 저장하세요. 설정 파일이 없으면
+            앱의 기본값이 적용됩니다.
+          </p>
+          <a
+            class="detail"
+            href="https://github.com/oxxultus/ox-cadre/blob/v0.1.66/docs/user/cadre-json.md"
+            >설정 예시 보기 ↗</a
           >
         </div>
       </section>

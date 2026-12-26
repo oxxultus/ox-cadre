@@ -62,17 +62,26 @@ fn read_thread(app: &App, id: &str) -> Result<Value> {
 pub(crate) async fn local(app: &App, input: &Value) -> Result<Value> {
     let action = text(input, "action")?;
     if action.starts_with("workflow.") {
-        let target=&input["target"];
-        let (tag,payload)=match action {
-            "workflow.list"=>("workflows.subscribe",json!({})),
-            "workflow.start"=>("workflows.start",json!({"name":target,"requestId":Uuid::new_v4()})),
-            "workflow.show"=>("workflows.get",json!({"runId":target})),
-            "workflow.resume"=>("workflows.resume",json!({"runId":target})),
-            "workflow.cancel"=>("workflows.cancel",json!({"runId":target})),
-            _=>bail!("Unknown workflow action"),
+        let target = &input["target"];
+        let (tag, payload) = match action {
+            "workflow.list" => ("workflows.subscribe", json!({})),
+            "workflow.start" => (
+                "workflows.start",
+                json!({"name":target,"requestId":Uuid::new_v4()}),
+            ),
+            "workflow.show" => ("workflows.get", json!({"runId":target})),
+            "workflow.resume" => ("workflows.resume", json!({"runId":target})),
+            "workflow.cancel" => ("workflows.cancel", json!({"runId":target})),
+            _ => bail!("Unknown workflow action"),
         };
-        return crate::rpc::agent_service(app,auth::available(app),Uuid::new_v4(),tag,payload).await
-            .map_err(|e|anyhow::anyhow!("{}",e["message"].as_str().unwrap_or("Workflow request failed")));
+        return crate::rpc::agent_service(app, auth::available(app), Uuid::new_v4(), tag, payload)
+            .await
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "{}",
+                    e["message"].as_str().unwrap_or("Workflow request failed")
+                )
+            });
     }
     let target = text(input, "target")?;
     let key = Uuid::new_v4().to_string();

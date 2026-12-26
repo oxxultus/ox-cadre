@@ -37,7 +37,7 @@ import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useHandleNewThread, useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -52,6 +52,7 @@ import {
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { readEnvironmentScope } from "../state/session";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
@@ -101,6 +102,17 @@ vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarQuickLinks: () => null,
 }));
 
+const linkedPullRequest = {
+  host: "github.com",
+  repository: "pingdotgg/t3code",
+  number: 4242,
+  url: "https://github.com/pingdotgg/t3code/pull/4242",
+  source: "manual" as const,
+  linkedAt: "2026-01-01T00:00:00.000Z",
+  snapshot: null,
+  stack: null,
+};
+
 function project(id: string): Project {
   return {
     id: ProjectId.make(id),
@@ -117,9 +129,10 @@ function project(id: string): Project {
 
 describe("sidebar header new thread", () => {
   it.each([
-    { count: 2, shift: false, picker: true },
-    { count: 1, shift: false, picker: false },
-  ] as const)("$count projects, shift=$shift: picker=$picker", async (scenario) => {
+    { count: 2, filtered: false, picker: true },
+    { count: 2, filtered: true, picker: false },
+    { count: 1, filtered: false, picker: false },
+  ] as const)("$count projects, filtered=$filtered: picker=$picker", async (scenario) => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -149,16 +162,24 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
-      modifiers: scenario.shift ? ["Shift"] : [],
-    });
+    if (scenario.filtered) {
+      const ui = useUiStateStore.getState();
+      stack.defer(() => useUiStateStore.setState(ui, true));
+      await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
+      await page.getByRole("option", { name: /idle/ }).click();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }));
 
     if (scenario.picker) {
       expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
       expect(startThread).not.toHaveBeenCalled();
     } else {
       expect(openCommandPalette).not.toHaveBeenCalled();
-      expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef);
+      expect(startThread).toHaveBeenCalledExactlyOnceWith(
+        scenario.filtered
+          ? { environmentId: projects[1]!.environmentId, projectId: projects[1]!.id }
+          : currentProjectRef,
+      );
     }
   });
 });
@@ -572,7 +593,7 @@ describe("sidebar render isolation", () => {
     // Search stays isolated from thread rows, commits via Enter, and deep reopen skips row 0..5.
     const beforeSearch = rowRenders();
     await userEvent.type(searchInput, "project-095");
-    await expect.element(page.getByText("project-095")).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /project-095/ })).toBeVisible();
     expect(rowRenders() - beforeSearch, "searching projects re-rendered thread rows").toBe(0);
     await userEvent.keyboard("{Enter}");
     await expect.element(searchInput).not.toBeInTheDocument();
@@ -583,14 +604,14 @@ describe("sidebar render isolation", () => {
     vi.mocked(projectFaviconUrlAtom).mockClear();
     await userEvent.click(screen.getByRole("combobox", { name: "Projects: project-095" }));
     const reopenedSearch = page.getByPlaceholder("Search projects...");
-    await expect.element(page.getByText("project-095")).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /project-095/ })).toBeVisible();
     await vi.waitFor(() => expect(requestedMenuProjectCwds().size).toBeGreaterThan(0));
     expect(requestedMenuProjectCwds().has("/projects/project-002")).toBe(false);
 
     await userEvent.type(reopenedSearch, "project-001");
-    await expect.element(page.getByText("project-001")).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /project-001/ })).toBeVisible();
     await userEvent.clear(reopenedSearch);
-    await expect.element(page.getByText("project-095")).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /project-095/ })).toBeVisible();
 
     await userEvent.keyboard("{ArrowDown}{Shift>}{Enter}{/Shift}");
     await vi.waitFor(() =>
@@ -624,6 +645,8 @@ describe("sidebar render isolation", () => {
     );
     const archivedThread = threads[1]!;
     const startDraft = vi.fn().mockResolvedValue(null);
+    vi.mocked(useNewThreadHandler).mockReturnValue(startDraft);
+    stack.defer(() => vi.mocked(useNewThreadHandler).mockRestore());
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
       activeThread: null,
@@ -651,6 +674,8 @@ describe("sidebar render isolation", () => {
       new Set([activeProject.environmentId]),
     );
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    stack.defer(() => vi.mocked(readEnvironmentScope).mockRestore());
     vi.mocked(useOrchestrationCommand).mockReturnValue(archive);
     vi.mocked(readThreadShell).mockImplementation((ref) =>
       ref.threadId === archivedThread.id && archive.mock.calls.length > 0
@@ -723,10 +748,15 @@ describe("sidebar render isolation", () => {
   });
 
   it("only re-renders the search results whose highlight changes", async () => {
+    await using _viewport = await useDesktopViewport();
     // Keep visibility subscriptions fixed while counting highlight-driven renders.
     using _observer = stubGlobal("IntersectionObserver", undefined);
     using stack = new DisposableStack();
     const activeProject = project("active");
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
     const threads = Array.from({ length: 6 }, (_, index) => threadShell(activeProject.id, index));
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
@@ -810,6 +840,8 @@ describe("sidebar archive sweep", () => {
       new Set([activeProject.environmentId]),
     );
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    stack.defer(() => vi.mocked(readEnvironmentScope).mockRestore());
     vi.mocked(useOrchestrationCommand).mockReturnValue(archive);
     stack.defer(() => {
       vi.mocked(useProjects).mockReset();
@@ -1355,7 +1387,8 @@ describe("sidebar thread card layout", () => {
             : state === "plain"
               ? null
               : "fix/login",
-        pinnedAt: state === "pinned" ? "2026-01-01T00:00:00.000Z" : null,
+        // Cadre uses the configurable card layout for pinned threads and compact rows inside folders.
+        pinnedAt: "2026-01-01T00:00:00.000Z",
         ...(state === "working" && {
           runtime: {
             status: "running" as const,
@@ -1367,18 +1400,7 @@ describe("sidebar thread card layout", () => {
           },
         }),
         ...(state === "linked" && {
-          pullRequests: [
-            {
-              host: "github.com",
-              repository: "pingdotgg/t3code",
-              number: 4242,
-              url: "https://github.com/pingdotgg/t3code/pull/4242",
-              source: "manual" as const,
-              linkedAt: "2026-01-01T00:00:00.000Z",
-              snapshot: null,
-              stack: null,
-            },
-          ],
+          pullRequests: [linkedPullRequest],
           issues: [
             {
               tracker: IssueTrackerKind.make("linear"),
@@ -1421,8 +1443,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
-    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -1517,6 +1537,7 @@ describe("sidebar thread card layout", () => {
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     const proj = project("t3code");
     const workingWithSubagents = makeThreadFixture({
+      pullRequests: [linkedPullRequest],
       environmentId: proj.environmentId,
       id: ThreadId.make("thread-working-subagents"),
       projectId: proj.id,
@@ -1588,12 +1609,8 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
-    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(workingToggle);
-    }
-
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
+    await expect.element(screen.getByRole("link", { name: /PR #4242/ })).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
 
     const withBadgeRow = screen.container.querySelector<HTMLElement>(
@@ -1668,7 +1685,7 @@ describe("sidebar thread group collapse", () => {
 
     const heading = (section: string) =>
       screen.container.querySelector<HTMLButtonElement>(
-        `button[data-sidebar-row="group:${section}:shared-group"]`,
+        `button[data-sidebar-row^="group:${section}:"][data-sidebar-row$=":shared-group"]`,
       )!;
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(heading("snoozed"));

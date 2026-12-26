@@ -316,11 +316,14 @@ fn launch(
             thread["toolOverrides"] = overrides.clone();
         }
     }
-    if let Some(Origin::Workflow(meta))=origin {
-        thread["lineage"]["workflowStep"]=json!(true);
-        thread["workflowRun"]=meta["origin"].clone();
+    if let Some(Origin::Workflow(meta)) = origin {
+        thread["lineage"]["workflowStep"] = json!(true);
+        thread["workflowRun"] = meta["origin"].clone();
     }
-    if matches!(origin, Some(Origin::Mcp(_) | Origin::Delegate(_) | Origin::Workflow(_))) {
+    if matches!(
+        origin,
+        Some(Origin::Mcp(_) | Origin::Delegate(_) | Origin::Workflow(_))
+    ) {
         db.execute(
             "UPDATE orchestration_v2_projection_threads SET payload_json=?2 WHERE thread_id=?1",
             params![id, thread.to_string()],

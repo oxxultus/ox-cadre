@@ -815,40 +815,6 @@ impl Assets {
         remove_draft(app, id, false)
     }
 }
-#[cfg(test)]
-mod handoff_tests {
-    use super::*;
-
-    #[test]
-    fn an_incomplete_transfer_leaves_no_files_or_claims() -> Result<()> {
-        let temp = tempfile::tempdir()?;
-        let home = temp.path().canonicalize()?;
-        let assets = Assets::new(&home, true)?;
-        let store = crate::store::Store::editable(&home)?;
-        let mut db = store.connection()?;
-        let bytes = b"draft";
-        let mut file = json!({"type":"file","name":"draft.txt","sizeBytes":bytes.len(),"mimeType":"text/plain",
-            "data":STANDARD.encode(bytes),"sha256":STANDARD.encode(Sha256::digest(bytes))});
-        {
-            let tx = db.transaction()?;
-            let mut batch = Incoming::default();
-            let mut left = 10;
-            let meta = batch.restore(&tx, &assets, &file, &mut left)?;
-            assert_eq!(fs::read(assets.path(&meta)?)?, bytes);
-            assert_eq!(assets.transfer(&tx, &meta, &mut left)?, file);
-            file["data"] = json!(STANDARD.encode(b"other"));
-            let mut limit = 5;
-            assert!(batch.restore(&tx, &assets, &file, &mut limit).is_err());
-        }
-        assert_eq!(fs::read_dir(&assets.dir)?.count(), 0);
-        assert_eq!(
-            db.query_row("SELECT count(*) FROM cadre_attachments", [], |r| r
-                .get::<_, usize>(0))?,
-            0
-        );
-        Ok(())
-    }
-}
 
 pub(crate) struct GuestFile(Staged);
 
@@ -936,4 +902,39 @@ pub(crate) fn discard_turn(app: &App, session: Uuid, id: &str) -> Result<Value> 
     );
     remove_draft(app, id, false)?;
     Ok(json!({"attachmentId":id,"discarded":true}))
+}
+
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+
+    #[test]
+    fn an_incomplete_transfer_leaves_no_files_or_claims() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().canonicalize()?;
+        let assets = Assets::new(&home, true)?;
+        let store = crate::store::Store::editable(&home)?;
+        let mut db = store.connection()?;
+        let bytes = b"draft";
+        let mut file = json!({"type":"file","name":"draft.txt","sizeBytes":bytes.len(),"mimeType":"text/plain",
+            "data":STANDARD.encode(bytes),"sha256":STANDARD.encode(Sha256::digest(bytes))});
+        {
+            let tx = db.transaction()?;
+            let mut batch = Incoming::default();
+            let mut left = 10;
+            let meta = batch.restore(&tx, &assets, &file, &mut left)?;
+            assert_eq!(fs::read(assets.path(&meta)?)?, bytes);
+            assert_eq!(assets.transfer(&tx, &meta, &mut left)?, file);
+            file["data"] = json!(STANDARD.encode(b"other"));
+            let mut limit = 5;
+            assert!(batch.restore(&tx, &assets, &file, &mut limit).is_err());
+        }
+        assert_eq!(fs::read_dir(&assets.dir)?.count(), 0);
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM cadre_attachments", [], |r| r
+                .get::<_, usize>(0))?,
+            0
+        );
+        Ok(())
+    }
 }

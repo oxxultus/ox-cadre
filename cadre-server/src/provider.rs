@@ -11,8 +11,8 @@ mod title;
 pub use config::Options;
 use config::{installed_cli, installed_codex};
 pub(crate) use dispatch::{
-    Launcher, deliver, dispatch, dispatch_workflow, dispatch_scheduled, dispatch_watch, normalize_launch, preflight,
-    recover,
+    Launcher, deliver, dispatch, dispatch_scheduled, dispatch_watch, dispatch_workflow,
+    normalize_launch, preflight, recover,
 };
 pub(crate) use thread::{Stop, force_stop, forget_thread, with_workspace_change};
 pub(crate) mod account;

@@ -21,7 +21,6 @@ mod provider;
 mod relay;
 mod requests;
 mod rpc;
-mod workflows;
 mod scheduled;
 mod search;
 mod settings;
@@ -33,6 +32,7 @@ mod turn;
 mod updates;
 mod web;
 mod widgets;
+mod workflows;
 
 mod configuration;
 mod router;

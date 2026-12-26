@@ -16,8 +16,7 @@ import { ListTreeIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { create } from "zustand";
 
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
+import { readThreadShells } from "../state/entities";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
@@ -61,29 +60,11 @@ export function ThreadGroupDialogHost() {
 
 type GroupChange = { readonly thread: Thread; readonly group: ThreadGroup | null };
 
-/** The changes that take each grouped thread out of its group. */
-export function ungrouped(threads: readonly Thread[]): GroupChange[] {
-  return threads.flatMap((thread) => (thread.group ? [{ thread, group: null }] : []));
-}
-
-/**
- * The groups a menu offers for `threads`, by name: each unsettled group that does not hold all
- * of them.
- * Null when a thread's machine does not support thread groups, so the menu has no group items.
- */
-export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
-  if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
-    return null;
-  return appAtomRegistry
-    .get(environmentThreadShells.listedThreadGroupsAtom)
-    .filter((group) => threads.some((thread) => thread.group?.id !== group.id));
-}
-
 /**
  * Moves threads into or out of groups, each on its own environment. A thread that changed group
  * since the caller read it keeps its newer group. Returns the changes that failed.
  */
-export function useSetThreadGroups() {
+function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });

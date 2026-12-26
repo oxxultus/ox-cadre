@@ -252,11 +252,16 @@ async function mountPanel(search: Omit<SettingsScopeSearch, "project"> = {}) {
     getParentRoute: () => settingsRoute,
     path: "projects",
     component: () => (
-      <ProjectSettingsPanel
-        projectKey={key}
-        environmentId={search.machine ? EnvironmentId.make(search.machine) : null}
-        checkoutKey={search.checkout ?? null}
-      />
+      <SettingsScopeProvider
+        search={projectsRoute.useSearch()}
+        onChange={(next) => void router.navigate({ to: "/settings/projects", search: () => next })}
+      >
+        <ProjectSettingsPanel
+          projectKey={key}
+          environmentId={search.machine ? EnvironmentId.make(search.machine) : null}
+          checkoutKey={search.checkout ?? null}
+        />
+      </SettingsScopeProvider>
     ),
   });
   const query = new URLSearchParams({ project: key });
@@ -287,7 +292,10 @@ async function mountSettings(search: SettingsScopeSearch) {
   const searchParams = new URLSearchParams(
     Object.entries(search).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]])),
   );
-  const route = createRootRoute({
+  const root = createRootRoute();
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: "/settings/projects",
     validateSearch: validateSettingsScopeSearch,
     component: () => (
       <SettingsScopeProvider
@@ -299,7 +307,7 @@ async function mountSettings(search: SettingsScopeSearch) {
     ),
   });
   const router = createRouter({
-    routeTree: route,
+    routeTree: root.addChildren([route]),
     history: createMemoryHistory({
       initialEntries: [`/settings/projects?${searchParams.toString()}`],
     }),
@@ -313,6 +321,10 @@ async function mountSettings(search: SettingsScopeSearch) {
     { router: false },
   );
   return { ...screen, router };
+}
+
+async function openSection(name: "Manage" | "Repositories") {
+  await userEvent.click(page.getByRole("button", { name, exact: true }));
 }
 
 const nameInput = (screen: Screen) =>
@@ -351,6 +363,7 @@ describe("project organization", () => {
   it("archives the checkout on every machine while one machine is picked", async () => {
     setup();
     await using _screen = await mountPanel({ machine: primaryId });
+    await openSection("Manage");
     await userEvent.click(page.getByRole("button", { name: "Archive" }));
     await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
     expect(
@@ -369,10 +382,11 @@ describe("project settings permissions", () => {
     await using screen = await mountPanel();
 
     expect(nameInput(screen).disabled).toBe(true);
-    expect(removeAll(screen).disabled).toBe(true);
     expect(screen.container.textContent).toContain(
       "Shared settings require permission to change every checkout in this group.",
     );
+    await openSection("Manage");
+    expect(removeAll(screen).disabled).toBe(true);
     expect(state.update).not.toHaveBeenCalled();
   });
 
@@ -409,6 +423,7 @@ describe("project settings permissions", () => {
     setup();
     await grant(remoteId, AsyncResult.success(session([])));
     await using screen = await mountPanel();
+    await openSection("Repositories");
     expect(removeCheckout(screen, "/work/remote").disabled).toBe(true);
     expect(removeCheckout(screen, "/work/primary").disabled).toBe(false);
   });
@@ -418,8 +433,10 @@ describe("project settings permissions", () => {
     await grant(remoteId, AsyncResult.success(session([])));
     await using screen = await mountPanel();
     const initialHref = screen.router.state.location.href;
+    await openSection("Manage");
     expect(removeAll(screen).disabled).toBe(true);
 
+    await openSection("Repositories");
     await userEvent.click(removeCheckout(screen, "/work/primary"));
     await vi.waitFor(() => expect(state.delete).toHaveBeenCalledOnce());
     expect(state.delete).toHaveBeenCalledWith({
@@ -458,6 +475,7 @@ describe("project settings permissions", () => {
     drafts.setPrompt(groupDraftId, "keep this group prompt");
     await using screen = await mountPanel();
 
+    await openSection("Repositories");
     await userEvent.click(removeCheckout(screen, "/work/remote"));
     await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
 
@@ -478,6 +496,7 @@ describe("project settings permissions", () => {
     const confirmed = deferred<boolean>();
     state.confirm.mockReturnValueOnce(confirmed.promise);
     await using screen = await mountPanel();
+    await openSection("Manage");
     await userEvent.click(removeAll(screen));
     expect(state.confirm).toHaveBeenCalledOnce();
 

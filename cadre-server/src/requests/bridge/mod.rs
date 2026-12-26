@@ -225,10 +225,19 @@ pub(super) async fn call(app: App, run: &Run, name: &str, input: &Value) -> Resu
     let result = match name {
         "cadre_workflow" => {
             s.admin()?;
-            ensure!(s.thread["lineage"]["workflowStep"] != true && s.thread["workflowRun"].is_null(),
-                ToolError("A workflow step cannot manage workflows."));
-            let (server, project, model) = (s.app.clone(), s.project().to_string(), s.thread["modelSelection"].clone());
-            tokio::task::spawn_blocking(move || crate::workflows::for_chat(&server, &project, &model, &args)).await?
+            ensure!(
+                s.thread["lineage"]["workflowStep"] != true && s.thread["workflowRun"].is_null(),
+                ToolError("A workflow step cannot manage workflows.")
+            );
+            let (server, project, model) = (
+                s.app.clone(),
+                s.project().to_string(),
+                s.thread["modelSelection"].clone(),
+            );
+            tokio::task::spawn_blocking(move || {
+                crate::workflows::for_chat(&server, &project, &model, &args)
+            })
+            .await?
         }
         "tool_search" => {
             let query = required(&args, "query")?.to_lowercase();

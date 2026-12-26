@@ -9,7 +9,7 @@ test(
   IOS,
   async ({ t3, app, screen }) => {
     const project = await t3.project("failed-checkout", {
-      "t3.json": JSON.stringify({ worktreeSparsePatternsPath: "missing-patterns.txt" }),
+      "cadre.json": JSON.stringify({ worktreeSparsePatternsPath: "missing-patterns.txt" }),
     });
     // A local simulator keeps the last run's pairing.
     await app.clearState().catch(() => {});

@@ -14,6 +14,26 @@
 
 의존성 설치와 아래 명령은 저장소 루트에서 실행합니다.
 
+## 배포 전 검증
+
+의존성을 설치한 뒤 저장소 루트에서 실행합니다.
+
+```sh
+vp run test:cadre
+vp run check:changed
+```
+
+첫 명령은 임시 Cadre 홈에서 Rust 단위 테스트를 실행하고, 서버를 빌드한 뒤 해당 실행 파일로 클라이언트 연동을 검사합니다. `CARGO_TARGET_DIR`을 지정한 경우에도 같은 빌드 경로를 사용합니다. macOS에서 별도 키체인 생성을 요청받지 않도록 사용자 `HOME`은 바꾸지 않습니다.
+
+두 번째 명령은 변경 범위의 정적 검사와 관련 테스트를 실행합니다. 이 명령만 실행하면 `CADRE_RUST_SERVER_BIN`이 없는 환경에서 서버 연동 검사를 건너뛸 수 있습니다. 이전 배포와 비교할 때는 `vp run check:changed <이전 태그>`를 사용합니다.
+
+Rust 서버를 수정했다면 테스트 코드까지 포함해 포맷과 Clippy 경고를 확인합니다.
+
+```sh
+cargo fmt --manifest-path cadre-server/Cargo.toml --check
+cargo clippy --locked --manifest-path cadre-server/Cargo.toml --bin cadre-server --tests -- -D warnings
+```
+
 ## 데스크톱 빌드
 
 Node.js 26.15.1, pnpm 12.26.0, 안정판 Rust와 Xcode Command Line Tools가 필요합니다.
@@ -33,7 +53,7 @@ open "$PWD/release/cadre-rust-desktop/mac-arm64/Cadre.app"
 기능을 커밋한 다음, 공개할 버전으로 패키지와 Rust 서버를 함께 맞춥니다. 정식 릴리스에는 `vX.Y.Z` 형식의 태그를 한 개만 붙입니다. 로컬 빌드 번호마다 공개 태그를 만들 필요는 없습니다.
 
 1. `node scripts/update-release-package-versions.ts X.Y.Z`로 서버, 웹, Electron, 계약 패키지의 버전을 변경합니다. `cadre-server/Cargo.toml`의 `[package]` 버전을 맞추고 `cargo check --manifest-path cadre-server/Cargo.toml`로 잠금 파일을 갱신합니다.
-2. `vp run check:changed`와 변경 범위의 테스트를 실행하고, 임시 `CADRE_HOME`에서 빌드를 확인합니다. 버전과 문서, 잠금 파일을 커밋합니다.
+2. [배포 전 검증](#배포-전-검증)을 마치고, 임시 `CADRE_HOME`에서 빌드를 확인합니다. 버전과 문서, 잠금 파일을 커밋합니다.
 3. `CADRE_DESKTOP_UPDATE_REPOSITORY=oxxultus/ox-cadre`를 설정하고 위 빌드 명령에 `--build-version X.Y.Z`를 추가합니다. 서명한 앱을 Apple 공증에 제출하고 승인 후 티켓을 앱에 부착합니다.
 4. 아래 명령으로 새 디렉터리에 배포 파일을 만듭니다. 스크립트가 서명, 공증 티켓, 아키텍처, 저장소, 앱과 내장 서버의 버전 일치를 검사합니다.
 

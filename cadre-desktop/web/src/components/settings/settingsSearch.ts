@@ -1026,7 +1026,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
     searchTerms: [
       msg({ context: "settings section about creating worktrees" })`Creation`,
-      msg("git submodule init recursive top-level none worktree t3.json"),
+      msg("git submodule init recursive top-level none worktree cadre.json"),
     ],
   },
   {
@@ -1564,7 +1564,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Actions"),
     to: "/settings/projects",
     scope: "project-defaults",
-    searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
+    searchTerms: [msg("commands scripts setup run dev server checkout worktree cadre.json import")],
   },
   {
     id: "project-repositories",
@@ -1592,7 +1592,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     targetId: "network-access",
     searchTerms: [
-      msg("phone mobile QR Wi-Fi Tailscale pairing network access local sharing restart"),
+      msg("phone mobile QR Wi-Fi Tailscale remote pairing network access local sharing restart"),
     ],
     localBackendManagementOnly: true,
   },

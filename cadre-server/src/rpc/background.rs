@@ -48,7 +48,19 @@ fn background_git(tag: &str, payload: &Value) -> bool {
 impl Service {
     pub(super) fn resolve(tag: &str, payload: &Value) -> Option<Self> {
         Some(match tag {
-            "orchestration.getWorkflowScript" | "workflows.subscribe" | "workflows.counts" | "workflows.get" | "workflows.about" | "workflows.getDefinition" | "workflows.saveDefinition" | "workflows.deleteDefinition" | "workflows.answer" | "workflows.resume" | "workflows.cancel" | "workflows.start" | "workflows.hook" => Self::Workflows,
+            "orchestration.getWorkflowScript"
+            | "workflows.subscribe"
+            | "workflows.counts"
+            | "workflows.get"
+            | "workflows.about"
+            | "workflows.getDefinition"
+            | "workflows.saveDefinition"
+            | "workflows.deleteDefinition"
+            | "workflows.answer"
+            | "workflows.resume"
+            | "workflows.cancel"
+            | "workflows.start"
+            | "workflows.hook" => Self::Workflows,
             "extensions.manage" => Self::Extensions,
             "orchestration.subscribeCommandOutput" => Self::Output,
             "server.updateServer" | "server.commitDesktopUpdate" => Self::Update,
@@ -128,7 +140,7 @@ impl Service {
                 .await
                 .map(|v| (v, None)),
             Self::Widgets => crate::widgets::call(app, access, tag, payload).await,
-            Self::Workflows => crate::workflows::call(app,access,current,tag,payload).await,
+            Self::Workflows => crate::workflows::call(app, access, current, tag, payload).await,
             Self::Scheduled => crate::scheduled::call(app, access, tag, payload).await,
             Self::Search => crate::search::call(&app, tag, payload)
                 .await

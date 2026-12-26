@@ -8,7 +8,7 @@ Use **Settings** to change shared defaults. Provider accounts, availability and 
 
 For one project, open **Project settings** from its sidebar menu or choose the project in **Settings → Projects**. On mobile, open **Settings → Projects** and tap the project. In **New chat** on desktop, choose a default model from the enabled providers, permissions and a starting workspace. Use the other tabs for actions, repositories, worktrees and agent access.
 
-A project override takes precedence over the environment setting, followed by the repository's `t3.json` and the built-in default. On desktop, select the layers icon to see where a value comes from. Reset the setting in the project to inherit the shared value again.
+A project override takes precedence over the environment setting, followed by the repository's `cadre.json` and the built-in default. On desktop, select the layers icon to see where a value comes from. Reset the setting in the project to inherit the shared value again.
 
 ## Pin and archive projects
 
@@ -28,8 +28,8 @@ Choose defaults in **Settings → Worktrees**. To change them for one project, o
 - **Projects inside another repository**: A project folder that sits inside a repository without being committed to it can't start a worktree; T3 Code names that repository's root instead of checking out the whole parent tree. Add the repository root as the project, or run `git init` in the folder and create an initial commit.
 
 - **Branch naming**: Choose a static prefix (default `t3/`), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. With a static prefix, a thread or task that already has a title gets its branch name from that title. Falls back to the temporary branch name if generation fails or collides.
-- **Submodules** (under Advanced): Defaults to recursive checkout; set to **Top level only** or **Skip** (or `"worktreeSubmodules"` in `t3.json`) for repos with heavy nested submodules.
-- **Sparse checkout**: Set `"worktreeSparsePatternsPath"` in `t3.json` to a repo-relative file of Git sparse-checkout patterns (non-cone syntax; requires Git 2.35+; enables `extensions.worktreeConfig`). Set Submodules to **Skip** if you don't want submodules initialized under excluded paths.
+- **Submodules** (under Advanced): Defaults to recursive checkout; set to **Top level only** or **Skip** (or `"worktreeSubmodules"` in `cadre.json`) for repos with heavy nested submodules.
+- **Sparse checkout**: Set `"worktreeSparsePatternsPath"` in `cadre.json` to a repo-relative file of Git sparse-checkout patterns (non-cone syntax; requires Git 2.35+; enables `extensions.worktreeConfig`). Set Submodules to **Skip** if you don't want submodules initialized under excluded paths.
 - **Worktree location** (per machine): Set an absolute path (e.g. `D:\worktrees` or `~/worktrees`) to store new worktrees elsewhere. Existing worktrees stay where they are; cleanup covers both folders.
 
 ### Storage cleanup

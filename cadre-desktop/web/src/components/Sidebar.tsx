@@ -1042,6 +1042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const messages = useMessages();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
   const excludedEnvironmentIds = new Set(excludedIds);
+  const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
   const {
     environments,
     projects,
@@ -2221,10 +2222,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // useSensor memoizes options identity; fresh options rebuild DndContext and every sortable row.
   const pointerSensorOptions = {
     distance: SIDEBAR_DRAG_DISTANCE,
-    onAttach: attachDragSensor,
-    onFinish: finishThreadDrag,
-    onMove: moveThreadContextDrag,
-    onDrop: dropThreadContextDrag,
+    onAttach: useStableCallback(attachDragSensor),
+    onFinish: useStableCallback(finishThreadDrag),
+    onMove: useStableCallback(moveThreadContextDrag),
+    onDrop: useStableCallback(dropThreadContextDrag),
     commitReleasePosition: true,
   };
   const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions));
@@ -2474,7 +2475,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const canShowEmptyState =
     (projectsExpanded || !visibleGroups.some((group) => !group.isScratch)) &&
     draftIds.length === 0 &&
-    !hasProjectFolders &&
+    (!hasProjectFolders || hasEnvironmentFilter || scopedProjectGroups.length > 0) &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
@@ -3690,7 +3691,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
-  const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
   const scratchTarget = scratchEnvironmentId(viewed?.environmentId ?? primaryEnvironmentId);
   const canReuseCurrentProject =
     (hasEnvironmentFilter || !scratchTarget) &&
@@ -3709,7 +3709,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
-      scopedProjectGroups: hasEnvironmentFilter && scopeGroups.length === 1 ? scopeGroups : [],
+      scopedProjectGroups: scopedProjectGroups.length
+        ? scopedProjectGroups
+        : hasEnvironmentFilter
+          ? scopeGroups
+          : [],
       viewed,
     });
     if (scopedProjectRef) {

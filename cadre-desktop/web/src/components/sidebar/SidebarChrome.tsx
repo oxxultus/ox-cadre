@@ -187,7 +187,7 @@ export function SidebarBrand() {
   );
 }
 
-export function SidebarProfile() {
+function SidebarProfile() {
   const gt = useGT();
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();

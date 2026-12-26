@@ -641,7 +641,7 @@ it("treats a thread link on the app's own origin as a thread, not a web page", a
   const webLinks = [...screen.container.querySelectorAll("a[target=_blank]")].map(
     (anchor) => anchor.textContent,
   );
-  expect(webLinks).toEqual(["Elsewhere"]);
+  expect(webLinks).toEqual(["Hosted", "Elsewhere"]);
 });
 
 it("reuses the parse of a remounted message that has stable extensions", async () => {

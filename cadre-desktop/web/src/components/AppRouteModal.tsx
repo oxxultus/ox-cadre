@@ -1,6 +1,4 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { T, useGT } from "gt-react";
-import { XIcon } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import {
   useEffect,
@@ -16,10 +14,8 @@ import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
-import { Button } from "./ui/button";
 import { DialogBackdrop } from "./ui/dialog";
 import { closeOpenPopups } from "./ui/open-popups";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 /**
  * Large modal for the Settings and Usage routes. Esc, the close button, or a press on the
@@ -189,26 +185,4 @@ export function AppRouteModal({
 function blurFocusedWithin(container: HTMLElement | null) {
   const focused = document.activeElement;
   if (focused instanceof HTMLElement && container?.contains(focused)) focused.blur();
-}
-
-export function AppRouteModalClose() {
-  const gt = useGT();
-  return (
-    <SharedTooltipTrigger
-      render={
-        <DialogPrimitive.Close
-          aria-label={gt`Close`}
-          render={<Button size="icon-sm" variant="ghost" />}
-        />
-      }
-      label={
-        <>
-          <T>Close (Esc)</T>
-        </>
-      }
-      side="bottom"
-    >
-      <XIcon />
-    </SharedTooltipTrigger>
-  );
 }

@@ -525,7 +525,7 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
 }
 
 /** Starts area focus for one window's document, such as a thread pop-out's. Returns the stop. */
-export function startWorkspaceFocusIn(doc: Document): () => void {
+function startWorkspaceFocusIn(doc: Document): () => void {
   const active = createWorkspaceFocusController(doc);
   controllers.set(doc, active);
   return () => {

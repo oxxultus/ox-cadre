@@ -12,6 +12,7 @@ import * as Hash from "effect/Hash";
 import pkg from "./package.json" with { type: "json" };
 import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
@@ -166,6 +167,8 @@ const browserTestProject = {
   },
   test: {
     name: "browser",
+    // Concurrent headless tabs on macOS stall Playwright actionability checks.
+    ...(HostProcess.Platform.defaultValue() === "darwin" ? { fileParallelism: false } : {}),
     include: ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,

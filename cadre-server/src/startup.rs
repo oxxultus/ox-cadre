@@ -208,7 +208,9 @@ pub(super) async fn run() -> Result<()> {
     let mut launch = match first.as_deref().and_then(|s| s.to_str()) {
         Some("dev") => Some(cli::launch(true)?),
         Some("serve" | "start") => Some(cli::launch(false)?),
-        Some("auth" | "pair" | "doctor" | "thread" | "project" | "workflow") => return cli::request().await,
+        Some("auth" | "pair" | "doctor" | "thread" | "project" | "workflow") => {
+            return cli::request().await;
+        }
         Some("__ssh-helper") => return cli::ssh_helper().await,
         Some("migrate-dev-db") => return cli::import(),
         _ => None,

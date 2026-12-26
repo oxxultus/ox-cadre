@@ -332,7 +332,7 @@ describe("serverSettings helpers", () => {
     );
   });
 
-  it("falls back from a writer provider a project turned off, keeping it for other projects", () => {
+  it("uses environment availability for the writer even with legacy project flags", () => {
     const instanceId = ProviderInstanceId.make("codex_writer");
     const projectId = ProjectId.make("project-a");
     const sourceControlWriterModelSelection = createModelSelection(instanceId, "gpt-5.4-mini");
@@ -362,7 +362,19 @@ describe("serverSettings helpers", () => {
     } satisfies ServerProvider;
 
     expect(resolveSourceControlWriterModelSelection(settings, [provider], projectId)).toBe(
-      settings.textGenerationModelSelection,
+      sourceControlWriterModelSelection,
+    );
+    const disabled = {
+      ...settings,
+      providerInstances: {
+        [instanceId]: { ...settings.providerInstances[instanceId]!, enabled: false },
+      },
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
+      },
+    };
+    expect(resolveSourceControlWriterModelSelection(disabled, [provider], projectId)).toBe(
+      disabled.textGenerationModelSelection,
     );
     expect(resolveSourceControlWriterModelSelection(settings, [provider], null)).toBe(
       sourceControlWriterModelSelection,

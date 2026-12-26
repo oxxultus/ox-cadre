@@ -1,5 +1,5 @@
 {
-  "$schema": "https://t3.codes/schema/t3.json",
+  "$schema": "https://oxxultus.github.io/ox-cadre/schema/cadre.json",
   "iconPath": "assets/dev/blueprint-web-apple-touch-180.png",
   "scripts": [
     {

@@ -2587,7 +2587,10 @@ function verifyGit(
         }),
       ),
     ).toBe(true);
-    const layout = NodePath.join(cwd, "t3.json");
+    const legacyLayout = NodePath.join(cwd, "t3.json");
+    NodeFS.writeFileSync(legacyLayout, JSON.stringify({ worktreeLayout: { create: "exit 99" } }));
+    expect((yield* client["workspace.layoutCommands"]({ projectId })).commands).toEqual([]);
+    const layout = NodePath.join(cwd, "cadre.json");
     const markerFile = NodePath.join(home, "layout-marker");
     NodeFS.writeFileSync(
       layout,
@@ -2596,6 +2599,7 @@ function verifyGit(
     expect((yield* client["workspace.layoutCommands"]({ projectId })).commands).toEqual([
       { kind: "create", command: "touch " + markerFile, approved: false },
     ]);
+    NodeFS.unlinkSync(legacyLayout);
     expect(yield* Effect.isFailure(launch(multi))).toBe(true);
     expect(NodeFS.existsSync(markerFile)).toBe(false);
     expect(git("worktree", "list", "--porcelain")).toBe(after);

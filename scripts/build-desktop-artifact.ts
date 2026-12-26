@@ -988,6 +988,7 @@ export const WSL_RUNTIME_EXTRA_RESOURCES = [
   WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE,
 ] as const;
 export const DESKTOP_EXTRA_RESOURCES = [
+  { from: "LICENSE", to: "LICENSE.T3-Code.txt" },
   {
     from: "cadre-desktop/electron/prod-resources/resource-monitor",
     to: "resource-monitor",
@@ -3600,6 +3601,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   yield* fs.makeDirectory(path.join(stageAppDir, "cadre-desktop/electron"), { recursive: true });
   yield* fs.makeDirectory(path.join(stageAppDir, "cadre-desktop/web"), { recursive: true });
+  yield* fs.copyFile(path.join(repoRoot, "LICENSE"), path.join(stageAppDir, "LICENSE"));
 
   yield* Effect.log("[desktop-artifact] Staging release app...");
   yield* fs.copy(

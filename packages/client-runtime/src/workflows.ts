@@ -11,7 +11,6 @@ import {
   type WorkflowRun,
   ModelSelection,
   type WorkflowRunDetail,
-  type WorkflowRunReference,
   type WorkflowRunsAboutInput,
   type WorkflowRunsSnapshot,
   type WorkflowRunSubject,
@@ -272,14 +271,6 @@ export function workflowRunLists(
     running: byChange(running),
     all: [...byChange(groups.needsYou), ...byChange(running), ...byChange(finished)],
   };
-}
-
-/** Whether a run is of this workflow or invoked one, so a workflow that only runs inside others is found. */
-export function workflowRunInvolves(node: WorkflowRunNode, workflow: string): boolean {
-  return (
-    node.run.workflow === workflow ||
-    node.children.some((child) => workflowRunInvolves(child, workflow))
-  );
 }
 
 /**
@@ -795,35 +786,6 @@ export function workflowPausedBeat(
   return wentOn ? null : failed;
 }
 
-/**
- * Which part of a run's flow to open on: what waits on a person, then where it failed, then how
- * it ended, then what is under way. Keys are `step:<name>`, `question:<name>`, `pause` and `end`.
- */
-export function workflowFlowFocus(input: {
-  readonly rows: ReadonlyArray<WorkflowFeedRow>;
-  readonly status: WorkflowRun["status"];
-  readonly ended: boolean;
-  /** The names of the questions that wait on a person. */
-  readonly questions: ReadonlyArray<string>;
-}): string | null {
-  const beats = beatsOf(input.rows);
-  const asked = input.questions[0];
-  if (asked !== undefined) {
-    const at = beats.find(
-      (beat) =>
-        beat.kind === "ask" && beat.status === "running" && input.questions.includes(beat.name),
-    );
-    return at === undefined ? `question:${asked}` : `step:${at.name}`;
-  }
-  if (input.status === "paused") {
-    const failed = workflowPausedBeat(input.rows, input.status);
-    return failed === null ? "pause" : `step:${failed.name}`;
-  }
-  if (input.ended) return "end";
-  const last = beats.findLast((beat) => beat.status === "running") ?? beats.at(-1);
-  return last === undefined ? null : `step:${last.name}`;
-}
-
 const FACT_LENGTH = 48;
 const FACTS_SHOWN = 6;
 // A string this long is the agent talking, not a fact about its work.
@@ -888,55 +850,6 @@ export function workflowAgentSummary(beat: Pick<WorkflowBeat, "result" | "said">
   };
 }
 
-/**
- * The start of what an agent said, cut where a paragraph ends so no markup is left half open.
- * Null when all of it fits.
- */
-export function workflowSaidStart(said: string, limit: number): string | null {
-  const normalized = said.replace(/\r\n?/g, "\n");
-  if (normalized.length <= limit) return null;
-  // A blank line inside a fenced code block does not end a paragraph.
-  const parts = normalized.split(/(\n{2,})/);
-  const paragraphs: string[] = [];
-  let fence: string | null = null;
-  for (let index = 0; index < parts.length; index += 2) {
-    const part = parts[index]!;
-    if (fence === null) paragraphs.push(part);
-    else paragraphs[paragraphs.length - 1] += `${parts[index - 1]}${part}`;
-    for (const line of part.split("\n")) {
-      const [, marker, rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-      if (marker === undefined) continue;
-      if (fence === null) {
-        if (!(marker[0] === "`" && rest.includes("`"))) fence = marker;
-      } else if (marker.startsWith(fence) && rest.trim() === "") {
-        fence = null;
-      }
-    }
-  }
-  let kept = paragraphs[0]!;
-  for (const paragraph of paragraphs.slice(1)) {
-    if (kept.length + paragraph.length + 2 > limit) break;
-    kept = `${kept}\n\n${paragraph}`;
-  }
-  // One paragraph that runs on is cut at a word, which can still split markup but not a word.
-  // Text with no space before the limit, such as Chinese, is cut at the limit, never inside a
-  // character such as a flag or joined emoji.
-  if (kept.length > limit * 2) {
-    const space = kept.lastIndexOf(" ", limit);
-    if (space > 0) {
-      kept = `${kept.slice(0, space)}…`;
-    } else {
-      const characters = Array.from(kept.slice(0, Math.max(0, Math.ceil(limit)) + 2));
-      let end = 0;
-      for (let units = 0; units + characters[end]!.length <= limit; end++) {
-        units += characters[end]!.length;
-      }
-      kept = `${characters.slice(0, graphemeCutIndex(characters, end)).join("")}…`;
-    }
-  }
-  return kept === normalized ? null : kept;
-}
-
 const decodeIssueAddress = Schema.decodeUnknownOption(WorkflowIssueAddress);
 const decodePullRequestAddress = Schema.decodeUnknownOption(WorkflowPullRequestAddress);
 
@@ -974,14 +887,6 @@ export function workflowReferenceLabel(reference: WorkflowRunSubject): string {
   if (reference.title !== "") return reference.title;
   const url = reference.url === null ? null : parseUrl(reference.url);
   return url?.host ?? reference.kind;
-}
-
-/** The references a step touched, in the order the run first touched them. */
-export function workflowStepReferences(
-  references: ReadonlyArray<WorkflowRunReference>,
-  step: string,
-): ReadonlyArray<WorkflowRunReference> {
-  return references.filter((reference) => reference.steps.includes(step));
 }
 
 const tenthFormats = new Map<string | undefined, Intl.NumberFormat>();

@@ -273,7 +273,7 @@ export function ProjectDefaultsSettings({
       description={
         isProjectScope
           ? gt`Where new threads in this project start.`
-          : gt`Where new threads start. Projects and their t3.json can override it.`
+          : gt`Where new threads start. Projects and their cadre.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.defaultThreadEnvMode !== null ? (
@@ -625,7 +625,7 @@ export function WorktreeSubmodulesRow() {
       description={
         isProjectScope
           ? gt`How new worktrees in this project populate git submodules.`
-          : gt`How new worktrees populate git submodules. Projects and their t3.json can override it.`
+          : gt`How new worktrees populate git submodules. Projects and their cadre.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.worktreeSubmodules !== null ? (

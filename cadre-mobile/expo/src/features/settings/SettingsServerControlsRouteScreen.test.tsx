@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const { Children, mocks } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => children,
   mocks: {
+    providers: {},
     branchNaming: { onChange: (_patch: ServerSettingsPatch) => {} },
     updateSettings: vi.fn(),
     alert: vi.fn(),
@@ -41,8 +42,11 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
+vi.mock("../../state/presentation", () => ({
+  environmentPresentations: { providersByEnvironmentAtom: mocks.providers },
+}));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => AsyncResult.success({}),
+  useAtomValue: (atom: unknown) => (atom === mocks.providers ? new Map() : AsyncResult.success({})),
   useAtomSet: () => () => {},
 }));
 vi.mock("../../state/preferences", () => ({
@@ -135,6 +139,7 @@ vi.mock("./components/BranchNamingSettings", () => ({
 }));
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => ({
+    availableTargets: mocks.targets,
     selectedTargets: mocks.targets,
     projectGroups: [
       {
@@ -152,6 +157,7 @@ vi.mock("./settings-environment-filter", () => ({
 }));
 
 import {
+  ServerSettingsDetail,
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
 } from "./SettingsServerControlsRouteScreen";
@@ -214,7 +220,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     });
   });
 
-  it("disables auto-settle when a selected environment cannot save settings", () => {
+  it("disables auto-archive when a selected environment cannot save settings", () => {
     const remote = environment("remote", "Remote");
     // Auto-settle rows skip a server without auto-settlement, but the page still saves to it.
     remote.serverConfig.environment.capabilities.threadAutoSettlement = false;
@@ -223,7 +229,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     act(() => root.render(<SettingsThreadsRouteScreen />));
 
     const autoSettle = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
-      (button) => button.textContent === "Auto-settle merged threads",
+      (button) => button.textContent === "Auto-archive merged threads",
     )!;
     expect(autoSettle.disabled).toBe(true);
   });
@@ -275,7 +281,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     remote.serverConfig.settings.codexMcpToolApprovals = [schedule];
     mocks.targets = [local, remote];
     mocks.projectSelected = true;
-    act(() => root.render(<SettingsThreadsRouteScreen />));
+    act(() => root.render(<ServerSettingsDetail page="threads" inline />));
     const header = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Cadre tools, 3 always allowed"]',
     )!;

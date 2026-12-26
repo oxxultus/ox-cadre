@@ -239,16 +239,13 @@ impl OAuth {
     async fn browser(
         &self,
         listener: tokio::net::TcpListener,
+        hosted_app_url: &str,
         open: impl FnOnce(Url),
     ) -> Result<Token> {
         let state = auth::random_token();
         let verifier = auth::random_token();
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let mut page = https(
-            &env::var("CADRE_HOSTED_APP_URL")
-                .context("Set CADRE_HOSTED_APP_URL or use --headless")?,
-        )?
-        .join("/connect")?;
+        let mut page = https(hosted_app_url)?.join("/connect")?;
         let hash = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("state", &state)
             .append_pair("challenge", &challenge)
@@ -519,11 +516,13 @@ pub async fn run() -> Result<()> {
             let token = if headless {
                 oauth.device().await?
             } else {
+                let hosted_app_url = env::var("CADRE_HOSTED_APP_URL")
+                    .context("Set CADRE_HOSTED_APP_URL or use --headless")?;
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:34338")
                     .await
                     .context("Connect callback port busy. Use --headless")?;
                 oauth
-                    .browser(listener, |page| println!("Open {page}"))
+                    .browser(listener, &hosted_app_url, |page| println!("Open {page}"))
                     .await?
             };
             settings::save(&file, &json!(token))?;
@@ -610,11 +609,13 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let callback = format!("http://{}/callback", listener.local_addr()?);
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let launch = client.browser(listener, move |url| {
+        let launch = client.browser(listener, "https://cadre.example.invalid", move |url| {
             let _ = tx.send(url);
         });
         let sign_in = async {
             let page = rx.await?;
+            assert_eq!(page.host_str(), Some("cadre.example.invalid"));
+            assert_eq!(page.path(), "/connect");
             let query = url::form_urlencoded::parse(page.fragment().unwrap().as_bytes())
                 .collect::<HashMap<_, _>>();
             let bad = client
