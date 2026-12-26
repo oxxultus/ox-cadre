@@ -12,6 +12,7 @@ import emojiRegex from "emoji-regex";
 import { msg } from "gt-i18n";
 import { icons, type Icons } from "lucide";
 import { searchIconNames } from "./iconSearch.ts";
+import { initialProjectIconDraft } from "./state/projects.ts";
 import type { EnvironmentThreadShell } from "./state/models.ts";
 import { threadGroupEditTargets, threadGroupIcons, threadGroupName } from "./state/threadGroups.ts";
 
@@ -117,16 +118,26 @@ export function groupIconSvg(icon: Extract<ProjectIconOverride, { kind: "lucide"
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body.replaceAll("currentColor", color)}</svg>`;
 }
 
-interface Draft {
-  id: string;
-  originalName: string;
+export interface IconDraft {
   originalIcon: ThreadGroup["icon"];
-  name: string;
   mode: ProjectIconOverride["kind"];
   color: ProjectIconColor;
   iconName: string | undefined;
   emoji: string;
   letters: string;
+}
+
+export function projectIconDraft(
+  name: string,
+  icon: ProjectIconOverride | null | undefined,
+): IconDraft {
+  return { ...initialProjectIconDraft(icon, name), originalIcon: icon ?? undefined };
+}
+
+interface Draft extends IconDraft {
+  id: string;
+  originalName: string;
+  name: string;
 }
 
 export function groupDraft(group: ThreadGroup, threads: readonly EnvironmentThreadShell[]): Draft {
@@ -160,24 +171,26 @@ export function threadGroupEdits(draft: Draft, threads: readonly EnvironmentThre
 export function editedThreadGroup(draft: Draft): ThreadGroup | null {
   const name = threadGroupName(draft.name);
   if (!name) return null;
-  const { id, mode: kind, color, originalIcon } = draft;
+  const icon = editedIcon(draft);
+  if (icon === null) return null;
+  return icon ? { id: draft.id, name, icon } : { id: draft.id, name };
+}
+
+// An empty group has no override (undefined). An unfinished entry (null) cannot be saved.
+export function editedIcon(draft: IconDraft): ProjectIconOverride | null | undefined {
+  const { mode: kind, color, originalIcon } = draft;
   if (kind === "lucide") {
-    return draft.iconName
-      ? { id, name, icon: { kind, name: draft.iconName, color } }
-      : { id, name };
+    return draft.iconName ? { kind, name: draft.iconName, color } : undefined;
   }
   if (kind === "emoji") {
     const emoji = draft.emoji.trim();
-    if (originalIcon?.kind === kind && originalIcon.emoji === emoji)
-      return { id, name, icon: originalIcon };
-    return emoji.length <= 32 && emojiRegex().exec(emoji)?.[0] === emoji
-      ? { id, name, icon: { kind, emoji } }
-      : null;
+    if (originalIcon?.kind === kind && originalIcon.emoji === emoji) return originalIcon;
+    return emoji.length <= 32 && emojiRegex().exec(emoji)?.[0] === emoji ? { kind, emoji } : null;
   }
   if (originalIcon?.kind === kind && originalIcon.text === draft.letters)
-    return { id, name, icon: { ...originalIcon, color } };
+    return { ...originalIcon, color };
   const text = draft.letters.normalize("NFKC").trim().toUpperCase();
   return isMonogram(text) && countProjectMonogramGraphemes(text) <= 2
-    ? { id, name, icon: { kind, text, color } }
+    ? { kind, text, color }
     : null;
 }

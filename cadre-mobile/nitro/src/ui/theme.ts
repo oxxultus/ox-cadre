@@ -1,6 +1,7 @@
 import { cadreCanvasColors, cadreMobileVariables } from "@t3tools/client-runtime/cadre-mobile";
 import { useAtomValue } from "@effect/atom-react";
-import { ProjectIconColor } from "@t3tools/contracts";
+import { projectMonogramColor } from "@t3tools/client-runtime/state/projects";
+import type { ProjectIconColor } from "@t3tools/contracts";
 import {
   DEFAULT_MOBILE_THEME_ID,
   PROJECT_ICON_COLORS,
@@ -322,17 +323,6 @@ export function useTheme(): Theme {
     appearance === "dark" ? preferences.darkThemeId : preferences.lightThemeId,
   );
   return themeFor(themeId, appearance);
-}
-
-/** cadre-mobile/expo's projectMonogramColor: a stable hue from the project's name. */
-function projectMonogramColor(title: string): ProjectIconColor {
-  // Same mapping as en-US, but Hermes on Android routes the locale-aware call through Java (~5 ms each).
-  const seed = title.normalize("NFKC").trim().toLowerCase() || "project";
-  let index = 0;
-  for (const glyph of seed) {
-    index = (index * 31 + (glyph.codePointAt(0) ?? 0)) % ProjectIconColor.literals.length;
-  }
-  return ProjectIconColor.literals[index] ?? "blue";
 }
 
 export function projectChipColors(

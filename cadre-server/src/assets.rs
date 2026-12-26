@@ -91,8 +91,8 @@ impl Assets {
             Grant::Upload(meta) => {
                 json!({"attachmentId":meta["id"],"relativeUrl":format!("/api/attachments/upload/{token}"),"expiresAt":expires})
             }
-            Grant::Workspace(_) => {
-                json!({"relativeUrl":format!("/api/assets/{token}/file"),"expiresAt":expires})
+            Grant::Workspace(workspace) => {
+                json!({"relativeUrl":format!("/api/assets/{token}/{}", workspace.key()),"expiresAt":expires})
             }
             Grant::Document { id, proof } => {
                 json!({"relativeUrl":format!("/api/assets/{token}/{id}"),"expiresAt":expires,"mcpAppDocumentProof":proof})
@@ -470,12 +470,17 @@ pub async fn call(
     if tag == "assets.createUrl"
         && matches!(
             resource["_tag"].as_str(),
-            Some("draft-workspace-file" | "workspace-file" | "media-file")
+            Some("draft-workspace-file" | "workspace-file" | "media-file" | "project-favicon")
         )
     {
         if !access.file_read || !app.files {
             return Err(
                 json!({"_tag":"EnvironmentAuthorizationError","requiredScope":auth::FILE_READ,"message":"File access is disabled."}),
+            );
+        }
+        if resource["_tag"] == "project-favicon" {
+            return workspace::favicon(app, owner, resource).await.map_err(
+                |_| json!({"_tag":"AssetProjectFaviconNotFoundError","resource":resource}),
             );
         }
         return workspace::issue(app, owner, resource)
@@ -637,15 +642,14 @@ pub async fn download(
         .and_then(Result::ok)
         .unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
     }
-    let Ok(Ok(((meta, bytes), inline))) = tokio::task::spawn_blocking(move || {
+    let Ok(Ok(response)) = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         match grant {
-            Grant::Read { id, inline } if id == name => {
-                app.assets.load(&app, &id).map(|asset| (asset, inline))
-            }
-            Grant::Workspace(workspace) if name == "file" => {
-                workspace.load().map(|asset| (asset, workspace.inline))
-            }
+            Grant::Read { id, inline } if id == name => app
+                .assets
+                .load(&app, &id)
+                .map(|(meta, bytes)| file_response(meta, bytes, inline)),
+            Grant::Workspace(workspace) if name == workspace.key() => workspace.response(),
             _ => anyhow::bail!("Unknown asset"),
         }
     })
@@ -653,7 +657,7 @@ pub async fn download(
     else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    file_response(meta, bytes, inline)
+    response
 }
 pub(crate) fn file_response(meta: Value, bytes: Vec<u8>, inline: bool) -> Response {
     if inline && meta["cadreRender"] == 1 && meta["mimeType"] == "text/html" {
@@ -662,6 +666,10 @@ pub(crate) fn file_response(meta: Value, bytes: Vec<u8>, inline: bool) -> Respon
             (header::CONTENT_SECURITY_POLICY,"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'")],bytes).into_response();
     }
     let image = image_matches(&meta, &bytes);
+    download_response(meta, bytes, inline, image)
+}
+
+fn download_response(meta: Value, bytes: Vec<u8>, inline: bool, image: bool) -> Response {
     let mime = if image {
         meta["mimeType"].as_str().unwrap()
     } else {

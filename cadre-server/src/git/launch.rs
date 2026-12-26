@@ -1,29 +1,9 @@
 // Keep Git outside SQLite transactions. The receipt records the requested strategy, not the generated path.
 use super::*;
 use crate::provider;
-use std::io::Read;
 
 fn declared(root: &Path) -> Result<Vec<Value>> {
-    let file = match crate::files::open_asset(root, Path::new("cadre.json")) {
-        Ok(file) => file,
-        Err(err)
-            if err
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
-        {
-            return Ok(vec![]);
-        }
-        Err(err) => return Err(err),
-    };
-    ensure!(file.metadata()?.is_file(), "Invalid cadre.json");
-    let mut bytes = Vec::new();
-    file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= 1024 * 1024,
-        "Project configuration too large"
-    );
-    let config: Value = serde_json::from_slice(&bytes)?;
-    ensure!(config.is_object(), "Invalid cadre.json");
+    let config = crate::project::configuration(root)?;
     let Some(layout) = config.get("worktreeLayout") else {
         return Ok(vec![]);
     };

@@ -1,3 +1,5 @@
+import { groupIconSvg } from "@t3tools/client-runtime/thread-group-editor";
+import { svgImageLoaderFor } from "./RemoteImage.tsx";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
@@ -26,7 +28,7 @@ const SVG_PIXEL_SIZE = 144;
 
 type ProjectIcon = NonNullable<EnvironmentProject["projectIcon"]>;
 
-// cadre-mobile/expo's resolveProjectIconSymbol: the lucide icons it draws as a symbol, not a monogram.
+// cadre-mobile/expo's resolveProjectIconSymbol: symbol used for the scratch project.
 const SYMBOL_BY_LUCIDE_NAME = new Map([["message-square-dashed", "text.bubble"]]);
 
 class FaviconLoadError extends Schema.TaggedError<FaviconLoadError>()("FaviconLoadError", {
@@ -184,7 +186,7 @@ export type ProjectFaviconSource = Pick<
 >;
 
 /**
- * cadre-mobile/expo's ProjectFavicon: the project's emoji or monogram override, else its favicon,
+ * cadre-mobile/expo's ProjectFavicon: the project's icon override, else its favicon,
  * else the first of `fallbackProjects` that has an icon, with the automatic monogram while a
  * favicon loads or when none of them has one.
  */
@@ -276,13 +278,7 @@ function monogramStyle(background: string, size: number, opacity?: number) {
   return style;
 }
 
-export function ThreadGroupGlyph({
-  icon,
-  size,
-}: {
-  icon: Exclude<ProjectIcon, { kind: "lucide" }>;
-  size: number;
-}) {
+export function ThreadGroupGlyph({ icon, size }: { icon: ProjectIcon; size: number }) {
   return <ProjectGlyph title="" icon={icon} size={size} layout={sizeMetrics(size).glyphLayout} />;
 }
 
@@ -312,6 +308,16 @@ function ProjectGlyph(props: {
         size={size}
         color={colors.foreground}
         {...(opacity === undefined ? {} : { opacity })}
+      />
+    );
+  }
+  if (icon?.kind === "lucide") {
+    const uri = "data:image/svg+xml," + encodeURIComponent(groupIconSvg(icon));
+    return (
+      <Image
+        image={svgImageLoaderFor(uri, size * 3)}
+        layout={layout}
+        {...(textOpacityStyle === undefined ? {} : { style: textOpacityStyle })}
       />
     );
   }

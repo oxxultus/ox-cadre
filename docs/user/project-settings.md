@@ -10,6 +10,12 @@ For one project, open **Project settings** from its sidebar menu or choose the p
 
 A project override takes precedence over the environment setting, followed by the repository's `cadre.json` and the built-in default. On desktop, select the layers icon to see where a value comes from. Reset the setting in the project to inherit the shared value again.
 
+## Change a project icon
+
+Under **General**, choose **Icon and color**. On mobile, open the project and tap **Icon and color**. Pick a symbol or enter one or two letters, choose a color, then save. Emoji and image files keep their own colors. On desktop and web, **Choose file** lets you use an image.
+
+Reset the icon to return to automatic selection. This also restores the image specified by `iconPath` in [cadre.json](cadre-json.md) if the project has one.
+
 ## Pin and archive projects
 
 - **Pin**: Pinned projects sort first in project pickers, the command palette, the sidebar filter, and mobile (`mod+shift+p` on a highlighted row, or **Settings → Projects**).

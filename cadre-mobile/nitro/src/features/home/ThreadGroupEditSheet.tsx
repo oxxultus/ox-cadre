@@ -1,14 +1,14 @@
 import {
   editedThreadGroup,
+  type IconDraft,
   groupIconColorLabels,
   groupIconNames,
-  groupIconSvg,
 } from "@t3tools/client-runtime/thread-group-editor";
 import { ProjectIconColor, type ProjectIconOverride } from "@t3tools/contracts";
 import { PROJECT_ICON_COLORS } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
-import { Image, Text, TextInput, View } from "nitro-ui-renderer";
+import { Text, TextInput, View } from "nitro-ui-renderer";
 import { useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -16,7 +16,6 @@ import type { DetailRoutes } from "../../routes.ts";
 import { Button } from "../../ui/Button.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ThreadGroupGlyph } from "../../ui/ProjectFavicon.tsx";
-import { svgImageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -47,9 +46,7 @@ export function ThreadGroupTint(props: {
 }
 
 export function ThreadGroupIcon({ icon, size }: { icon: ProjectIconOverride; size: number }) {
-  if (icon.kind !== "lucide") return <ThreadGroupGlyph icon={icon} size={size} />;
-  const uri = "data:image/svg+xml," + encodeURIComponent(groupIconSvg(icon));
-  return <Image image={svgImageLoaderFor(uri, size * 3)} layout={{ width: size, height: size }} />;
+  return <ThreadGroupGlyph icon={icon} size={size} />;
 }
 
 const tile = { width: 44, height: 44, justifyContent: "center", alignItems: "center" } as const;
@@ -61,8 +58,59 @@ export function ThreadGroupEditSheet() {
   const theme = useTheme();
   const m = useMessages();
   const [draft, setDraft] = useState(() => threadGroupDraft(group));
-  const [search, setSearch] = useState("");
   const next = editedThreadGroup(draft);
+  const inputStyle = { background: theme.inputBackground, cornerRadius: 12 };
+  return (
+    <ScrollPage lazy gap={14} paddingHorizontal={20} paddingTop={16} paddingBottom={32}>
+      <View
+        layout={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12 }}
+        style={inputStyle}
+      >
+        {next?.icon ? <ThreadGroupIcon icon={next.icon} size={28} /> : null}
+        <TextInput
+          layout={{ flex: 1, height: 48 }}
+          placeholder={m(msg("Group name"))}
+          defaultValue={draft.name}
+          onTextChanged={({ text }) => setDraft({ ...draft, name: text })}
+        />
+      </View>
+      <IconPickerFields
+        draft={draft}
+        onChange={(nextDraft) => setDraft({ ...draft, ...nextDraft })}
+      />
+      {draft.mode !== "lucide" || draft.iconName ? (
+        <Button
+          fullWidth
+          tone="text"
+          label={m(msg("Remove icon"))}
+          onPress={() => setDraft({ ...draft, mode: "lucide", iconName: undefined })}
+        />
+      ) : null}
+      <Button
+        label={m(msg("Save"))}
+        fullWidth
+        disabled={!next}
+        onPress={() => {
+          if (!next) return;
+          editThreadGroup(draft);
+          navigation.goBack();
+        }}
+      />
+      <Button label={m(msg("Cancel"))} tone="text" onPress={() => navigation.goBack()} />
+    </ScrollPage>
+  );
+}
+
+export function IconPickerFields({
+  draft,
+  onChange: setDraft,
+}: {
+  draft: IconDraft;
+  onChange: (next: IconDraft) => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const [search, setSearch] = useState("");
   const modes = [
     { value: "lucide", label: m(msg("Icon")) },
     { value: "emoji", label: m(msg("Emoji")) },
@@ -88,19 +136,7 @@ export function ThreadGroupEditSheet() {
   );
   const inputStyle = { background: theme.inputBackground, cornerRadius: 12 };
   return (
-    <ScrollPage lazy gap={14} paddingHorizontal={20} paddingTop={16} paddingBottom={32}>
-      <View
-        layout={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12 }}
-        style={inputStyle}
-      >
-        {next?.icon ? <ThreadGroupIcon icon={next.icon} size={28} /> : null}
-        <TextInput
-          layout={{ flex: 1, height: 48 }}
-          placeholder={m(msg("Group name"))}
-          defaultValue={draft.name}
-          onTextChanged={({ text }) => setDraft({ ...draft, name: text })}
-        />
-      </View>
+    <>
       <SegmentedControl
         options={modes}
         selected={draft.mode}
@@ -160,25 +196,6 @@ export function ThreadGroupEditSheet() {
           ))}
         </View>
       ) : null}
-      {draft.mode !== "lucide" || draft.iconName ? (
-        <Button
-          fullWidth
-          tone="text"
-          label={m(msg("Remove icon"))}
-          onPress={() => setDraft({ ...draft, mode: "lucide", iconName: undefined })}
-        />
-      ) : null}
-      <Button
-        label={m(msg("Save"))}
-        fullWidth
-        disabled={!next}
-        onPress={() => {
-          if (!next) return;
-          editThreadGroup(draft);
-          navigation.goBack();
-        }}
-      />
-      <Button label={m(msg("Cancel"))} tone="text" onPress={() => navigation.goBack()} />
-    </ScrollPage>
+    </>
   );
 }

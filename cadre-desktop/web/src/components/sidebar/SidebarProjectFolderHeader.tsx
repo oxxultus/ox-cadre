@@ -157,15 +157,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         }}
         className="flex h-9 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-3 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70 group-hover/project-folder:pe-14 group-has-[[data-sidebar-action-for]:focus]/project-folder:pe-14 pointer-coarse:pe-14"
       >
-        {group.projectIcon || group.faviconPath ? (
-          <ProjectFavicon
-            project={group}
-            fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-            className="pointer-events-none size-4 shrink-0"
-          />
-        ) : (
-          <FolderIcon aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" />
-        )}
+        <ProjectFavicon
+          project={group}
+          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+          fallbackIcon={FolderIcon}
+          monogramTitle=""
+          className="pointer-events-none size-4 shrink-0"
+          defer
+        />
         <SharedTooltipTrigger
           render={
             <span

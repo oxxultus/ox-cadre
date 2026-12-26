@@ -1,6 +1,10 @@
+import {
+  initialProjectIconDraft,
+  type ProjectIconDraft,
+} from "@t3tools/client-runtime/state/projects";
 import { deriveProjectIdentity } from "../../projectIdentity";
 import { textDirection } from "~/textDirection";
-import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";
+import type { ProjectIconOverride } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { SearchIcon } from "lucide-react";
 import { createElement, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -15,6 +19,7 @@ import {
 } from "../../projectIconOptions";
 import { cn } from "~/lib/utils";
 import { lucideIconByName } from "../../lib/lucideIconByName";
+import { IconColorPalette } from "../IconColorPalette";
 import { ProjectIconGlyph } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import {
@@ -31,33 +36,12 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
-const DEFAULT_ICON = "folder-code";
 const OPTION_CLASS_NAME =
   "flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:aria-pressed:outline-2 forced-colors:aria-pressed:outline-solid forced-colors:aria-pressed:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:aria-pressed:focus-visible:outline-4 forced-colors:aria-pressed:focus-visible:outline-double forced-colors:aria-pressed:focus-visible:-outline-offset-4";
 const SELECTED_OPTION_CLASS_NAME = "bg-accent ring-1 ring-inset ring-border";
 const GRID_CLASS_NAME = "grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-0.5";
 
-export interface ProjectIconDraft {
-  readonly mode: ProjectIconOverride["kind"];
-  readonly iconName: string;
-  readonly color: ProjectIconColor;
-  readonly letters: string;
-  readonly emoji: string;
-}
-
-export function initialProjectIconDraft(
-  current: ProjectIconOverride | null | undefined,
-  name: string,
-): ProjectIconDraft {
-  const automatic = deriveProjectIdentity(name);
-  return {
-    mode: current?.kind ?? "lucide",
-    iconName: current?.kind === "lucide" ? current.name : DEFAULT_ICON,
-    color: current && current.kind !== "emoji" ? current.color : automatic.color,
-    letters: current?.kind === "monogram" ? current.text : automatic.monogram,
-    emoji: current?.kind === "emoji" ? current.emoji : "💻",
-  };
-}
+export { initialProjectIconDraft };
 
 /** Null when the monogram letters or the emoji are not valid yet. */
 export function projectIconFromDraft(draft: ProjectIconDraft): ProjectIconOverride | null {
@@ -358,6 +342,13 @@ export function ProjectIconPicker({
         </Toggle>
       </ToggleGroup>
 
+      {draft.mode !== "emoji" ? (
+        <IconColorPalette
+          label={gt`Choose a color`}
+          color={draft.color}
+          onSelect={(color) => onDraftChange({ ...draft, color })}
+        />
+      ) : null}
       {draft.mode === "lucide" ? (
         <LucideIconPane draft={draft} savedIcon={savedIcon} onDraftChange={onDraftChange} />
       ) : draft.mode === "emoji" ? (

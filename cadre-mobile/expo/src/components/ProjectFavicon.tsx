@@ -1,3 +1,5 @@
+import { groupIconSvg } from "@t3tools/client-runtime/thread-group-editor";
+import { SvgXml } from "react-native-svg";
 import { useGT } from "gt-react-native";
 import { SymbolView } from "./ui/AppSymbol";
 import { AppText } from "./ui/AppText";
@@ -19,7 +21,6 @@ import {
   countGlyphs,
   projectAutoMonogram,
   projectIconColorClassNames,
-  resolveProjectIconGlyph,
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
 } from "../lib/projectIcon";
@@ -48,7 +49,7 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
 }) {
   const size = props.size ?? 42;
   const symbol = resolveProjectIconSymbol(props.projectIcon);
-  const glyph = resolveProjectIconGlyph(props.projectIcon, props.projectTitle);
+  const glyph = props.projectIcon ?? null;
   const faviconUrl = useAtomValue(
     props.workspaceRoot == null || glyph !== null
       ? EMPTY_FAVICON_URL
@@ -137,6 +138,9 @@ export function ProjectIconGlyphView(props: {
   readonly size: number;
 }) {
   const { glyph, size } = props;
+  if (glyph.kind === "lucide") {
+    return <SvgXml xml={groupIconSvg(glyph)} width={size} height={size} />;
+  }
   if (glyph.kind === "emoji") {
     return (
       <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>

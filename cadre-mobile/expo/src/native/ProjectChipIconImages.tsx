@@ -1,3 +1,4 @@
+import { groupIconSvg } from "@t3tools/client-runtime/thread-group-editor";
 import type { ProjectIconColor } from "@t3tools/contracts";
 import {
   resolveSvgColorScheme,
@@ -27,7 +28,9 @@ const TILE_SIZE = 48;
 type TileSource =
   | ProjectIconGlyph
   | { readonly kind: "svg"; readonly uri: string; readonly scheme: FaviconColorScheme };
-type TileContent = ProjectIconGlyph | { readonly kind: "svg"; readonly ast: JsxAST };
+type TileContent =
+  | Exclude<ProjectIconGlyph, { kind: "lucide" }>
+  | { readonly kind: "svg"; readonly ast: JsxAST };
 
 interface PendingTile {
   readonly key: number;
@@ -79,9 +82,8 @@ class ProjectIconRasterizeError extends Schema.TaggedError<ProjectIconRasterizeE
 
 const SVG_DATA_URL_PREFIX = "data:image/svg+xml;base64,";
 
-function svgTile(uri: string, scheme: FaviconColorScheme): TileContent {
-  const xml = Result.getOrThrow(Base64.decodeString(uri.slice(SVG_DATA_URL_PREFIX.length)));
-  const ast = parse(resolveSvgColorScheme(xml, scheme), inlineStyles);
+function svgTile(xml: string): TileContent {
+  const ast = parse(xml, inlineStyles);
   if (!ast) throw new Error("SVG has no root element");
   // The tile overrides width and height. Keep the drawing's coordinate system when it has no viewBox.
   if (!ast.props.viewBox) {
@@ -98,7 +100,16 @@ function svgTile(uri: string, scheme: FaviconColorScheme): TileContent {
 const tileImageAtom = Atom.family((source: TileSource) =>
   Atom.make(
     Effect.try({
-      try: () => (source.kind === "svg" ? svgTile(source.uri, source.scheme) : source),
+      try: () => {
+        if (source.kind === "svg") {
+          const xml = Result.getOrThrow(
+            Base64.decodeString(source.uri.slice(SVG_DATA_URL_PREFIX.length)),
+          );
+          return svgTile(resolveSvgColorScheme(xml, source.scheme));
+        }
+        if (source.kind === "lucide") return svgTile(groupIconSvg(source));
+        return source;
+      },
       catch: (cause) => new ProjectIconRasterizeError({ cause }),
     }).pipe(Effect.flatMap(rasterize)),
   ).pipe(Atom.setIdleTTL(60_000), Atom.withLabel("mobile-project-chip-image")),
@@ -183,7 +194,7 @@ function GlyphCapture(props: { readonly tile: PendingTile }) {
   );
 }
 
-function GlyphTile(props: { readonly glyph: ProjectIconGlyph }) {
+function GlyphTile(props: { readonly glyph: Exclude<ProjectIconGlyph, { kind: "lucide" }> }) {
   return props.glyph.kind === "emoji" ? (
     <Text x={TILE_SIZE / 2} y={TILE_SIZE * 0.8} textAnchor="middle" fontSize={TILE_SIZE * 0.8}>
       {props.glyph.emoji}

@@ -6,7 +6,11 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
+import {
+  projectIconUpdate,
+  hasDefaultProjectIcon,
+  planProjectRemoval,
+} from "@t3tools/client-runtime/state/projects";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
 import {
   checkProjectAccess,
@@ -17,7 +21,7 @@ import {
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { SectionTabs } from "../SectionTabs";
 import { DialogHeader, DialogPanel, DialogTitle, DialogDescription } from "../ui/dialog";
-import { FolderIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 
@@ -37,6 +41,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { readThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
+import { PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -60,8 +65,6 @@ import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
-  defaultProjectIcon,
-  hasDefaultProjectIcon,
   projectGroupTitleNeedsUpdate,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
@@ -358,7 +361,7 @@ export function ProjectSettingsPanel({
         <DialogTitle>{gt`Project settings`}</DialogTitle>
         <DialogDescription>
           <span className="flex items-center gap-2">
-            <FolderIcon className="size-4 shrink-0" aria-hidden />
+            <ProjectFavicon project={scopedGroup} className="size-4" />
             <span className="truncate">{scopedGroup.displayName}</span>
           </span>
         </DialogDescription>
@@ -406,6 +409,10 @@ function ProjectDetail({
 
   const faviconPath = group.faviconPath ?? null;
   const projectIcon = group.projectIcon ?? null;
+  const iconColor =
+    projectIcon && projectIcon.kind !== "emoji"
+      ? PROJECT_ICON_COLORS.find((option) => option.value === projectIcon.color)
+      : undefined;
   const pickProjectFavicon =
     typeof window !== "undefined" &&
     group.memberProjects.every(
@@ -731,35 +738,36 @@ function ProjectDetail({
             <SettingsRow
               title={gt`Project icon`}
               description={
-                projectIcon?.kind === "lucide"
-                  ? projectIcon.name
-                  : projectIcon?.kind === "monogram"
-                    ? projectIcon.text
-                    : projectIcon?.kind === "emoji"
-                      ? projectIcon.emoji
-                      : (faviconPath ?? gt`Automatic`)
+                projectIcon && projectIcon.kind !== "emoji" ? (
+                  <>
+                    <bdi>{projectIcon.kind === "lucide" ? projectIcon.name : projectIcon.text}</bdi>
+                    {iconColor ? <> · {resolveMessage(iconColor.label)}</> : null}
+                  </>
+                ) : (
+                  (projectIcon?.emoji ?? faviconPath ?? gt`Automatic`)
+                )
               }
               resetAction={
                 group.memberProjects.some((member) => !hasDefaultProjectIcon(member)) ? (
                   <SettingResetButton
                     ariaLabel={gt`Reset project icon to default`}
                     disabled={isSavingFavicon || !canEditGroup}
-                    onClick={() => void setProjectIcon(defaultProjectIcon)}
+                    onClick={() => void setProjectIcon((member) => projectIconUpdate(member, null))}
                   />
                 ) : null
               }
               control={
                 <div className="flex items-center gap-2">
-                  <ProjectFavicon project={group} className="size-6" />
                   <Button
                     size="sm"
                     variant="outline"
                     type="button"
-                    aria-label={gt`Choose a project icon`}
+                    aria-haspopup="dialog"
                     disabled={isSavingFavicon || !canEditGroup}
                     onClick={() => setIconPickerOpen(true)}
                   >
-                    <T>Choose icon</T>
+                    <ProjectFavicon project={group} className="size-4" />
+                    {gt`Icon and color`}
                   </Button>
                   <Button
                     size="sm"
@@ -918,7 +926,7 @@ function ProjectDetail({
             projectName={group.title}
             open
             onOpenChange={setIconPickerOpen}
-            onSelect={(icon) => void setProjectIcon({ faviconPath: null, projectIcon: icon })}
+            onSelect={(icon) => void setProjectIcon((member) => projectIconUpdate(member, icon))}
           />
         </Suspense>
       ) : null}

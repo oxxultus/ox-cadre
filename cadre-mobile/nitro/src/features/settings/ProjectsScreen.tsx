@@ -5,7 +5,16 @@ import {
   pickableProjectGroups,
   type ProjectGroup,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
+import {
+  editedIcon,
+  projectIconDraft,
+  type IconDraft,
+} from "@t3tools/client-runtime/thread-group-editor";
+import {
+  projectIconUpdate,
+  hasDefaultProjectIcon,
+  planProjectRemoval,
+} from "@t3tools/client-runtime/state/projects";
 import {
   runAtomCommand,
   squashAtomCommandFailure,
@@ -15,6 +24,8 @@ import {
   type EnvironmentProject,
   shellSnapshotSequence,
 } from "@t3tools/client-runtime/state/shell";
+import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@t3tools/contracts";
+import { View } from "nitro-ui-renderer";
 import { msg, plural, part } from "gt-i18n";
 import { useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -26,6 +37,11 @@ import { environmentPresentations, environmentShell } from "../../state/environm
 import { projectEnvironment, projectGroupsAtom } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadShells, readUnloadedThreadCount } from "../../state/threads.ts";
+import { environmentSession, sessionHasScope } from "../../state/server.ts";
+import { Atom } from "effect/reactivity";
+import { IconPickerFields, ThreadGroupIcon } from "../home/ThreadGroupEditSheet.tsx";
+import { Button } from "../../ui/Button.tsx";
+import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import {
   ActionRow,
@@ -113,17 +129,34 @@ export function ProjectScreen() {
   return <ProjectOverview key={group.key} group={group} />;
 }
 
+const canEditProjectAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const group = get(projectGroupsAtom).find((entry) => entry.key === key);
+    return (
+      group?.members.every(({ project }) =>
+        sessionHasScope(
+          get(environmentSession.sessionStateAtom(project.environmentId)),
+          AuthOrchestrationOperateScope,
+        ),
+      ) ?? false
+    );
+  }),
+);
+
 function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProject> }) {
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const threads = useAtomValue(environmentThreadShells.threadShellsAtom);
   const members = props.group.members.map((member) => member.project);
+  const representative = members[0]!;
   const displayName = deriveProjectGroupLabel({
     groupKey: props.group.key,
-    representative: members[0]!,
+    representative,
     members,
   });
+  const [iconDraft, setIconDraft] = useState<IconDraft | null>(null);
+  const nextIcon = iconDraft && editedIcon(iconDraft);
   const [name, setName] = useState(displayName);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +200,20 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         input: { projectId: member.id, ...input },
       }),
     );
+  const canEditIcon = useAtomValue(canEditProjectAtom(props.group.key)) && members.every(connected);
+  const saveIcon = async (icon: ProjectIconOverride | null) => {
+    if (!canEditIcon) return;
+    const saved = await runAll(members, (member) =>
+      runAtomCommand(appAtomRegistry, projectEnvironment.update, {
+        environmentId: member.environmentId,
+        input: {
+          projectId: member.id,
+          ...projectIconUpdate(member, icon),
+        },
+      }),
+    );
+    if (saved) setIconDraft(null);
+  };
   const plan = (targets: ReadonlyArray<EnvironmentProject>) =>
     planProjectRemoval(
       {
@@ -220,6 +267,55 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
           disabled={trimmed === "" || trimmed === displayName || !members.every(connected)}
           onPress={() => void update({ title: trimmed })}
         />
+        <GroupedRow
+          title={m(msg("Icon and color"))}
+          disabled={!canEditIcon || pending}
+          accessory={
+            nextIcon ? (
+              <ThreadGroupIcon icon={nextIcon} size={28} />
+            ) : (
+              <ProjectFavicon
+                environmentId={representative.environmentId}
+                projectTitle={displayName}
+                workspaceRoot={representative.workspaceRoot}
+                faviconPath={representative.faviconPath}
+                projectIcon={representative.projectIcon}
+                size={28}
+              />
+            )
+          }
+          onPress={() =>
+            setIconDraft(
+              iconDraft ? null : projectIconDraft(displayName, representative.projectIcon),
+            )
+          }
+        />
+        {iconDraft ? (
+          <View layout={{ gap: 12, padding: 16 }}>
+            <IconPickerFields draft={iconDraft} onChange={setIconDraft} />
+            <Button
+              label={m(msg("Save"))}
+              disabled={!nextIcon || !canEditIcon || pending}
+              onPress={() => {
+                if (nextIcon) void saveIcon(nextIcon);
+              }}
+            />
+            <Button
+              label={m(msg("Cancel"))}
+              tone="text"
+              disabled={pending}
+              onPress={() => setIconDraft(null)}
+            />
+            {members.some((member) => !hasDefaultProjectIcon(member)) ? (
+              <Button
+                label={m(msg("Reset project icon to default"))}
+                tone="text"
+                disabled={!canEditIcon || pending}
+                onPress={() => void saveIcon(null)}
+              />
+            ) : null}
+          </View>
+        ) : null}
       </GroupedSection>
       <GroupedSection
         title={m(msg("Organize"))}

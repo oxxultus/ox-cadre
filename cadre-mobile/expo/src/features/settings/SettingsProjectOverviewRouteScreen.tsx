@@ -3,10 +3,20 @@ import { useMessages, T, useGT, plural, part } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { IconPickerFields, ThreadGroupIcon } from "../threads/ThreadGroupEditSheet";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
+import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@t3tools/contracts";
+import {
+  editedIcon,
+  projectIconDraft,
+  type IconDraft,
+} from "@t3tools/client-runtime/thread-group-editor";
+import {
+  projectIconUpdate,
+  hasDefaultProjectIcon,
+  planProjectRemoval,
+} from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -236,6 +246,8 @@ function ProjectOverviewContent(props: {
     representative,
     members: props.members,
   });
+  const [iconDraft, setIconDraft] = useState<IconDraft | null>(null);
+  const nextIcon = iconDraft && editedIcon(iconDraft);
   const [draftName, setDraftName] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const allMembers = props.group.members.map((member) => member.project);
@@ -243,9 +255,14 @@ function ProjectOverviewContent(props: {
   const canRemoveGroup = props.members.every((member) =>
     removableEnvironments.has(member.environmentId),
   );
+  const canEditIcon =
+    canRemoveGroup &&
+    props.members.every((member) =>
+      props.connectedTargets.some((target) => target.environmentId === member.environmentId),
+    );
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
   const updateProject = useAtomCommand(projectEnvironment.update, {
-    label: "project name update",
+    label: "project update",
     reportFailure: true,
   });
   const organizeProject = useAtomCommand(projectEnvironment.update, {
@@ -395,6 +412,31 @@ function ProjectOverviewContent(props: {
     });
   };
 
+  const saveIcon = async (icon: ProjectIconOverride | null) => {
+    if (!canEditIcon || isSaving) return;
+    setIsSaving(true);
+    for (const member of props.members) {
+      if (!readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope)) {
+        Dialog.alert(gt`Failed to update project`, gt`This connection can no longer change it.`);
+        setIsSaving(false);
+        return;
+      }
+      const result = await updateProject({
+        environmentId: member.environmentId,
+        input: {
+          projectId: member.id,
+          ...projectIconUpdate(member, icon),
+        },
+      });
+      if (result._tag === "Failure") {
+        setIsSaving(false);
+        return;
+      }
+    }
+    setIsSaving(false);
+    setIconDraft(null);
+  };
+
   const saveName = () => {
     if (!canSave) return;
     setIsSaving(true);
@@ -463,6 +505,49 @@ function ProjectOverviewContent(props: {
               />
             ) : null}
           </View>
+        </View>
+        <View className="gap-3 px-4 pb-4">
+          {!iconDraft ? (
+            <Button
+              label={gt`Icon and color`}
+              tone="secondary"
+              disabled={!canEditIcon || isSaving}
+              onPress={() =>
+                setIconDraft(projectIconDraft(displayName, representative.projectIcon))
+              }
+            />
+          ) : (
+            <>
+              <View className="flex-row items-center gap-3">
+                {nextIcon ? <ThreadGroupIcon icon={nextIcon} size={28} /> : null}
+                <Text className="text-base font-t3-medium text-foreground">{gt`Icon and color`}</Text>
+              </View>
+              <IconPickerFields draft={iconDraft} onChange={setIconDraft} />
+              <View className="flex-row flex-wrap items-center justify-end gap-2">
+                <Button
+                  label={gt`Cancel`}
+                  tone="text"
+                  disabled={isSaving}
+                  onPress={() => setIconDraft(null)}
+                />
+                <Button
+                  label={gt`Save`}
+                  disabled={!nextIcon || !canEditIcon || isSaving}
+                  onPress={() => {
+                    if (nextIcon) void saveIcon(nextIcon);
+                  }}
+                />
+              </View>
+              {props.members.some((member) => !hasDefaultProjectIcon(member)) ? (
+                <Button
+                  label={gt`Reset project icon to default`}
+                  tone="text"
+                  disabled={!canEditIcon || isSaving}
+                  onPress={() => void saveIcon(null)}
+                />
+              ) : null}
+            </>
+          )}
         </View>
       </SettingsSection>
 

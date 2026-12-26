@@ -12,6 +12,31 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 use uuid::Uuid;
 
+pub(crate) fn configuration(root: &Path) -> Result<Value> {
+    use std::io::Read;
+    let file = match crate::files::open_asset(root, Path::new("cadre.json")) {
+        Ok(file) => file,
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(Value::Null);
+        }
+        Err(err) => return Err(err),
+    };
+    ensure!(file.metadata()?.is_file(), "Invalid cadre.json");
+    let mut bytes = Vec::new();
+    file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= 1024 * 1024,
+        "Project configuration too large"
+    );
+    let config: Value = serde_json::from_slice(&bytes)?;
+    ensure!(config.is_object(), "Invalid cadre.json");
+    Ok(config)
+}
+
 fn as_project(mut row: Value) -> Value {
     if row.get("deletedAt").is_none() {
         row["deletedAt"] = Value::Null;

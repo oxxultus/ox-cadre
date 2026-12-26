@@ -2933,6 +2933,37 @@ function verifyFiles(
       );
     }
     expect(NodeFS.readFileSync(outside, "utf8")).toBe("keep");
+    const icon = () =>
+      client["assets.createUrl"]({ resource: { _tag: "project-favicon", cwd, path: "other.svg" } });
+    const setIcon = (faviconPath: string | null) =>
+      client["projects.mutate"]({
+        type: "project.update",
+        commandId: CommandId.make(faviconPath ? "choose-icon" : "reset-icon"),
+        projectId,
+        projectIcon: null,
+        faviconPath,
+      });
+    const config = NodePath.join(cwd, "cadre.json");
+    const image = NodePath.join(cwd, "selected.svg");
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
+    NodeFS.writeFileSync(config, JSON.stringify({ iconPath: "brand.svg" }));
+    NodeFS.writeFileSync(NodePath.join(cwd, "brand.svg"), svg);
+    NodeFS.writeFileSync(image, svg.replace("4", "8"));
+    yield* setIcon("selected.svg");
+    const selected = httpBaseUrl + (yield* icon()).relativeUrl;
+    const response = yield* http.get(selected);
+    expect(response.headers["content-type"]).toBe("image/svg+xml");
+    expect(response.headers["content-security-policy"]).toContain("sandbox");
+    expect(yield* response.text).toBe(svg.replace("4", "8"));
+    NodeFS.writeFileSync(image, svg + "\n");
+    expect((yield* http.get(selected)).status).toBe(404);
+    yield* setIcon(null);
+    expect(yield* (yield* http.get(httpBaseUrl + (yield* icon()).relativeUrl)).text).toBe(svg);
+    NodeFS.unlinkSync(image);
+    NodeFS.symlinkSync(outside, image);
+    NodeFS.writeFileSync(config, JSON.stringify({ iconPath: "selected.svg" }));
+    expect((yield* icon()).relativeUrl).toMatch(/\/project-favicon-missing$/);
+    for (const entry of [image, config, NodePath.join(cwd, "brand.svg")]) NodeFS.unlinkSync(entry);
   });
 }
 

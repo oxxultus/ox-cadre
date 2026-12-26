@@ -1,3 +1,5 @@
+import { ProjectIconColor, type ProjectIconOverride } from "@t3tools/contracts";
+import { projectMonogram } from "@t3tools/shared/projectMonogram";
 import {
   isExplicitRelativePath,
   isUncPath,
@@ -6,6 +8,7 @@ import {
   normalizeProjectPathForComparison,
   normalizeProjectPathForDispatch,
 } from "@t3tools/shared/path";
+import type { EnvironmentProject } from "./models.ts";
 
 export { normalizeProjectPathForComparison };
 
@@ -173,6 +176,66 @@ export function isScratchProject(
     project.isScratch === true ||
     (scratchWorkspaceRoot != null &&
       findProjectByPath([project], scratchWorkspaceRoot) !== undefined)
+  );
+}
+
+export function projectMonogramColor(projectName: string): ProjectIconColor {
+  // Same mapping as en-US, but Hermes on Android routes the locale-aware call through Java (~5 ms each).
+  const seed = projectName.normalize("NFKC").trim().toLowerCase() || "project";
+  let index = 0;
+  for (const glyph of seed) {
+    index = (index * 31 + (glyph.codePointAt(0) ?? 0)) % ProjectIconColor.literals.length;
+  }
+  return ProjectIconColor.literals[index] ?? "blue";
+}
+
+export interface ProjectIconDraft {
+  readonly mode: ProjectIconOverride["kind"];
+  readonly iconName: string;
+  readonly color: ProjectIconColor;
+  readonly letters: string;
+  readonly emoji: string;
+}
+
+export function initialProjectIconDraft(
+  current: ProjectIconOverride | null | undefined,
+  name: string,
+): ProjectIconDraft {
+  return {
+    mode: current?.kind ?? "lucide",
+    iconName: current?.kind === "lucide" ? current.name : "folder-code",
+    color: current && current.kind !== "emoji" ? current.color : projectMonogramColor(name),
+    letters: current?.kind === "monogram" ? current.text : projectMonogram(name),
+    emoji: current?.kind === "emoji" ? current.emoji : "💻",
+  };
+}
+
+const SCRATCH_PROJECT_ICON = {
+  kind: "lucide",
+  name: "message-square-dashed",
+  color: "gray",
+} as const satisfies ProjectIconOverride;
+
+export function projectIconUpdate(
+  project: Pick<EnvironmentProject, "isScratch">,
+  icon: ProjectIconOverride | null,
+) {
+  return {
+    faviconPath: null,
+    projectIcon: icon ?? (project.isScratch ? SCRATCH_PROJECT_ICON : null),
+  };
+}
+
+export function hasDefaultProjectIcon(
+  project: Pick<EnvironmentProject, "isScratch" | "faviconPath" | "projectIcon">,
+): boolean {
+  if (project.faviconPath != null) return false;
+  const icon = project.projectIcon ?? null;
+  if (!project.isScratch) return icon === null;
+  return (
+    icon?.kind === "lucide" &&
+    icon.name === SCRATCH_PROJECT_ICON.name &&
+    icon.color === SCRATCH_PROJECT_ICON.color
   );
 }
 
