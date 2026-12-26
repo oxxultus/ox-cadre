@@ -1,3 +1,4 @@
+import { useCadrePanel } from "../../components/ui/useCadreSurface";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
@@ -11,13 +12,14 @@ import {
   StackActions,
   useIsFocused,
   useNavigation,
+  useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
-import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { HeaderHeightContext } from "@react-navigation/elements";
+import { use, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -94,10 +96,15 @@ function PairingForm({
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
   const gt = useGT();
+  const panel = useCadrePanel();
+  const { themeVariables } = useAppearancePreferences();
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const route = useRoute();
+  const headerHeight = use(HeaderHeightContext);
+  const pairingSheet = Platform.OS === "ios" && route.name === "ConnectionsNew";
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
@@ -122,12 +129,13 @@ function PairingForm({
       mountedRef.current = false;
     };
   }, []);
-  const [scannerLocked, setScannerLocked] = useState(false);
+  const scannerLocked = useRef(false);
   const showSignIn = account === "signed-out" || account === "loading";
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
-  const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
+  const cameraActive =
+    cameraPermission?.granted === true && screenFocused && !scannerPaused && !connecting;
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -155,8 +163,10 @@ function PairingForm({
   };
 
   const handleScanPress = async () => {
+    if (connecting) return;
     const permission = await requestCameraPermission();
     if (permission.granted) {
+      scannerLocked.current = false;
       setScannerPaused(false);
       return;
     }
@@ -171,41 +181,13 @@ function PairingForm({
     );
   };
 
-  const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked) {
-      return;
-    }
-
-    setScannerLocked(true);
-
-    try {
-      const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
-      setHostInput(host);
-      setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
-      setScannerPaused(true);
-      setScannerLocked(false);
-    } catch (error) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Dialog.alert(
-        gt`Invalid QR code`,
-        error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
-          : gt`Scanned QR code was not recognized.`,
-      );
-      setTimeout(() => {
-        setScannerLocked(false);
-      }, 600);
-    }
-  };
-
-  const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+  const handleSubmit = async (scan?: string) => {
+    const pairingUrl = scan ?? buildPairingUrl(hostInput, codeInput);
+    if (connecting) return;
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
-    onChangeConnectionPairingUrl(pairingUrl);
+    if (!scan) onChangeConnectionPairingUrl(pairingUrl);
     const outcome = await onConnectPress(pairingUrl, routeFor);
     if (!mountedRef.current) return;
     setIsSubmitting(false);
@@ -224,6 +206,25 @@ function PairingForm({
         // Added from the Settings list, the new environment shows on Environments.
         leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
       }
+    }
+  };
+
+  const handleQrScan = ({ data }: { readonly data: string }) => {
+    if (!cameraActive || scannerLocked.current || !navigation.isFocused()) return;
+    // Multiple native frames can arrive before React unmounts the camera.
+    scannerLocked.current = true;
+    setScannerPaused(true);
+    try {
+      const pairingUrl = extractPairingUrlFromQrPayload(data);
+      void handleSubmit(pairingUrl);
+    } catch (error) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Dialog.alert(
+        gt`Invalid QR code`,
+        error instanceof Error
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : gt`Scanned QR code was not recognized.`,
+      );
     }
   };
 
@@ -262,14 +263,14 @@ function PairingForm({
     >
       <ScrollView
         nestedScrollEnabled
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior={pairingSheet ? "never" : "automatic"}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
         contentContainerStyle={{
           paddingHorizontal: 16,
-          paddingTop: signInFirst ? 16 : 4,
+          paddingTop: pairingSheet ? Math.max(76, headerHeight ?? 0) + 12 : signInFirst ? 16 : 4,
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
@@ -277,6 +278,7 @@ function PairingForm({
           {signInFirst ? signIn : null}
           <PairingScanCard
             compact={signInFirst}
+            connecting={connecting}
             cameraActive={cameraActive}
             onScan={handleQrScan}
             onScanPress={() => void handleScanPress()}
@@ -288,15 +290,19 @@ function PairingForm({
             </Text>
             <View
               collapsable={false}
-              className={cn(
-                "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
-                pairingConnectionError ? "border-danger-foreground" : "border-transparent",
-              )}
+              className="overflow-hidden border-continuous"
+              style={{
+                ...panel,
+                borderRadius: 26,
+                ...(pairingConnectionError
+                  ? { borderColor: themeVariables["--color-danger-foreground"] }
+                  : {}),
+              }}
             >
               <PairingInputRow
                 label={gt`Address`}
                 keyboardType="url"
-                placeholder="192.168.1.100:3773"
+                placeholder="192.168.1.100:4775"
                 value={hostInput}
                 onChangeText={handleHostChange}
               />
@@ -321,7 +327,7 @@ function PairingForm({
             >
               {pairingConnectionError ??
                 (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Phone pairing & sharing or with \`cadre pair\`, and enter it here.`
                   : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>
@@ -334,23 +340,40 @@ function PairingForm({
   );
 }
 
-const SCAN_CARD_HEIGHT = 250;
-const SCAN_RETICLE_SIZE = 150;
-const SCAN_RETICLE_TOP = 36;
-const SCAN_RETICLE_RADIUS = 28;
+const SCAN_CARD_HEIGHT = 312;
+const SCAN_RETICLE_SIZE = 166;
+const SCAN_RETICLE_TOP = 32;
+const SCAN_RETICLE_RADIUS = 14;
 
 function PairingScanCard(props: {
   readonly compact: boolean;
+  readonly connecting: boolean;
   readonly cameraActive: boolean;
   readonly onScan: (result: { readonly data: string }) => void;
   readonly onScanPress: () => void;
 }) {
   const gt = useGT();
-  const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "cadre pair" }}.`;
+  const { themeAppearance } = useAppearancePreferences();
+  const light = themeAppearance === "light";
+  const panel = useCadrePanel();
+  const hint = gt`On your computer, go to Settings → Phone pairing & sharing → Create QR code.`;
+  if (props.connecting) {
+    return (
+      <View
+        accessibilityLiveRegion="polite"
+        className="items-center justify-center gap-3 border-continuous"
+        style={{ ...panel, height: props.compact ? 88 : SCAN_CARD_HEIGHT, borderRadius: 26 }}
+      >
+        <ActivityIndicator />
+        <Text className="text-sm text-foreground-muted">{gt({
+          context: "connection status",
+        })`Connecting`}</Text>
+      </View>
+    );
+  }
   if (props.compact && !props.cameraActive) {
     return (
-      <View className="overflow-hidden rounded-[26px] border-continuous">
+      <View className="overflow-hidden border-continuous" style={{ ...panel, borderRadius: 26 }}>
         <ListRow
           icon="qrcode.viewfinder"
           label={gt`Scan QR code`}
@@ -366,22 +389,9 @@ function PairingScanCard(props: {
       accessibilityLabel={props.cameraActive ? undefined : gt`Scan QR code`}
       disabled={props.cameraActive}
       onPress={props.onScanPress}
-      className={cn(
-        "overflow-hidden rounded-[26px] border-continuous",
-        light ? "bg-white" : "bg-black",
-      )}
-      style={{ height: SCAN_CARD_HEIGHT }}
+      className="overflow-hidden border-continuous"
+      style={{ ...panel, height: SCAN_CARD_HEIGHT, borderRadius: 26 }}
     >
-      <Svg accessibilityElementsHidden height="100%" style={StyleSheet.absoluteFill} width="100%">
-        <Defs>
-          <RadialGradient id="pairing-scan-backdrop" cx="50%" cy="50%" r="50%">
-            <Stop offset="0%" stopColor={light ? "#f4f4f5" : "#2e2e2e"} />
-            <Stop offset="100%" stopColor={light ? "#d9d9dc" : "#0e0e0e"} />
-          </RadialGradient>
-        </Defs>
-        <Rect fill="url(#pairing-scan-backdrop)" height="100%" width="100%" />
-      </Svg>
-
       {props.cameraActive ? (
         <>
           <CameraView
@@ -402,39 +412,43 @@ function PairingScanCard(props: {
 
       <View
         pointerEvents="none"
-        className="absolute inset-x-0 items-center gap-3.5"
+        className="absolute inset-x-0 items-center gap-2.5 px-5"
         style={{ top: SCAN_RETICLE_TOP }}
       >
         <View
-          className={cn(
-            "items-center justify-center gap-2 border-continuous border-[3px]",
-            light ? "border-black/70" : "border-white/80",
-          )}
-          style={{
-            borderRadius: SCAN_RETICLE_RADIUS,
-            height: SCAN_RETICLE_SIZE,
-            width: SCAN_RETICLE_SIZE,
-          }}
+          className="items-center justify-center"
+          style={{ height: SCAN_RETICLE_SIZE, width: SCAN_RETICLE_SIZE }}
         >
-          {props.cameraActive ? null : (
-            <>
-              <SymbolView
-                name="qrcode.viewfinder"
-                size={44}
-                tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
-                type="monochrome"
-                weight="light"
-              />
-              <Text
-                className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
-              >
-                <T>Tap to scan</T>
-              </Text>
-            </>
+          {[
+            "top-0 left-0 rounded-tl-xl border-l-[3px] border-t-[3px]",
+            "top-0 right-0 rounded-tr-xl border-r-[3px] border-t-[3px]",
+            "bottom-0 left-0 rounded-bl-xl border-b-[3px] border-l-[3px]",
+            "bottom-0 right-0 rounded-br-xl border-b-[3px] border-r-[3px]",
+          ].map((corner) => (
+            <View
+              key={corner}
+              className={cn(
+                "absolute size-8",
+                light ? "border-black/65" : "border-white/80",
+                corner,
+              )}
+            />
+          ))}
+          {!props.cameraActive && (
+            <SymbolView
+              name="qrcode.viewfinder"
+              size={46}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+              weight="light"
+            />
           )}
         </View>
-        <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {hint}
+        <Text className="text-center text-base font-t3-medium text-foreground">
+          {gt`Scan QR code`}
+        </Text>
+        <Text className="text-center text-sm text-foreground-muted">
+          {props.cameraActive ? gt`Point the camera at the QR code to connect.` : hint}
         </Text>
       </View>
     </Pressable>

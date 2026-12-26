@@ -206,16 +206,7 @@ export function resolveBulkThreadActions(input: {
   }
 
   const primaryAction: BulkPrimaryThreadAction =
-    settle.length > 0
-      ? "settle"
-      : unsettle.length > 0
-        ? "unsettle"
-        : archive.length > 0 &&
-            input.threads.every(
-              (thread) => !input.settlementEnvironmentIds.has(thread.environmentId),
-            )
-          ? "archive"
-          : null;
+    archive.length > 0 ? "archive" : unsettle.length > 0 ? "unsettle" : null;
 
   const secondaryAction: BulkSecondaryThreadAction =
     input.threads.length > 0 && unsnooze.length === input.threads.length ? "unsnooze" : "snooze";

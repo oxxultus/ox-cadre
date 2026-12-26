@@ -1,3 +1,4 @@
+import { useCadreCanvas, useCadrePanel } from "../../components/ui/useCadreSurface";
 import { useGT } from "gt-react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { Button } from "../../components/ui/Button";
@@ -30,6 +31,8 @@ export function ConnectOnboardingRouteScreen() {
 }
 
 function ConfiguredConnectOnboardingRouteScreen() {
+  const canvas = useCadreCanvas();
+  const panel = useCadrePanel();
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -64,7 +67,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
   };
 
   return (
-    <View collapsable={false} className="flex-1 bg-sheet">
+    <View collapsable={false} className="flex-1" style={canvas}>
       <AppBar
         title={gt`Set up ${{ product: "Cadre Connect" }}`}
         onClose={handleClose}
@@ -96,7 +99,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
             showHeader={false}
           />
         ) : (
-          <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
+          <View collapsable={false} className="p-5" style={panel}>
             <Text className="text-sm leading-normal text-foreground-muted">
               {gt`Sign in to your Cadre account to set up ${{ product: "Cadre Connect" }}.`}
             </Text>
@@ -105,7 +108,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
 
         {isSignedIn && connectionTracesAvailable ? (
           <View collapsable={false} className="gap-2">
-            <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
+            <View collapsable={false} className="overflow-hidden" style={panel}>
               <ConnectionTracesSwitch />
             </View>
             <Text className="px-2 text-sm leading-normal text-foreground-muted">

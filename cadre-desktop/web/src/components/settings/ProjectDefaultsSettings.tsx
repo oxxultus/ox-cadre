@@ -30,7 +30,6 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
 import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
-import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -56,7 +55,7 @@ function isWorktreeSubmodules(value: string | null): value is WorktreeSubmodules
 export function ProjectDefaultsSettings({
   category,
 }: {
-  category: ProjectSettingsCategory | "providers";
+  category: "general" | "source-control" | "providers";
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -398,13 +397,7 @@ export function ProjectDefaultsSettings({
       id={category === "source-control" ? "source-control-defaults" : "project-defaults"}
       title={category === "source-control" ? gt`Repositories` : gt`New threads`}
     >
-      {category === "project" ? (
-        <>
-          {modelRow}
-          {fallbackRow}
-          {workspaceRow}
-        </>
-      ) : category === "general" ? (
+      {category === "general" ? (
         <>
           {modelRow}
           {fallbackRow}

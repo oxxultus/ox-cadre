@@ -1,3 +1,4 @@
+import { useCadrePanel } from "../../components/ui/useCadreSurface";
 import { T, useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Platform, Pressable, View } from "react-native";
@@ -15,6 +16,7 @@ export function WorkspaceEmptyDetail(props: {
   readonly onAddConnection?: () => void;
 }) {
   const gt = useGT();
+  const panel = useCadrePanel();
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
   const settings = props.tab === "settings";
@@ -22,16 +24,11 @@ export function WorkspaceEmptyDetail(props: {
     return <View className="flex-1 bg-screen" />;
   return (
     <ScreenContent surface="screen">
-      <View
-        className={
-          Platform.OS === "android"
-            ? "flex-1 items-center justify-center px-10"
-            : "flex-1 items-center justify-center bg-screen px-10"
-        }
-      >
+      <View className="flex-1 items-center justify-center px-6">
         {props.onAddConnection ? (
           <View className="w-full max-w-[430px]">
             <EmptyState
+              branded
               title={gt`No environments connected`}
               detail={gt`Add an environment to load projects and start coding sessions.`}
               variant="plain"
@@ -47,7 +44,7 @@ export function WorkspaceEmptyDetail(props: {
             />
           </View>
         ) : (
-          <View className="max-w-[360px] items-center gap-3">
+          <View className="max-w-[360px] items-center gap-3 p-6" style={panel}>
             <SymbolView
               name="sidebar.left"
               size={34}

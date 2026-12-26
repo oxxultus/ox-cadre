@@ -10,6 +10,14 @@ pub(super) fn update(
     now: &str,
 ) -> Result<()> {
     let id = required(input, "threadId")?;
+    if let Some(color) = input.get("threadColor") {
+        allow_only(input, &["threadColor"])?;
+        if !color.is_null() {
+            crate::project::metadata::validate_color(required(input, "threadColor")?)?;
+        }
+        thread["threadColor"] = color.clone();
+        return Ok(());
+    }
     allow_only(
         input,
         &[

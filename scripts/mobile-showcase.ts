@@ -699,7 +699,7 @@ export async function startShowcaseEnvironments(
     // The server begins listening before the ServerEnvironment layer
     // persists the environment id, so poll rather than read once.
     const environmentId = await waitForFileContent(
-      NodePath.join(baseDir, "rust-preview", "workspace-id"),
+      NodePath.join(baseDir, "data", "workspace-id"),
       `${environment.label} environment id`,
     );
     started.push({ baseDir, environmentId, label: environment.label, port });

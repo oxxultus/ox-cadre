@@ -1961,108 +1961,40 @@
     }
   },
   {
-    "name": "t3_thread_group",
-    "description": "Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name, icon?}: threads that share an id form one group across projects and machines. Reuse a group by passing its id, name and icon exactly as `t3_thread_list` shows them, or use a new UUID and a short topic name. For a new group, set `icon` {kind: \"lucide\", name, color}: the Lucide name that best fits the work (any name on lucide.dev, such as credit-card, flask-conical or rocket) and a color other groups do not use. Changing a group's name or icon updates one thread: apply it to every member. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.",
+    "name": "t3_thread_color",
+    "description": "Set the sidebar color for one thread. Use none to clear it. Omit threadId for this thread.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "environmentId": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "threadId": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "action": { "type": "string", "enum": ["group", "ungroup"] },
-        "group": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "icon": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": { "type": "string", "enum": ["lucide"] },
-                        "name": { "type": "string" },
-                        "color": {
-                          "type": "string",
-                          "enum": [
-                            "gray",
-                            "red",
-                            "orange",
-                            "amber",
-                            "yellow",
-                            "lime",
-                            "green",
-                            "emerald",
-                            "teal",
-                            "cyan",
-                            "sky",
-                            "blue",
-                            "indigo",
-                            "violet",
-                            "purple",
-                            "fuchsia",
-                            "pink",
-                            "rose"
-                          ]
-                        }
-                      },
-                      "required": ["kind", "name", "color"],
-                      "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": { "type": "string", "enum": ["emoji"] },
-                        "emoji": { "type": "string" }
-                      },
-                      "required": ["kind", "emoji"],
-                      "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": { "type": "string", "enum": ["monogram"] },
-                        "text": { "type": "string" },
-                        "color": {
-                          "type": "string",
-                          "enum": [
-                            "gray",
-                            "red",
-                            "orange",
-                            "amber",
-                            "yellow",
-                            "lime",
-                            "green",
-                            "emerald",
-                            "teal",
-                            "cyan",
-                            "sky",
-                            "blue",
-                            "indigo",
-                            "violet",
-                            "purple",
-                            "fuchsia",
-                            "pink",
-                            "rose"
-                          ]
-                        }
-                      },
-                      "required": ["kind", "text", "color"],
-                      "additionalProperties": true
-                    },
-                    { "type": "null" }
-                  ]
-                }
-              },
-              "required": ["id", "name"],
-              "additionalProperties": true
-            },
-            { "type": "null" }
+        "color": {
+          "type": "string",
+          "enum": [
+            "gray",
+            "red",
+            "orange",
+            "amber",
+            "yellow",
+            "lime",
+            "green",
+            "emerald",
+            "teal",
+            "cyan",
+            "sky",
+            "blue",
+            "indigo",
+            "violet",
+            "purple",
+            "fuchsia",
+            "pink",
+            "rose",
+            "none"
           ]
-        }
+        },
+        "clientRequestId": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
       },
-      "required": ["action"],
+      "required": ["color"],
       "additionalProperties": false
     }
   },
@@ -2085,96 +2017,27 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "group": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "icon": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": { "type": "string", "enum": ["lucide"] },
-                        "name": { "type": "string" },
-                        "color": {
-                          "type": "string",
-                          "enum": [
-                            "gray",
-                            "red",
-                            "orange",
-                            "amber",
-                            "yellow",
-                            "lime",
-                            "green",
-                            "emerald",
-                            "teal",
-                            "cyan",
-                            "sky",
-                            "blue",
-                            "indigo",
-                            "violet",
-                            "purple",
-                            "fuchsia",
-                            "pink",
-                            "rose"
-                          ]
-                        }
-                      },
-                      "required": ["kind", "name", "color"],
-                      "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": { "type": "string", "enum": ["emoji"] },
-                        "emoji": { "type": "string" }
-                      },
-                      "required": ["kind", "emoji"],
-                      "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": { "type": "string", "enum": ["monogram"] },
-                        "text": { "type": "string" },
-                        "color": {
-                          "type": "string",
-                          "enum": [
-                            "gray",
-                            "red",
-                            "orange",
-                            "amber",
-                            "yellow",
-                            "lime",
-                            "green",
-                            "emerald",
-                            "teal",
-                            "cyan",
-                            "sky",
-                            "blue",
-                            "indigo",
-                            "violet",
-                            "purple",
-                            "fuchsia",
-                            "pink",
-                            "rose"
-                          ]
-                        }
-                      },
-                      "required": ["kind", "text", "color"],
-                      "additionalProperties": true
-                    },
-                    { "type": "null" }
-                  ]
-                }
-              },
-              "required": ["id", "name"],
-              "additionalProperties": true
-            },
-            { "type": "null" }
+        "threadColor": {
+          "type": "string",
+          "enum": [
+            "gray",
+            "red",
+            "orange",
+            "amber",
+            "yellow",
+            "lime",
+            "green",
+            "emerald",
+            "teal",
+            "cyan",
+            "sky",
+            "blue",
+            "indigo",
+            "violet",
+            "purple",
+            "fuchsia",
+            "pink",
+            "rose"
           ]
         },
         "source": {
@@ -3162,6 +3025,88 @@
         }
       },
       "required": ["title", "elements"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "cadre_workflow",
+    "description": "Manage this project's manual Cadre workflows in full access. List or read before replacing a definition. Save takes name (stable ASCII ID), title and steps. Each agent needs a prompt and defaults to this thread’s model. Steps run in parallel unless after lists prerequisite IDs. An ask needs a prompt and 2–8 choices. Gate a later step with after and when {step,equals}. A sleep takes seconds. A step emits its prompt as a note. Start only on request with name and a unique requestId reused on retry. People answer approvals in Workflows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": ["list", "read", "save", "start"]
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": ["agent", "ask", "sleep", "step"]
+              },
+              "name": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "after": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "when": {
+                "type": ["object", "null"],
+                "properties": {
+                  "step": {
+                    "type": "string"
+                  },
+                  "equals": {
+                    "type": "string"
+                  }
+                },
+                "required": ["step", "equals"],
+                "additionalProperties": false
+              },
+              "seconds": {
+                "type": "integer"
+              },
+              "retries": {
+                "type": "integer",
+                "maximum": 3,
+                "minimum": 0
+              },
+              "modelSelection": {
+                "type": ["object", "null"]
+              }
+            },
+            "required": ["id", "kind", "name"],
+            "additionalProperties": false
+          }
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "input": {}
+      },
+      "required": ["action"],
       "additionalProperties": false
     }
   },

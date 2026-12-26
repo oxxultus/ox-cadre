@@ -6,6 +6,7 @@ import { FolderOpenIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { PageEmptyState } from "../PageEmptyState";
 import { Button } from "../ui/button";
+import { ProjectLocation } from "../ProjectLocation";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -74,6 +75,7 @@ export function ProjectsSettings() {
                 <T>Add project</T>
               </Button>
             </PageEmptyState>
+            <ProjectLocation />
             <ImportProjectsSection />
             {projectScopeMenuGroups(groups, value).length > 0 ? (
               <SettingsSection title={gt`Your projects`} variant="plain">

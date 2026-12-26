@@ -103,6 +103,28 @@ fn contents(db: &Connection, id: &str, initial: bool) -> Result<(String, String)
     ))
 }
 
+fn title_default(app: &App, chat: &Value) -> Value {
+    let Some(agent) = chat["instanceId"].as_str().and_then(|id| find(app, id)) else {
+        return chat.clone();
+    };
+    let model = match agent.driver {
+        Driver::Codex => "gpt-6-luna",
+        Driver::ClaudeAgent => "claude-haiku-5-5",
+        _ => return chat.clone(),
+    };
+    if !agent
+        .lock()
+        .is_ok_and(|pool| pool.setup.allows(&agent.models, model))
+    {
+        return chat.clone();
+    }
+    let mut selection = json!({"instanceId":agent.instance, "model":model});
+    if agent.driver == Driver::Codex {
+        selection["options"] = json!([{"id":"reasoningEffort","value":"low"}]);
+    }
+    selection
+}
+
 fn prompt(app: &App, id: &str, request: &str, initial: bool) -> Result<(String, Value)> {
     let db = app.store.connection()?;
     let thread = detail::thread(&db, id)?;
@@ -137,9 +159,11 @@ fn prompt(app: &App, id: &str, request: &str, initial: bool) -> Result<(String, 
         }
     }
     drop(db);
-    let (model, instructions) = app
-        .settings
-        .thread_title(project_id, &thread["modelSelection"]);
+    let (configured, instructions) = app.settings.thread_title(project_id);
+    let model = match configured {
+        Some(selection) => selection,
+        None => title_default(app, &thread["modelSelection"]),
+    };
     let previous = if initial {
         None
     } else {

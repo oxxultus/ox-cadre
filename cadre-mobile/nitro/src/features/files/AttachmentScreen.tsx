@@ -174,7 +174,7 @@ function PendingRecording(
       (error === null ? null : threadErrorText(error, m)) ??
       (unavailable ? m(msg("File unavailable")) : null));
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Audio")) }} />
       <ListMessage
         icon={failure ? "exclamationmark.triangle" : "ellipsis"}
@@ -217,7 +217,7 @@ function AttachmentContent(props: {
       : m(msg("Attachment"));
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       {unavailable ? (
         <>
           <NavigationBar title={{ text: attachment.name, subtitle }} />

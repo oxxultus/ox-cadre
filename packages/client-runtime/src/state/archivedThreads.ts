@@ -9,12 +9,40 @@ import { pipe } from "effect/Function";
 import * as Order from "effect/Order";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import type { EnvironmentThreadShell } from "./models.ts";
 import { threadKey } from "./entities.ts";
 import { hiddenThreadKeys, type TagFilteredEnvironment } from "./threadTagFilter.ts";
 
 export interface ArchivedSnapshotEntry {
   readonly environmentId: EnvironmentId;
   readonly snapshot: OrchestrationV2ArchivedShellSnapshot;
+}
+
+export interface ArchivedDeletion {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly expectedArchivedAt: string;
+}
+
+export function archiveDeletionTargets(
+  groups: readonly { readonly threads: readonly EnvironmentThreadShell[] }[],
+): ArchivedDeletion[] {
+  return groups.flatMap(({ threads }) =>
+    threads.flatMap(({ environmentId, id, archivedAt }) =>
+      archivedAt === null ? [] : [{ environmentId, threadId: id, expectedArchivedAt: archivedAt }],
+    ),
+  );
+}
+
+export async function emptyArchive(
+  targets: readonly ArchivedDeletion[],
+  remove: (target: ArchivedDeletion) => Promise<boolean>,
+): Promise<number> {
+  let failed = 0;
+  for (const target of targets) {
+    if (!(await remove(target))) failed++;
+  }
+  return failed;
 }
 
 export interface ArchivedThreadSnapshotsState {

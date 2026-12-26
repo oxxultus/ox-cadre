@@ -1,4 +1,4 @@
-import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
+import { useCadreCanvas } from "../../components/ui/useCadreSurface";
 import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
@@ -10,10 +10,7 @@ import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import {
-  useAppearancePreferences,
-  useAndroidFloatingTabs,
-} from "../settings/appearance/AppearancePreferencesProvider";
+import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -168,8 +165,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const threadSwipes = useThreadSwipes();
   const messages = useMessages();
   const floatingTabsEnabled = useAndroidFloatingTabs();
-  const { themeVariables: materialTheme } = useAppearancePreferences();
-  const drawerColor = materialTheme["--color-drawer"];
+  const canvas = useCadreCanvas(true);
 
   const insets = useSafeAreaInsets();
   const barInset = useBarInset();
@@ -336,8 +332,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
-  const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
-  const listedThreadGroups = readListedThreadGroups(launchingThreads);
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -544,7 +538,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     threadSearchMatchByKey,
     rowLayout,
     threadSwipes,
-    listedThreadGroups,
   };
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
     if (previous.type === "list-shelf-spacer" && item.type === "list-shelf-spacer") {
@@ -638,8 +631,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             outline={item.item.outline}
             groupEnd={item.item.groupEnd}
             groupActive={item.item.groupActive}
-            canGroupThreads={rowPermissions.canGroupThreads}
-            threadGroups={listedThreadGroups}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}
@@ -937,7 +928,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         style={{
           marginHorizontal: 4,
           paddingBottom: insets.bottom,
-          backgroundColor: drawerColor,
+          ...canvas,
           borderTopLeftRadius: 28,
           borderTopRightRadius: 28,
           overflow: "hidden",

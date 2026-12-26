@@ -671,7 +671,7 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
 
   if (input.worktreeHome !== undefined && input.mode !== "dev:web") {
-    const stateDir = path.join(input.worktreeHome, "rust-preview");
+    const stateDir = path.join(input.worktreeHome, "data");
     const source = path.join(
       yield* HostProcess.HomeDirectory,
       ".cadre",
@@ -1026,7 +1026,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   t3Home: Flag.String("home-dir").pipe(
     Flag.withDescription(
-      "Explicit T3 Code data directory; runtime state is stored under rust-preview (equivalent to CADRE_HOME). Inside a git worktree this defaults to that worktree's own .cadre so dev state stays off the shared home.",
+      "Explicit T3 Code data directory; runtime state is stored under data (equivalent to CADRE_HOME). Inside a git worktree this defaults to that worktree's own .cadre so dev state stays off the shared home.",
     ),
     Flag.optional,
     Flag.map(Option.getOrUndefined),

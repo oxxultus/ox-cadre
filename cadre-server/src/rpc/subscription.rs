@@ -4,7 +4,11 @@ use crate::command::{Change, TextDelta};
 pub(super) enum Feed {
     LinkedThreads,
     Shell,
-    Thread { id: String, deltas: bool },
+    Thread {
+        id: String,
+        deltas: bool,
+        compact: bool,
+    },
     Lifecycle,
 }
 
@@ -17,6 +21,7 @@ impl Feed {
             "orchestration.subscribeThread" => Some(Feed::Thread {
                 id: payload["threadId"].as_str().unwrap_or_default().to_owned(),
                 deltas: payload["acceptTextDeltas"] == true,
+                compact: payload["acceptCompactItemBodies"] == true,
             }),
             _ => None,
         }
@@ -103,11 +108,14 @@ impl Subscription {
             Feed::Shell => json!({"kind":"thread.updated","sequence":change.sequence,
                 "location":if change.shell["archivedAt"].is_null() {"active"} else {"archive"},
                 "thread":change.shell}),
-            Feed::Thread { id, deltas }
-                if change
-                    .event
-                    .as_ref()
-                    .is_some_and(|event| event["threadId"] == *id) =>
+            Feed::Thread {
+                id,
+                deltas,
+                compact,
+            } if change
+                .event
+                .as_ref()
+                .is_some_and(|event| event["threadId"] == *id) =>
             {
                 let event = change.event.as_ref()?;
                 match (&change.delta, deltas) {
@@ -117,7 +125,15 @@ impl Subscription {
                         "id":event["payload"]["messageId"],"mirrorItemId":event["payload"]["id"],
                         "offset":offset,"chunk":chunk,"occurredAt":event["occurredAt"],
                     }),
-                    _ => json!({"kind":"event","sequence":change.sequence,"event":event}),
+                    _ => {
+                        let mut event = event.clone();
+                        if *compact && event["type"] == "turn-item.updated" {
+                            detail::wire::defer_output(&mut event["payload"]);
+                        }
+                        let mut item = json!({"kind":"event","sequence":change.sequence});
+                        item["event"] = event;
+                        item
+                    }
                 }
             }
             _ => return None,

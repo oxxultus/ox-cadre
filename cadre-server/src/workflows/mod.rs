@@ -1,0 +1,324 @@
+mod definition;
+mod engine;
+mod history;
+mod hooks;
+
+use crate::{App, auth::Permissions, command::required, rpc::ServiceReply};
+use anyhow::{Context, Result, bail, ensure};
+use chrono::Utc;
+use definition::Flow;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{Notify, broadcast};
+use uuid::Uuid;
+
+pub(crate) use engine::start;
+pub(crate) use hooks::hook;
+fn now() -> String {
+    crate::scheduled::time::iso(Utc::now())
+}
+
+pub struct Engine {
+    serial: Mutex<Streams>,
+}
+struct Streams {
+    full: broadcast::Sender<Arc<Value>>,
+    changes: broadcast::Sender<Arc<Value>>,
+    counts: broadcast::Sender<Arc<Value>>,
+    previous: Option<Arc<Value>>,
+    wake: Arc<Notify>,
+}
+impl Engine {
+    pub fn new() -> Self {
+        Self {
+            serial: Mutex::new(Streams {
+                full: broadcast::channel(8).0,
+                changes: broadcast::channel(8).0,
+                counts: broadcast::channel(8).0,
+                previous: None,
+                wake: Arc::new(Notify::new()),
+            }),
+        }
+    }
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Streams>> {
+        self.serial
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Workflow engine unavailable"))
+    }
+}
+impl Streams {
+    fn subscribe(&mut self, initial: Value, changes: bool) -> ServiceReply {
+        let feed = if changes {
+            // All receivers share one baseline. Snapshot and subscription hold the writer lock.
+            if self.changes.receiver_count() == 0 {
+                self.previous = Some(Arc::new(initial.clone()));
+            }
+            self.changes.subscribe()
+        } else {
+            self.full.subscribe()
+        };
+        (initial, Some(feed))
+    }
+    fn publish(&mut self, db: &Connection) -> Result<()> {
+        if self.counts.receiver_count() > 0 {
+            let _ = self.counts.send(Arc::new(history::counts(db)?));
+        }
+        let changes = self.changes.receiver_count() > 0;
+        if !changes {
+            self.previous = None;
+        }
+        if !changes && self.full.receiver_count() == 0 {
+            return Ok(());
+        }
+        let next = Arc::new(history::snapshot(db, self.previous.as_deref())?);
+        if self.full.receiver_count() > 0 {
+            let _ = self.full.send(next.clone());
+        }
+        if changes && self.previous.as_ref() != Some(&next) {
+            let update = self
+                .previous
+                .as_ref()
+                .and_then(|previous| history::diff(previous, &next))
+                .map(Arc::new)
+                .unwrap_or_else(|| next.clone());
+            let _ = self.changes.send(update);
+            self.previous = Some(next);
+        }
+        Ok(())
+    }
+    fn changed(&mut self, db: &Connection) -> Result<()> {
+        self.wake.notify_one();
+        self.publish(db)
+    }
+}
+
+fn script(path: &str) -> Result<Value, &'static str> {
+    use std::{io::Read, path::Path};
+    let requested = Path::new(path);
+    if !requested.is_absolute()
+        || requested
+            .components()
+            .any(|x| matches!(x, std::path::Component::ParentDir))
+    {
+        return Err("invalid-path");
+    }
+    if requested.extension().is_none_or(|v| v != "js") {
+        return Err("not-js");
+    }
+    let home = std::env::home_dir().ok_or("root-unavailable")?;
+    let root = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".claude"))
+        .join("projects")
+        .canonicalize()
+        .map_err(|_| "root-unavailable")?;
+    let local = requested.strip_prefix(&root).map_err(|_| "outside-root")?;
+    let file = crate::files::open_asset(&root, local).map_err(|_| "not-found")?;
+    let meta = file.metadata().map_err(|_| "read-failed")?;
+    if !meta.is_file() {
+        return Err("not-regular-file");
+    }
+    let mut data = vec![];
+    const MAX: usize = 256 * 1024;
+    file.take(MAX as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| "read-failed")?;
+    let truncated = data.len() > MAX;
+    data.truncate(MAX);
+    Ok(json!({"scriptPath":path,"contents":String::from_utf8_lossy(&data),"truncated":truncated}))
+}
+
+fn denied(scope: &str) -> Value {
+    json!({"_tag":"EnvironmentAuthorizationError","requiredScope":scope,"message":"Workflow permission required"})
+}
+fn permissions(access: Permissions, tag: &str) -> Result<(), Value> {
+    match tag {
+        "workflows.saveDefinition" | "workflows.deleteDefinition" | "workflows.hook"
+            if !access.terminal_operate =>
+        {
+            Err(denied("terminal:operate"))
+        }
+        "workflows.answer" | "workflows.cancel" | "workflows.resume" | "workflows.start"
+            if !access.editable =>
+        {
+            Err(denied("orchestration:operate"))
+        }
+        "workflows.getDefinition" if !access.file_read => Err(denied("filesystem:read")),
+        _ => Ok(()),
+    }
+}
+pub async fn call(
+    app: App,
+    access: Permissions,
+    current: Uuid,
+    tag: String,
+    input: Value,
+) -> Result<ServiceReply, Value> {
+    permissions(access, &tag)?;
+    tokio::task::spawn_blocking(move || {
+        if tag == "orchestration.getWorkflowScript" {
+            let path = input["scriptPath"].as_str().unwrap_or_default();
+            return script(path).map(|v| (v, None)).map_err(|reason| {
+                json!({"_tag":"OrchestrationGetWorkflowScriptError","reason":reason,"scriptPath":path})
+            });
+        }
+        invoke(&app,current,&tag,&input)
+            .map_err(|err|json!({"_tag":"WorkflowRequestError","message":err.to_string()}))
+    }).await.map_err(|_|denied("orchestration:operate"))?
+}
+
+fn invoke(app: &App, current: Uuid, tag: &str, input: &Value) -> Result<ServiceReply> {
+    let mut streams = app.workflows.lock()?;
+    if tag == "workflows.counts" {
+        let value = if app.store.can_edit() {
+            history::counts(&*app.store.connection()?)?
+        } else {
+            json!({"active":0,"total":0,"needsYou":0})
+        };
+        return Ok((value, Some(streams.counts.subscribe())));
+    }
+    if tag == "workflows.subscribe" {
+        let value = if app.store.can_edit() {
+            history::snapshot(&*app.store.connection()?, streams.previous.as_deref())?
+        } else {
+            json!({"runs":[],"questions":[],"workflows":[]})
+        };
+        return Ok(streams.subscribe(value, input["changes"] == true));
+    }
+    ensure!(app.store.can_edit(), "Workspace not writable");
+    if matches!(
+        tag,
+        "workflows.resume" | "workflows.answer" | "workflows.cancel"
+    ) {
+        engine::action(app, current, tag, input)?;
+        streams.changed(&*app.store.connection()?)?;
+        return Ok((Value::Null, None));
+    }
+    let db = app.store.connection()?;
+    let res = match tag {
+        "workflows.getDefinition" => definition::files(&db, true)?,
+        "workflows.get" => history::get(&db, required(input, "runId")?)?,
+        "workflows.about" => history::about(&db, input)?,
+        "workflows.hook" => definition::hook_path(&db, input)?,
+        "workflows.start" => {
+            let name = required(input, "name")?;
+            let req = required(input, "requestId")?;
+            ensure!(definition::valid_id(req), "Invalid request ID");
+            let id = engine::create(&db, name, &input["input"], &format!("manual:{name}:{req}"))?;
+            streams.changed(&db)?;
+            json!({"runId":id})
+        }
+        "workflows.saveDefinition" | "workflows.deleteDefinition" => {
+            match definition::change(&db, input, tag == "workflows.deleteDefinition") {
+                Ok(()) => {
+                    streams.changed(&db)?;
+                    json!({"changed":true,"problems":[]})
+                }
+                Err(e) => json!({"changed":false,"problems":[{"message":e.to_string()}]}),
+            }
+        }
+        _ => bail!("Unsupported workflow action"),
+    };
+    Ok((res, None))
+}
+
+// Only the current project's manual workflows are editable through a chat turn. Enabling
+// unattended triggers and answering human gates stay explicit client actions.
+pub(crate) fn for_chat(app: &App, project: &str, model: &Value, args: &Value) -> Result<Value> {
+    ensure!(
+        !project.is_empty() && app.store.can_edit(),
+        "Select a writable project"
+    );
+    let mut streams = app.workflows.lock()?;
+    let db = app.store.connection()?;
+    let out = chat_request(&db, project, model, args)?;
+    if matches!(args["action"].as_str(), Some("start" | "save")) {
+        streams.changed(&db)?;
+    }
+    Ok(out)
+}
+fn chat_request(db: &Connection, project: &str, model: &Value, args: &Value) -> Result<Value> {
+    let action = required(args, "action")?;
+    if action == "list" {
+        let mut list = definition::files(db, false)?;
+        list.as_array_mut()
+            .unwrap()
+            .retain(|f| f["projectId"] == project);
+        return Ok(list);
+    }
+    let name = required(args, "name")?;
+    let existing: Option<String> = db
+        .query_row(
+            "SELECT source FROM cadre_flow_definitions WHERE name=?1",
+            [name],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(source) = existing.as_deref() {
+        let flow: Flow = serde_json::from_str(source)?;
+        ensure!(flow.project_id == project, "Unknown workflow");
+        if action == "read" {
+            return Ok(serde_json::from_str(source)?);
+        }
+        ensure!(
+            matches!(flow.trigger, definition::Trigger::Manual),
+            "Automatic workflows are managed in the editor"
+        );
+    } else {
+        ensure!(action == "save", "Unknown workflow")
+    }
+    let out = match action {
+        "save" => {
+            let mut steps = args["steps"].clone();
+            for step in steps.as_array_mut().context("Missing steps")? {
+                if step["kind"] == "agent" && step["modelSelection"].is_null() {
+                    step["modelSelection"] = model.clone()
+                }
+            }
+            let flow: Flow = serde_json::from_value(
+                json!({"projectId":project,"title":args["title"],"steps":steps}),
+            )?;
+            let source = serde_json::to_string(&flow)?;
+            definition::change(db, &json!({"name":name,"source":source}), false)?;
+            json!({"saved":name})
+        }
+        "start" => {
+            let key = required(args, "requestId")?;
+            ensure!(definition::valid_id(key), "Invalid request ID");
+            json!({"runId":engine::create(db,name,&args["input"],&format!("chat:{project}:{name}:{key}"))?})
+        }
+        _ => bail!("Unsupported workflow operation"),
+    };
+
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chat_workflows_keep_project_scope_and_manual_triggers() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = crate::store::Store::editable(&root.path().canonicalize()?)?;
+        let db = store.connection()?;
+        db.execute_batch("INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+            VALUES('p','project','/tmp','[]','2026-01-01','2026-01-01');")?;
+        let model = json!({"instanceId":"devReplay","model":"demo"});
+        let request = |project: &str, args: Value| chat_request(&db, project, &model, &args);
+        let save = json!({"name":"verify","action":"save","title":"Check","steps":[{"kind":"agent","id":"a","name":"review","prompt":"Review changes"}]});
+        request("p", save.clone())?;
+        let read = json!({"name":"verify","action":"read"});
+        let flow = request("p", read.clone())?;
+        assert_eq!(flow["steps"][0]["modelSelection"], model);
+        assert_eq!(flow["trigger"]["type"], "manual");
+        assert!(request("other", read).is_err());
+        assert!(request("other", save).is_err());
+        let start = json!({"action":"start","name":"verify","requestId":"repeat"});
+        assert!(request("other", start.clone()).is_err());
+        assert_eq!(request("p", start.clone())?, request("p", start)?);
+        assert!(request("p", json!({"action":"answer","name":"verify"})).is_err());
+        Ok(())
+    }
+}

@@ -3,7 +3,7 @@ import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { fileDisplayName, foldSearchText } from "@t3tools/shared/path";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import {
   handleHighlightedPinKeyDown,
@@ -45,6 +45,7 @@ import {
   ALL_CHECKOUTS_VALUE,
   ALL_ENVIRONMENTS_VALUE,
   ALL_PROJECTS_VALUE,
+  canSelectSettingsProject,
   countProjectDisplayNames,
   environmentAxisValue,
   projectAxisValue,
@@ -85,6 +86,7 @@ interface SettingsScopeMenuProps {
 export function SettingsScopeSentence() {
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
+  const gt = useGT();
   const { environments } = useEnvironments();
   if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
   const props: SettingsScopeMenuProps = {
@@ -94,68 +96,87 @@ export function SettingsScopeSentence() {
     environments,
     onChange: scope.selectScope,
   };
-  const group = scope.groups.find((candidate) => candidate.projectKey === scope.search.project);
-  const hasCheckouts = group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
-  const project = <ProjectScopeMenu {...props} />;
-  const environment = <EnvironmentScopeMenu {...props} />;
-  const checkout = <CheckoutScopeMenu {...props} />;
-  const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
+  const canSelectProject = canSelectSettingsProject(pathname);
+  const providers = pathname === "/settings/providers";
+  const fixedEnvironment =
+    environments.length === 1 &&
+    (!scope.search.machine || scope.search.machine === environments[0]?.environmentId) &&
+    (scope.singleEnvironment || !scope.search.machine);
+  if (!providers && !canSelectProject && fixedEnvironment) return null;
+  const fixed = fixedEnvironment ? environments[0] : undefined;
   return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-      {onEnvironment && hasCheckouts ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
-            <Var>{environment}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">in</span>
-            <Var>{checkout}</Var>
-          </span>
-        </T>
-      ) : onEnvironment ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
-            <Var>{environment}</Var>
-          </span>
-        </T>
-      ) : hasCheckouts ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">across</span>
-            <Var>{environment}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">in</span>
-            <Var>{checkout}</Var>
-          </span>
-        </T>
-      ) : (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">across</span>
-            <Var>{environment}</Var>
-          </span>
-        </T>
-      )}
-    </p>
+    <div
+      data-settings-scope=""
+      className="@container/scope min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-card/70 p-1 shadow-xs backdrop-blur-xl"
+    >
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-1 @min-[34rem]/scope:divide-x @min-[34rem]/scope:divide-border/60">
+        {canSelectProject ? (
+          <ProjectScopeMenu {...props} />
+        ) : providers ? (
+          <ScopeField
+            title={gt`Project`}
+            label={gt`All projects`}
+            icon={<LayersIcon aria-hidden className="size-4" />}
+          />
+        ) : null}
+        {fixed ? (
+          <ScopeField
+            title={gt`Environment`}
+            label={settingsScopeEnvironmentLabel(fixed, environments)}
+            icon={
+              <EnvironmentMachineIcon
+                aria-hidden
+                kind={resolveEnvironmentMachineKind(fixed.serverConfig)}
+                className="size-4"
+              />
+            }
+          />
+        ) : (
+          <EnvironmentScopeMenu {...props} />
+        )}
+        {canSelectProject ? <CheckoutScopeMenu {...props} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function ScopeField({
+  title,
+  label,
+  icon,
+  interactive = false,
+}: {
+  title: string;
+  label: string;
+  icon: ReactNode;
+  interactive?: boolean;
+}) {
+  return (
+    <span
+      className={
+        interactive
+          ? "flex min-w-0 flex-1 items-center gap-3 text-start"
+          : "flex min-w-0 items-center gap-3 px-3 py-2"
+      }
+    >
+      <span className="shrink-0 text-muted-foreground">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-normal text-muted-foreground">{title}</span>
+        <span
+          className="block truncate text-sm font-medium text-foreground"
+          dir={textDirection(label)}
+        >
+          {label}
+        </span>
+      </span>
+      {interactive ? (
+        <ChevronDownIcon
+          aria-hidden
+          strokeWidth={1.75}
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+      ) : null}
+    </span>
   );
 }
 
@@ -226,6 +247,7 @@ function ScopeOptionLabel({
 }
 
 function ScopeMenu({
+  title,
   ariaLabel,
   icon,
   label,
@@ -236,6 +258,7 @@ function ScopeMenu({
   searchLabel,
   onChange,
 }: {
+  title: string;
   ariaLabel: string;
   icon: ReactNode;
   label: string;
@@ -262,20 +285,10 @@ function ScopeMenu({
   const trigger = (
     <Trigger
       aria-label={`${ariaLabel}: ${label}`}
-      render={<Button variant="outline" size="sm" />}
-      // A percentage max-width is ignored when sizing the wrapping group, so the group would
-      // reserve the full label width. A fixed cap plus shrink keeps narrow rows inside the page.
-      className="min-w-0 max-w-72 shrink"
+      render={<Button variant="ghost" size="multiline" />}
+      className="min-w-0"
     >
-      {icon}
-      <span className="min-w-0 truncate" dir={textDirection(label)}>
-        {label}
-      </span>
-      <ChevronDownIcon
-        aria-hidden
-        strokeWidth={1.75}
-        className="-me-0.5 size-3.5 shrink-0 text-muted-foreground opacity-70"
-      />
+      <ScopeField title={title} label={label} icon={icon} interactive />
     </Trigger>
   );
 
@@ -513,6 +526,7 @@ function EnvironmentScopeMenu({
     : environments;
   return (
     <ScopeMenu
+      title={gt`Environment`}
       ariaLabel={gt`Environment scope`}
       icon={
         selected ? (
@@ -521,7 +535,9 @@ function EnvironmentScopeMenu({
             kind={resolveEnvironmentMachineKind(selected.serverConfig)}
             className="size-3.5 shrink-0"
           />
-        ) : null
+        ) : (
+          <LayersIcon aria-hidden className="size-4" />
+        )
       }
       label={
         selected
@@ -583,6 +599,7 @@ function CheckoutScopeMenu({ value, groups, onChange }: SettingsScopeMenuProps) 
   const selected = checkouts.find((member) => member.physicalProjectKey === value.checkout);
   return (
     <ScopeMenu
+      title={gt`Checkout`}
       ariaLabel={gt`Checkout scope`}
       icon={<FolderIcon aria-hidden className="size-3.5 shrink-0" />}
       label={
@@ -621,8 +638,15 @@ function ProjectScopeMenu({ value, groups, environments, onChange }: SettingsSco
   const filteredGroups = projectScopeMenuGroups(groups, value);
   return (
     <ScopeMenu
+      title={gt`Project`}
       ariaLabel={gt`Project scope`}
-      icon={selected ? <ProjectFavicon project={selected} className="size-3.5 shrink-0" /> : null}
+      icon={
+        selected ? (
+          <ProjectFavicon project={selected} className="size-4 shrink-0" />
+        ) : (
+          <LayersIcon aria-hidden className="size-4" />
+        )
+      }
       label={selected?.displayName ?? (value.project ? gt`Unavailable project` : gt`All projects`)}
       value={projectAxisValue(value)}
       onChange={(next) => onChange(selectProjectAxis(value, next))}

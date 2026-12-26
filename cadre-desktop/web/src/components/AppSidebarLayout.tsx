@@ -43,7 +43,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
-import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { HistoryNavigationButton, SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -392,7 +392,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       ref={appShellCommandsRef}
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
-        isSidebarVisible && "md:left-[calc(var(--sidebar-width)-2.875rem)]",
+        isSidebarVisible &&
+          "md:w-[calc(var(--sidebar-width)-var(--workspace-controls-left)-0.75rem)]",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-sidebar-control=""
@@ -401,9 +402,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         <SharedTooltipTrigger
           render={
             <SidebarTrigger
-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+              variant={
+                isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost-muted"
+              }
               className={cn(
-                "pointer-events-auto",
+                "pointer-events-auto shrink-0",
                 isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
               )}
               aria-label={gt`Toggle main sidebar`}
@@ -417,6 +420,18 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
           side="bottom"
         />
       ) : null}
+      {showSidebar && isElectron && (
+        <div className="pointer-events-auto ms-auto flex items-center gap-1 ps-2">
+          <HistoryNavigationButton
+            direction="back"
+            onBackdrop={!!(isSidebarVisible && stageBackdropVariant)}
+          />
+          <HistoryNavigationButton
+            direction="forward"
+            onBackdrop={!!(isSidebarVisible && stageBackdropVariant)}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -473,12 +488,18 @@ export function AppSidebarLayout({
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
+    ...(showSidebar &&
+      isElectron && {
+        "--workspace-titlebar-content-left":
+          "calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + 4.75rem + var(--workspace-titlebar-control-gap))",
+      }),
   } as CSSProperties;
 
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
+        data-page-enter={panelAnimationsActive && panelAnimationsSuppressed ? "" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"

@@ -218,6 +218,27 @@ describe("DesktopLocalEnvironmentAuth", () => {
       return { auth, requestCount };
     });
 
+  it.effect("refreshes once near expiry and again after sleeping through expiry", () =>
+    Effect.gen(function* () {
+      const { auth, requestCount } = yield* makeExchange(
+        0,
+        () => new Response(null, { status: 401 }),
+      );
+      yield* auth.getBearerToken;
+      yield* TestClock.adjust(Duration.minutes(58));
+      yield* auth.getBearerToken;
+      assert.strictEqual(yield* Ref.get(requestCount), 1);
+
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* Effect.all([auth.getBearerToken, auth.getBearerToken], { concurrency: "unbounded" });
+      assert.strictEqual(yield* Ref.get(requestCount), 2);
+
+      yield* TestClock.adjust(Duration.hours(2));
+      yield* auth.getBearerToken;
+      assert.strictEqual(yield* Ref.get(requestCount), 3);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("does not retry the exchange while the backend is not ready", () =>
     Effect.gen(function* () {
       const stopped = yield* Ref.make(false);

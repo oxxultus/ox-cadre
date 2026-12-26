@@ -280,7 +280,7 @@ pub(crate) fn promote(
         "Inactive thread"
     );
     let active:String=db.query_row("SELECT r.payload_json FROM cadre_acp_active a JOIN orchestration_v2_projection_runs r USING(thread_id,run_id)
-        WHERE a.thread_id=?1 AND a.run_id=?2 AND r.status='running'",[id,target],|r|r.get(0))?;
+        WHERE a.thread_id=?1 AND a.run_id=?2 AND r.status IN ('starting','running')",[id,target],|r|r.get(0))?;
     let active: Value = serde_json::from_str(&active)?;
     let mut queue = pending(db, id)?;
     ensure!(

@@ -629,7 +629,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.previousTurn": msg("Thread: Previous Turn"),
   "thread.nextTurn": msg("Thread: Next Turn"),
   "thread.toggleRead": msg("Thread: Toggle Read/Unread"),
-  "thread.settle": msg("Thread: Settle"),
+  "thread.settle": msg("Thread: Archive"),
   "thread.pin": msg("Thread: Pin"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),

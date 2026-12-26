@@ -10,9 +10,8 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 
 import {
-  appendClientAnalyticsParams,
   currentClientAnalyticsParams,
-  rpcSocketUrl,
+  resolveRemoteWebSocketConnectionUrl,
 } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
@@ -76,6 +75,7 @@ const isBearerCredential = Schema.is(BearerConnectionCredential);
 
 const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary")(function* () {
   const auth = yield* ClientCapabilities.PrimaryEnvironmentAuth;
+  const httpClient = yield* HttpClient.HttpClient;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
@@ -84,13 +84,22 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
   ) {
     const bearerToken = yield* auth.bearerToken;
     if (Option.isNone(bearerToken)) {
-      const url = rpcSocketUrl(target.wsBaseUrl);
-      yield* appendClientAnalyticsParams(url, presentation.metadata, "direct");
+      // Browser sessions authenticate the ticket request by cookie. The socket needs its own ticket.
+      const socketUrl = yield* resolveRemoteWebSocketConnectionUrl({
+        wsBaseUrl: target.wsBaseUrl,
+        httpBaseUrl: target.httpBaseUrl,
+        bearerToken: null,
+        clientMetadata: presentation.metadata,
+        connectionMethod: "direct",
+      }).pipe(
+        Effect.mapError(mapRemoteEnvironmentError),
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      );
       return {
         environmentId: target.environmentId,
         label: target.label,
         httpBaseUrl: target.httpBaseUrl,
-        socketUrl: url.toString(),
+        socketUrl,
         httpAuthorization: null,
         target,
       } satisfies PreparedConnection;

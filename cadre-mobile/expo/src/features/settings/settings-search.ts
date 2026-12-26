@@ -123,15 +123,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg("Word timing"),
     msg("Speech API key"),
   ],
-  SettingsTools: [
-    "mcp",
-    msg({ context: "settings search keyword" })`MCP servers`,
-    msg({ context: "settings search keyword" })`sign in`,
-    msg({ context: "settings search keyword" })`sign out`,
-    "oauth",
-    msg({ context: "settings search keyword" })`gateway`,
-    msg({ context: "settings search keyword" })`connector`,
-  ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,
     msg({ context: "settings search keyword" })`schedule`,
@@ -171,7 +162,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`suggest next prompt`,
     msg({ context: "settings search keyword" })`tab complete`,
     msg({ context: "settings search keyword" })`autocomplete`,
-    msg({ context: "settings search keyword" })`auto-settle`,
+    msg({ context: "settings search keyword" })`auto-archive`,
     msg({ context: "settings search keyword" })`settle`,
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
@@ -230,11 +221,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`submodules`,
     msg({ context: "settings search keyword" })`start from remote`,
   ],
-  SettingsLabs: [
-    msg({ context: "settings search keyword" })`beta`,
-    msg("Background compaction"),
-    msg("MCP gateway"),
-  ],
+  SettingsLabs: [msg({ context: "settings search keyword" })`beta`, msg("Background compaction")],
   SettingsEnvironmentMaintenance: [
     msg({ context: "settings search keyword" })`updates`,
     msg({ context: "settings search keyword" })`provider updates`,

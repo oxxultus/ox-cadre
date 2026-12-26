@@ -223,6 +223,13 @@ pub(super) async fn call(app: App, run: &Run, name: &str, input: &Value) -> Resu
         return Ok(threads::linked(name, &env, result));
     }
     let result = match name {
+        "cadre_workflow" => {
+            s.admin()?;
+            ensure!(s.thread["lineage"]["workflowStep"] != true && s.thread["workflowRun"].is_null(),
+                ToolError("A workflow step cannot manage workflows."));
+            let (server, project, model) = (s.app.clone(), s.project().to_string(), s.thread["modelSelection"].clone());
+            tokio::task::spawn_blocking(move || crate::workflows::for_chat(&server, &project, &model, &args)).await?
+        }
         "tool_search" => {
             let query = required(&args, "query")?.to_lowercase();
             let list = super::mcp::tools(&s.app);
@@ -341,6 +348,8 @@ fn chat_tool_contracts() {
             "duplicate tool {name}"
         );
     }
+    assert!(tools["cadre_workflow"].is_valid(&json!({"action":"save","name":"review","title":"Review","steps":[{"id":"a","name":"Review","kind":"agent","prompt":"review changes"}]})));
+    assert!(!tools["cadre_workflow"].is_valid(&json!({"action":"answer","choice":"yes"})));
     assert!(tools["t3_mcp_server_update"].is_valid(&json!({"name":"test","server":null})));
     assert!(!tools["pull_request_merge"].is_valid(&json!({"number":42})));
     assert!(!tools["t3_thread_organize"].is_valid(&json!({"action":"drop"})));

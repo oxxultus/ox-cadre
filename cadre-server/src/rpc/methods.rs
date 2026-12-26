@@ -36,6 +36,15 @@ pub(super) async fn call(
                     "message":"The session is read-only","requiredScope":"orchestration:operate"}}),
                 );
             }
+            if payload["type"] == "runtime-request.respond"
+                && payload["decision"] == "acceptAlways"
+                && !access.settings_write
+            {
+                return Err(
+                    json!({"_tag":"Fail","error":{"_tag":"EnvironmentAuthorizationError",
+                    "message":"Remembering an approval requires settings access","requiredScope":"settings:write"}}),
+                );
+            }
             if method == "orchestration.forceStopThread" {
                 let thread = crate::command::required(&payload, "threadId")
                     .map_err(|_| invalid())?
@@ -123,7 +132,12 @@ pub(super) async fn call(
                 .map_err(|_| invalid())?
                 .to_string();
             if method == "orchestration.subscribeThread" {
-                let mut snapshot = query(app, Read::Page(id, None)).await?;
+                let options = detail::wire::Options {
+                    bodies: payload["acceptCompactItemBodies"] == true,
+                    visible: payload["acceptCompactTurnItems"] == true,
+                    ids: payload["acceptCompactIds"] == true,
+                };
+                let mut snapshot = query(app, Read::Page(id, None, options)).await?;
                 snapshot["kind"] = json!("snapshot");
                 return Ok(snapshot);
             }

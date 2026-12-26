@@ -121,7 +121,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     return yield* decodeRuntimeState(
-      yield* fs.readFileString(path.join(home, "rust-preview", "server-runtime.json")),
+      yield* fs.readFileString(path.join(home, "data", "server-runtime.json")),
     );
   }).pipe(
     Effect.retry({

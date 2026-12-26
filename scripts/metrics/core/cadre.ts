@@ -88,7 +88,7 @@ export const startCadre = Effect.fn("metrics.startCadre")(function* (checkout: s
     ),
   );
   const runtime = yield* fs
-    .readFileString(path.join(home, "rust-preview/server-runtime.json"))
+    .readFileString(path.join(home, "data/server-runtime.json"))
     .pipe(
       Effect.retry({ schedule: Schedule.spaced(Duration.millis(10)), times: 1000 }),
       Effect.map(decodeRuntime),

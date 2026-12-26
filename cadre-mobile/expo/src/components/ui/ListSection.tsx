@@ -1,11 +1,11 @@
+import { useCadrePanel } from "./useCadreSurface";
 import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { Children, Fragment, isValidElement, useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
 import { AppText as Text } from "./AppText";
 
-export const LIST_SECTION_RADIUS =
-  Platform.OS === "android" ? MOBILE_SHAPE.group.android : MOBILE_SHAPE.group.ios;
+export const LIST_SECTION_RADIUS = Platform.OS === "android" ? MOBILE_SHAPE.group.android : 22;
 
 export function ListSection(props: {
   readonly title?: string;
@@ -19,6 +19,7 @@ export function ListSection(props: {
   /** Draws a hairline between rows, for forms. */
   readonly separated?: boolean;
 }) {
+  const panel = useCadrePanel();
   return (
     <View className="gap-2">
       {props.title ? (
@@ -39,8 +40,8 @@ export function ListSection(props: {
         </View>
       ) : null}
       <View
-        className="overflow-hidden border-continuous bg-grouped-card"
-        style={{ borderRadius: LIST_SECTION_RADIUS }}
+        className="overflow-hidden border-continuous"
+        style={{ ...panel, borderRadius: LIST_SECTION_RADIUS }}
       >
         {props.separated
           ? Children.toArray(props.children).map((row, index) => (

@@ -97,29 +97,11 @@ function isProviderEnabledForProject(
     : provider.enabled;
 }
 
-function isProjectDisabledOverride(
-  config: T3ServerConfig | null | undefined,
-  instanceId: ModelSelection["instanceId"],
-  projectId: ProjectId | null,
-): boolean {
-  if (!projectId || !config?.settings) {
-    return false;
-  }
-  return (
-    config.settings.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]
-      ?.enabled === false
-  );
-}
-
 function isDisabledForProject(
   config: T3ServerConfig | null | undefined,
   provider: T3ServerConfig["providers"][number] | undefined,
-  instanceId: ModelSelection["instanceId"],
   projectId: ProjectId | null,
 ): boolean {
-  if (isProjectDisabledOverride(config, instanceId, projectId)) {
-    return true;
-  }
   return provider !== undefined && !isProviderEnabledForProject(config, provider, projectId);
 }
 
@@ -181,7 +163,6 @@ export function findSelectedModel(
   );
 }
 
-/** Require explicit projectId or null so omissions cannot bypass project provider disablement. */
 export function isModelSelectionUnavailable(
   config: T3ServerConfig | null | undefined,
   selection: ModelSelection | null | undefined,
@@ -193,7 +174,7 @@ export function isModelSelectionUnavailable(
   const provider = config.providers.find(
     (candidate) => candidate.instanceId === selection.instanceId,
   );
-  if (isDisabledForProject(config, provider, selection.instanceId, projectId)) {
+  if (isDisabledForProject(config, provider, projectId)) {
     return true;
   }
   const driver =
@@ -236,9 +217,9 @@ export function describeUnavailableModelSelection(
       ),
     };
   }
-  return isDisabledForProject(config, provider, selection.instanceId, projectId)
+  return isDisabledForProject(config, provider, projectId)
     ? {
-        title: m(msg("Model turned off for this project")),
+        title: m(msg("Provider disabled")),
         detail: m(msg("Turn it back on from web or desktop, or choose another model.")),
       }
     : {
@@ -274,7 +255,7 @@ export function resolveSelectableModelSelection(
     return null;
   }
   if (driver === "antigravity") {
-    return isProjectDisabledOverride(config, selection.instanceId, projectId) ? null : selection;
+    return isDisabledForProject(config, provider, projectId) ? null : selection;
   }
   return provider &&
     isProviderEnabledForProject(config, provider, projectId) &&

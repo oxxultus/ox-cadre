@@ -29,8 +29,8 @@ export const THREAD_DETAILS_ITEMS = [
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
-  { id: "usage", label: msg("Usage limits"), defaultVisible: false },
-  { id: "context", label: msg("Context window"), defaultVisible: false },
+  { id: "usage", label: msg("Usage limits"), defaultVisible: true },
+  { id: "context", label: msg("Context window"), defaultVisible: true },
   {
     id: "machineLoad",
     label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
@@ -42,17 +42,12 @@ export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];
 export type ThreadDetailsVisibility = Readonly<Record<ThreadDetailsItemId, boolean>>;
 
 type ThreadDetailsItem = (typeof THREAD_DETAILS_ITEMS)[number];
-type ThreadDetailsItemSettings = Pick<
-  ClientSettings,
-  "threadDetailsItems" | "threadDetailsUsageEnabled"
->;
+type ThreadDetailsItemSettings = Pick<ClientSettings, "threadDetailsItems">;
 
 // Items split out of an older one start as that one was set, until changed here.
 const SPLIT_FROM = { repositories: "gitActions", workspace: "environment" } as const;
 
-// People who turned on the retired Labs toggle keep Usage and Context until they change them here.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
-  if (item.id === "usage" || item.id === "context") return settings.threadDetailsUsageEnabled;
   if (item.id === "repositories" || item.id === "workspace")
     return settings.threadDetailsItems[SPLIT_FROM[item.id]] ?? true;
   return item.defaultVisible;
@@ -152,9 +147,7 @@ export function isDefaultThreadDetailsOrder(order: ReadonlyArray<ThreadDetailsBl
   return order.join() === DEFAULT_BLOCK_ORDER.join();
 }
 
-/** Also clears the retired Labs flag, so Usage and Context return to off. */
 export const RESET_THREAD_DETAILS_ITEMS = {
   threadDetailsItems: {},
   threadDetailsOrder: [],
-  threadDetailsUsageEnabled: false,
 } satisfies Partial<ClientSettings>;

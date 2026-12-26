@@ -9,6 +9,7 @@ import * as NodeReadline from "node:readline";
 import * as NodeSqlite from "node:sqlite";
 import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+  applyWorkflowRunsUpdate,
   AuthStandardClientScopes,
   AuthAccessTokenType,
   CommandId,
@@ -269,9 +270,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   }else if(id===702&&result.answers.selection.answers[0]==="One"&&result.answers.text.answers[0]==="두 번째"){
     notify("item/completed",{item:{type:"agentMessage",id:"new",text:"resumed"}});
     notify("turn/completed",{turn:{id:turnId,status:"completed"}});
-  }else if(method==="thread/start"&&params.approvalPolicy==="untrusted"&&params.sandbox==="read-only"){
+  }else if(method==="thread/start"&&params.approvalPolicy==="on-request"&&params.approvalsReviewer==="user"&&params.sandbox==="read-only"){
     ok({thread:{id:threadId},model:params.model,cwd:params.cwd,sandbox:{type:"readOnly"},approvalPolicy:params.approvalPolicy,approvalsReviewer:params.approvalsReviewer});
-  }else if(method==="turn/start"&&params.effort==="high"&&params.sandboxPolicy.type==="readOnly"){
+  }else if(method==="turn/start"&&params.effort==="high"&&params.approvalPolicy==="on-request"&&params.approvalsReviewer==="user"&&params.sandboxPolicy.type==="readOnly"&&params.sandboxPolicy.networkAccess===false){
     notify("item/agentMessage/delta",{itemId:"i",delta:"early "});
     ok({turn:{id:turnId}});
     notify("turn/completed",{threadId:"foreign",turn:{id:turnId,status:"failed"}});
@@ -280,15 +281,18 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
     notify("item/completed",{item:{type:"collabAgentToolCall",id:"wait",tool:"wait",receiverThreadIds:["child"],agentsStates:{child:{status:"completed",message:"reviewed"}}}});
     notify("item/started",{item:{type:"mcpToolCall",id:"tool",server:"docs",tool:"show",arguments:{page:1},status:"inProgress"}});
     notify("item/completed",{item:{type:"mcpToolCall",id:"tool",server:"docs",tool:"show",arguments:{page:1},status:"completed",mcpAppUi:{resourceUri:"ui://docs/page"},result:{text:"ok"}}});
+    notify("item/started",{item:{type:"fileChange",id:"edit",status:"inProgress",changes:[{path:"old.rs",kind:{type:"update",move_path:"new.rs"},diff:"renamed"}]}});
+    reply({id:703,method:"item/fileChange/requestApproval",params:{threadId,turnId,itemId:"edit",reason:null,grantRoot:null}});
+  }else if(id===703&&result?.decision==="accept"){
     notify("item/completed",{item:{type:"fileChange",id:"edit",status:"completed",changes:[{path:"old.rs",kind:{type:"update",move_path:"new.rs"},diff:"renamed"}]}});
     notify("item/started",{item:{type:"commandExecution",id:"build",command:"echo running",status:"inProgress"}});
     notify("item/commandExecution/outputDelta",{itemId:"build",delta:"live"});
     reply({id:700,method:"item/commandExecution/requestApproval",params:{threadId,turnId,command:"echo test"}});
   }else if(id===700&&result?.decision==="decline"){
     notify("item/completed",{item:{type:"commandExecution",id:"build",command:"echo running",status:"completed",aggregatedOutput:"앞".repeat(9000)+"end",exitCode:0}});
-    notify("item/agentMessage/delta",{itemId:"i",delta:"declined"});
+    notify("item/agentMessage/delta",{itemId:"i",delta:"decli"});
     notify("item/completed",{item:{type:"agentMessage",id:"i",text:"early declined"}});
-    for(let i=0;i<2;i++)notify("thread/tokenUsage/updated",{tokenUsage:{total:{totalTokens:123},
+    for(let i=0;i<2;i++)notify("thread/tokenUsage/updated",{tokenUsage:{modelContextWindow:100000,total:{totalTokens:123},
       last:{inputTokens:100,cachedInputTokens:10,outputTokens:23,reasoningOutputTokens:7}}});
     notify("turn/completed",{turn:{id:turnId,status:"completed"}});
   }else reply({id,error:{code:-32601,message:"Unsupported"}});
@@ -361,6 +365,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",async 
       const names=new Set(tools.map(t=>t.name));
       if(names.size!==tools.length || names.has("t3_workflow") || !["t3_thread_launch","t3_thread_transfer","t3_project_read","schedule_task","pull_request_merge","device_open","t3_widget_set","t3_theme_set"].every(name=>names.has(name)))throw Error("Invalid Cadre tool catalog");
       const call=(name,args)=>mcp("tools/call",{name,arguments:args});
+      if(!names.has("cadre_workflow")||!(await call("cadre_workflow",{action:"start",name:"check",requestId:"test"})).isError)throw Error("Unexpected workflow grant");
       if(!(await call("t3_thread_configure",{})).structuredContent?.modelSelection)throw Error("Missing thread");
       if(!(await call("t3_mcp_server_update",{name:"denied",server:null})).isError)throw Error("Unexpected server grant");
       if(!(await call("delegate_task",{task:"child",mode:"async"})).structuredContent?.taskId)throw Error("Delegation failed");
@@ -610,7 +615,7 @@ esac
 function verifyManagedProjects(client: WsRpcProtocolClient, home: string, withAuthor: boolean) {
   return Effect.gen(function* () {
     const config = yield* client["server.getConfig"]({});
-    const root = NodePath.join(NodeFS.realpathSync(home), "rust-preview");
+    const root = NodeFS.realpathSync(home);
     expect(config.scratchWorkspaceRoot).toEqual(NodePath.join(root, "scratch"));
     expect(config.newProjectsRoot).toEqual(NodePath.join(root, "projects"));
     const create = client["projects.createNew"];
@@ -695,6 +700,164 @@ function verifyManagedProjects(client: WsRpcProtocolClient, home: string, withAu
     expect(yield* Effect.isFailure(promote({ threadId: ThreadId.make("chat-multi-turn") }))).toBe(
       true,
     );
+  });
+}
+
+function verifyWorkflows(client: WsRpcProtocolClient, httpBaseUrl: string, home: string) {
+  return Effect.gen(function* () {
+    const name = "triage";
+    const agent = {
+      kind: "agent",
+      prompt: "test",
+      modelSelection: { instanceId: "devReplay", model: "multi-turn" },
+      after: [],
+    };
+    const steps = [
+      { ...agent, id: "a", name: "Review" },
+      { ...agent, id: "b", name: "Checks" },
+      {
+        id: "c",
+        name: "Gate",
+        kind: "ask",
+        after: ["a", "b"],
+        prompt: "Ship?",
+        choices: ["yes", "no"],
+      },
+      {
+        id: "d",
+        name: "Release",
+        kind: "step",
+        after: ["c"],
+        when: { step: "c", equals: "yes" },
+        prompt: "Approved",
+      },
+      {
+        id: "e",
+        name: "Stop",
+        kind: "step",
+        after: ["c"],
+        when: { step: "c", equals: "no" },
+        prompt: "Stopped",
+      },
+    ];
+    const flow = { title: "Triage", projectId: "new-local", trigger: { type: "manual" }, steps };
+    const save = (source: unknown) =>
+      client["workflows.saveDefinition"]({ name, source: JSON.stringify(source) });
+    expect(
+      (yield* save({ ...flow, steps: [{ ...agent, id: "a", name: "Loop", after: ["a"] }] }))
+        .changed,
+    ).toBe(false);
+    expect(yield* save(flow)).toEqual({ changed: true, problems: [] });
+    expect((yield* client["workflows.getDefinition"]({})).files[0]?.name).toBe(name);
+    const start = () => client["workflows.start"]({ name, requestId: "manual-id" });
+    const { runId } = yield* start();
+    expect(yield* start()).toEqual({ runId });
+    const wait = (id: string) =>
+      client["workflows.subscribe"]({}).pipe(
+        Stream.filter(
+          (s) => !("_tag" in s) && s.runs.some((r) => r.runId === id && r.status !== "running"),
+        ),
+        Stream.runHead,
+        Effect.andThen(client["workflows.get"]({ runId: id })),
+      );
+    const gate = yield* wait(runId);
+    expect(gate.steps.map((s) => [s.name, s.status, s.detail])).toEqual([
+      ["Review", "completed", null],
+      ["Checks", "completed", null],
+      ["Gate", "running", null],
+    ]);
+    expect(gate.steps[0]?.threadId).toBeTruthy();
+    expect(gate.steps[1]?.threadId).not.toBe(gate.steps[0]?.threadId);
+    expect(gate.questions?.[0]?.name).toBe("Gate");
+    const count = Option.getOrThrow(yield* Stream.runHead(client["workflows.counts"]({})));
+    expect(count.needsYou).toBe(1);
+    const answer = (choice: string) => client["workflows.answer"]({ runId, name: "Gate", choice });
+    expect(yield* Effect.isFailure(answer("unknown"))).toBe(true);
+    const [initial, ...updates] = yield* client["workflows.subscribe"]({ changes: true }).pipe(
+      Stream.tap((frame) =>
+        frame.questions.some((q) => q.runId === runId) ? answer("yes") : Effect.void,
+      ),
+      Stream.takeUntil((frame) =>
+        frame.runs.some((r) => r.runId === runId && r.status === "completed"),
+      ),
+      Stream.runCollect,
+    );
+    expect(initial).not.toHaveProperty("_tag");
+    expect(updates[0]).toMatchObject({
+      _tag: "changed",
+      runs: [{ runId }],
+      closed: [{ runId, name: "Gate" }],
+    });
+    const fresh = Option.getOrThrow(yield* Stream.runHead(client["workflows.subscribe"]({})));
+    expect(
+      updates.reduce(applyWorkflowRunsUpdate, applyWorkflowRunsUpdate(undefined, initial!)),
+    ).toEqual(fresh);
+    expect(yield* Effect.isFailure(answer("no"))).toBe(true);
+    const done = yield* wait(runId);
+    expect(done.run.status).toBe("completed");
+    expect(done.steps.map((s) => s.name)).toEqual(["Review", "Checks", "Gate", "Release"]);
+    expect(
+      (yield* save({
+        ...flow,
+        trigger: { type: "issues" },
+        steps: [{ id: "a", kind: "sleep", seconds: 600, name: "Wait" }],
+      })).changed,
+    ).toBe(true);
+    const old = yield* client["workflows.hook"]({ name });
+    const rotated = yield* client["workflows.hook"]({ name, rotate: true });
+    const http = yield* HttpClient.HttpClient;
+    const url = "https://github.com/owner/repo/issues/51";
+    const post = (path: string) =>
+      http.post(httpBaseUrl + path, {
+        body: HttpBody.text(
+          JSON.stringify({ issue: { html_url: url, title: "issue" }, action: "opened" }),
+          "application/json",
+        ),
+        headers: { "x-github-delivery": "unique", "x-github-event": "issues" },
+      });
+    expect((yield* post(old.path)).status).toBe(404);
+    expect((yield* post(rotated.path)).status).toBe(202);
+    expect((yield* post(rotated.path)).status).toBe(202);
+    const related = yield* client["workflows.about"]({ subject: url });
+    expect(related.runs).toHaveLength(1);
+    const liveId = related.runs[0]!.runId;
+    expect((yield* wait(liveId)).run.status).toBe("waiting");
+    yield* client["workflows.cancel"]({ runId: liveId });
+    expect((yield* client["workflows.get"]({ runId: liveId })).run.status).toBe("cancelled");
+    expect((yield* client["workflows.deleteDefinition"]({ name })).changed).toBe(true);
+    expect((yield* client["workflows.get"]({ runId })).run.status).toBe("completed");
+
+    expect(
+      yield* Effect.isFailure(
+        client["orchestration.getWorkflowScript"]({
+          threadId: ThreadId.make("queued-multi-turn"),
+          scriptPath: "../other.js",
+        }),
+      ),
+    ).toBe(true);
+    const root = NodePath.join(home, ".claude", "projects");
+    NodeFS.mkdirSync(root, { recursive: true });
+    const scriptPath = NodePath.join(NodeFS.realpathSync(root), "flow.js");
+    NodeFS.writeFileSync(scriptPath, "// test");
+    expect(
+      yield* client["orchestration.getWorkflowScript"]({
+        threadId: ThreadId.make("queued-multi-turn"),
+        scriptPath,
+      }),
+    ).toEqual({ scriptPath, contents: "// test", truncated: false });
+    const invalid = {
+      ...agent,
+      modelSelection: { instanceId: "missing", model: "no-such-agent" },
+      retries: 1,
+      id: "a",
+      name: "Retry",
+    };
+    expect((yield* save({ ...flow, steps: [invalid] })).changed).toBe(true);
+    const failed = (yield* client["workflows.start"]({ name, requestId: "fail" })).runId;
+    expect((yield* wait(failed)).steps[0]).toMatchObject({ status: "failed", attempts: 2 });
+    yield* client["workflows.resume"]({ runId: failed });
+    expect((yield* wait(failed)).steps[0]).toMatchObject({ status: "failed", attempts: 3 });
+    yield* client["workflows.cancel"]({ runId: failed });
   });
 }
 
@@ -1117,7 +1280,9 @@ function verifyQueue(client: WsRpcProtocolClient, home: string) {
       expect(end.runtimeRequests[0]).toMatchObject(
         choice === "interrupt" ? { status: "cancelled" } : { status: "resolved", decision: choice },
       );
-      expect(end.nodes[0]?.status).toBe(choice === "interrupt" ? "cancelled" : "completed");
+      expect(end.nodes.find((node) => node.id === end.runtimeRequests[0]?.nodeId)?.status).toBe(
+        choice === "interrupt" ? "cancelled" : "completed",
+      );
       if (choice === "accept") expect(end.runs[0]?.status).toBe("completed");
       expect(
         yield* Effect.isFailure(
@@ -1762,7 +1927,7 @@ function verifyGit(
     ).toBe("keep");
     expect(
       yield* Effect.isFailure(
-        client["projects.readFile"]({ cwd: home, relativePath: "rust-preview/workspace.sqlite" }),
+        client["projects.readFile"]({ cwd: home, relativePath: ".cadre/data/workspace.sqlite" }),
       ),
     ).toBe(true);
     const remove = { cwd, path: worktree.path };
@@ -3647,16 +3812,11 @@ function verifyProvider(
       })).counts,
     ).toEqual([]);
     const visitTime = "2026-03-01T00:00:00.000Z";
-    const group = {
-      id: "g",
-      name: "설계",
-      icon: { kind: "lucide", name: "folder", color: "blue" },
-    } as const;
     const changes = [
       { type: "thread.visit", visitedAt: visitTime, opened: true, searchQuery: "Cadre" },
       { type: "thread.visit", visitedAt: "2026-01-01T00:00:00.000Z" },
       { type: "thread.tag.set", tag: "개발", tagged: true },
-      { type: "thread.group.set", group, expectedGroup: null },
+      { type: "thread.metadata.update", threadColor: "blue" },
     ] as const;
     for (const [i, command] of changes.entries()) {
       yield* dispatch({ ...command, threadId, commandId: CommandId.make("organize-" + i) });
@@ -3666,7 +3826,7 @@ function verifyProvider(
         Effect.map((result) => result.threads[0]!),
       );
     expect(yield* family()).toMatchObject({
-      group,
+      threadColor: "blue",
       tags: ["개발"],
       opens: { score: 1, picks: [{ query: "cadre" }] },
       lastVisitedAt: DateTime.makeUnsafe(visitTime),
@@ -3677,7 +3837,7 @@ function verifyProvider(
         dispatch({
           type: "thread.group.set",
           threadId,
-          commandId: CommandId.make("stale-group"),
+          commandId: CommandId.make("removed-group-command"),
           expectedGroup: null,
           group: null,
         }),
@@ -3704,6 +3864,19 @@ function verifyProvider(
       expect(yield* Effect.isFailure(Stream.runHead(client["terminal.observe"](terminalKey)))).toBe(
         true,
       );
+      expect(yield* Effect.isFailure(client["terminal.open"]({ ...terminalKey, cwd: home }))).toBe(
+        true,
+      );
+    }
+    const archived = yield* client["orchestration.getArchivedShellSnapshot"]({});
+    expect(archived.threads.some((t) => t.id === threadId)).toBe(true);
+    yield* dispatch({
+      type: "thread.unsettle",
+      reason: "user",
+      threadId,
+      commandId: CommandId.make("thread.unsettle"),
+    });
+    if (supportsPty) {
       const next = yield* client["terminal.open"]({
         ...terminalKey,
         cwd: home,
@@ -3713,14 +3886,7 @@ function verifyProvider(
       expect((yield* client["terminal.open"]({ ...terminalKey, cwd: home })).pid).toBe(next.pid);
       yield* client["terminal.close"]({ ...terminalKey, deleteHistory: true });
     }
-    const older = yield* client["orchestration.getOlderSettledThreads"]({
-      before: { settledAt: "2099-01-01T00:00:00.000Z" },
-      limit: 5,
-      projectIds: [projectId],
-    });
-    expect(older.threads).toMatchObject([{ id: threadId, settledOverride: "settled" }]);
     const update = [
-      { type: "thread.unsettle", reason: "user" },
       { type: "thread.active.reorder", orderKey: "a" },
       { type: "thread.snooze", snoozedUntil: "2099-01-01T00:00:00.000Z" },
       { type: "thread.unsnooze", reason: "user" },
@@ -3740,7 +3906,7 @@ function verifyProvider(
       { type: "thread.unpin" },
       { type: "thread.mark-unread" },
       { type: "thread.tag.set", tag: "개발", tagged: false },
-      { type: "thread.group.set", group: null, expectedGroup: group },
+      { type: "thread.metadata.update", threadColor: null },
     ] as const) {
       yield* dispatch({ ...command, threadId, commandId: CommandId.make("reset-" + command.type) });
     }
@@ -3755,7 +3921,7 @@ function verifyProvider(
       ),
     ).toBe(true);
     const after = yield* family();
-    expect(after).toMatchObject({ tags: [], group: null, pinnedAt: null, pinOrderKey: null });
+    expect(after).toMatchObject({ tags: [], threadColor: null, pinnedAt: null, pinOrderKey: null });
     expect(DateTime.toEpochMillis(after.lastVisitedAt!)).toBe(
       DateTime.toEpochMillis(after.latestRunCompletedAt!) - 1,
     );
@@ -3947,7 +4113,23 @@ function verifyProvider(
           client["orchestration.subscribePromptSuggestion"]({ threadId: other.threadId }),
         ).pipe(Effect.map(Option.getOrThrow));
       expect(yield* suggestion()).toEqual({ runId: otherView.runs[0]?.id, text: "다음 단계" });
-      yield* client["server.updateSettings"]({ patch: { promptSuggestionsEnabled: false } });
+      const title = { instanceId: second, model: "multi-turn" };
+      const prediction = { instanceId: agent, model: "multi-turn" };
+      yield* client["server.updateSettings"]({
+        patch: { textGenerationModelSelection: title, promptSuggestionModelSelection: prediction },
+      });
+      expect(yield* suggestion()).toBeNull();
+      expect(yield* client["server.getSettings"]({})).toMatchObject({
+        textGenerationModelSelection: title,
+        promptSuggestionModelSelection: prediction,
+      });
+      yield* client["server.updateSettings"]({
+        patch: { promptSuggestionModelSelection: null, promptSuggestionsEnabled: false },
+      });
+      expect(yield* client["server.getSettings"]({})).toMatchObject({
+        textGenerationModelSelection: title,
+        promptSuggestionModelSelection: null,
+      });
       expect(yield* suggestion()).toBeNull();
       expect(otherView.turnItems.filter((i) => i.type === "dynamic_tool")).toMatchObject([
         { toolName: "Query", status: "completed", input: { page: 1 }, output: "ok" },
@@ -4243,7 +4425,13 @@ function verifyProvider(
         );
         const steered = yield* client["orchestration.getThreadProjection"](steerThread);
         expect(steered.runs.slice(1).map((r) => r.status)).toEqual(["cancelled", "cancelled"]);
-        expect(steered.messages.find((m) => m.role === "assistant")?.text).toBe("waiting received");
+        expect(steered.messages.map((m) => m.text)).toEqual([
+          "wait-for-steering",
+          "waiting ",
+          "inline-steer",
+          "follow-steer",
+          "received",
+        ]);
         expect(
           steered.turnItems.find((i) => i.type === "user_message" && i.text === "follow-steer"),
         ).toMatchObject({ inputIntent: "steer", runId: promote.targetRunId });
@@ -4270,8 +4458,27 @@ function verifyProvider(
             Stream.runDrain,
           );
         yield* waitForRequest();
+        const edit = yield* client["orchestration.getThreadProjection"](target);
+        expect(edit.providerTurns).toContainEqual(
+          expect.objectContaining({
+            runAttemptId: edit.runs.at(-1)?.activeAttemptId,
+            status: "running",
+          }),
+        );
+        expect(edit.turnItems.find((item) => item.type === "approval_request")).toMatchObject({
+          requestKind: "file-change",
+          prompt: expect.stringMatching(/old\.rs.*new\.rs/),
+        });
+        yield* dispatch({
+          ...target,
+          type: "runtime-request.respond",
+          commandId: CommandId.make("accept-native-edit"),
+          requestId: edit.runtimeRequests.find((r) => r.status === "pending")!.id,
+          decision: "accept",
+        });
+        yield* waitForRequest();
         const pendingNative = yield* client["orchestration.getThreadProjection"](target);
-        const prompt = pendingNative.runtimeRequests[0]!;
+        const prompt = pendingNative.runtimeRequests.find((r) => r.status === "pending")!;
         const mode = {
           type: "thread.runtime-mode.set",
           ...target,
@@ -4322,9 +4529,13 @@ function verifyProvider(
         expect(frames.at(-1)?.text.includes("�")).toBe(false);
         expect(yield* Stream.runCollect(log())).toEqual([frames.at(-1)]);
         yield* waitForTurn(native.threadId, 1);
-        expect((yield* client["orchestration.getThreadProjection"](target)).messages[1]?.text).toBe(
-          "early declined",
-        );
+        const completed = yield* client["orchestration.getThreadProjection"](target);
+        expect(completed.messages[1]?.text).toBe("early declined");
+        expect(completed.providerTurns.at(-1)).toMatchObject({
+          status: "completed",
+          tokenUsage: { usedTokens: 123, maxTokens: 100000 },
+          turnTokenUsage: { inputTokens: 100, outputTokens: 23, cachedInputTokens: 10 },
+        });
         expect(yield* client["provider.uploadFeedback"]({ ...target, reason: "fixture" })).toEqual({
           feedbackId: "feedback-fixture",
         });
@@ -4469,17 +4680,13 @@ function verifyProvider(
           toolOverrides: { skills: { project: false, thread: true } },
         } as const;
         yield* dispatch(skillChange);
-        expect((yield* tools(target)).skills).toEqual([
-          { name: "off", providers: [instanceId], settingsEnabled: false, enabled: false },
-          { name: "project", providers: [instanceId], settingsEnabled: true, enabled: false },
-          { name: "thread", providers: [instanceId], settingsEnabled: false, enabled: true },
-        ]);
+        // A provider's skills/list is discovery only until a skill is registered in Cadre.
+        expect((yield* tools(target)).skills).toEqual([]);
         expect((yield* tools({ projectId })).skills).toEqual([]);
-        expect((yield* tools({ projectId: projectHistory })).skills.map((s) => s.enabled)).toEqual([
-          false,
-          true,
-          false,
-        ]);
+        expect((yield* tools({ projectId: projectHistory })).skills).toEqual([]);
+        expect(
+          (yield* client["orchestration.getThreadProjection"](target)).thread.toolOverrides,
+        ).toEqual(skillChange.toolOverrides);
         yield* dispatch(mode);
         const change = {
           ...followUp,
@@ -5032,8 +5239,9 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
           ),
           (dir) => Effect.sync(() => dir.remove()),
         );
-        const dir = NodePath.join(home.path, "rust-preview");
-        NodeFS.mkdirSync(dir);
+        const cadreHome = NodePath.join(home.path, ".cadre");
+        const dir = NodePath.join(cadreHome, "data");
+        NodeFS.mkdirSync(dir, { recursive: true });
         const file = NodePath.join(dir, "statev2.sqlite");
         seedSnapshot(file);
         const agents = NodePath.join(home.path, "agents.json");
@@ -5115,7 +5323,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                   binary!,
                   [
                     "--home-dir",
-                    home.path,
+                    cadreHome,
                     "--bootstrap-stdin",
                     ...(editable
                       ? [
@@ -5345,6 +5553,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
               if (mode === "queue") {
                 yield* verifyQueue(client, home.path);
                 yield* verifySchedules(client, httpBaseUrl);
+                yield* verifyWorkflows(client, httpBaseUrl, home.path);
                 return url;
               }
               if (checkpoint) {
@@ -5481,6 +5690,20 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                 v2Project.id,
               );
               if (!editable) {
+                expect(
+                  Option.getOrThrow(yield* Stream.runHead(client["workflows.counts"]({}))),
+                ).toMatchObject({ active: 0, total: 0, needsYou: 0 });
+                expect(
+                  yield* Effect.isFailure(
+                    client["workflows.start"]({ name: "flow", requestId: "blocked" }),
+                  ),
+                ).toBe(true);
+                expect(
+                  yield* Effect.isFailure(
+                    client["workflows.saveDefinition"]({ name: "flow", source: "{}" }),
+                  ),
+                ).toBe(true);
+
                 expect(
                   Option.getOrThrow(yield* Stream.runHead(client["scheduledTasks.subscribe"]({})))
                     .tasks,
@@ -5717,7 +5940,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
               expect(untracked.scripts).toEqual([]);
               expect(NodeFS.existsSync(dir)).toBe(true);
               yield* verifyProvider(client, home.path, projectId, discover, httpBaseUrl);
-              if (supportsGit) yield* verifyManagedProjects(client, home.path, discover);
+              if (supportsGit) yield* verifyManagedProjects(client, cadreHome, discover);
               if (discover) return url;
               if (supportsPty) yield* verifyTerminal(client, home.path);
 
@@ -5756,14 +5979,14 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
             saved.prepare("SELECT count(*) AS n FROM orchestration_v2_command_receipts").get()?.n,
           ).toBe(
             mode === "queue"
-              ? 21
+              ? 23
               : checkpoint
                 ? 7
                 : gitMode
                   ? 17
                   : 26 +
                     (discover ? 19 : 0) +
-                    (discover && supportsPty ? 16 : 0) +
+                    (discover && supportsPty ? 17 : 0) +
                     (supportsGit ? 1 : 0),
           );
           expect(

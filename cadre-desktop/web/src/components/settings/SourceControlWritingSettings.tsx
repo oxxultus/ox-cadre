@@ -76,7 +76,8 @@ export function SourceControlWritingSettingsSection() {
   const updateSettings = useUpdateScopedSettings();
   const mixedReviewGuidesEnabled = useScopedSettingsMixed(["reviewGuidesEnabled"]);
   const navigate = useNavigate();
-  const { environment, connectedEnvironments, targets, target } = useSettingsScope();
+  const { environment, connectedEnvironments, targets, target, scope } = useSettingsScope();
+  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
@@ -330,22 +331,25 @@ export function SourceControlWritingSettingsSection() {
         ) : null}
       </SettingsRow>
 
-      <SettingsRow
-        serverScoped
-        settingKeys={["reviewGuidesEnabled"]}
-        mixed={mixedReviewGuidesEnabled}
-        {...setting("review-guides")}
-        description={gt`Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.`}
-        control={
-          <Switch
-            mixed={mixedReviewGuidesEnabled}
-            checked={mixedReviewGuidesEnabled ? false : settings.reviewGuidesEnabled}
-            onCheckedChange={(checked) => updateSettings({ reviewGuidesEnabled: Boolean(checked) })}
-            aria-label={gt`Review guides`}
-          />
-        }
-      />
-
+      {!isProjectScope && (
+        <SettingsRow
+          serverScoped
+          settingKeys={["reviewGuidesEnabled"]}
+          mixed={mixedReviewGuidesEnabled}
+          {...setting("review-guides")}
+          description={gt`Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.`}
+          control={
+            <Switch
+              mixed={mixedReviewGuidesEnabled}
+              checked={mixedReviewGuidesEnabled ? false : settings.reviewGuidesEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ reviewGuidesEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Review guides`}
+            />
+          }
+        />
+      )}
       {settings.reviewGuidesEnabled || mixedReviewGuidesEnabled ? (
         <>
           <SettingsRow
@@ -552,7 +556,7 @@ export function SourceControlWritingSettingsSection() {
           serverScoped
           settingKeys={["sourceControlWriterModelSelection"]}
           {...setting("source-control-writer-model")}
-          description={gt`Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.`}
+          description={gt`Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the chat title model configured for this environment.`}
           control={
             !hasServerTargets ? (
               <span className="text-sm text-muted-foreground">

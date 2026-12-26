@@ -152,7 +152,7 @@ function Bar(props: {
 function PreviewPane(props: { readonly tokens: Theme }) {
   const t = props.tokens;
   return (
-    <View layout={{ flex: 1 }} style={{ background: t.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: t.canvas }}>
       <View
         layout={{ height: 18, flexDirection: "row", alignItems: "center", gap: 3, padding: 4 }}
         style={{ background: t.card }}
@@ -188,8 +188,8 @@ function ModeCard(props: {
       onPress={() => void savePreferences({ theme: props.mode })}
       layout={{ flex: 1, gap: 8, padding: 8, borderWidth: props.selected ? 2 : 1 }}
       style={{
-        background: props.selected ? theme.subtle : theme.groupedCard,
-        borderColor: props.selected ? theme.primary : theme.border,
+        background: props.selected ? theme.subtle : theme.panel.background,
+        borderColor: props.selected ? theme.primary : theme.panel.borderColor,
         cornerRadius: 24,
       }}
     >
@@ -330,7 +330,7 @@ function ThemeCard(props: {
         paddingRight: 8,
         borderWidth: 1,
       }}
-      style={{ background: theme.groupedCard, borderColor: theme.border, cornerRadius: 24 }}
+      style={{ ...theme.panel, cornerRadius: 24 }}
     >
       <View layout={{ flexDirection: "row", justifyContent: "center", gap: 8 }}>
         <Orb

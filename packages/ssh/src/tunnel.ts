@@ -703,8 +703,8 @@ const REMOTE_LAUNCH_SCRIPT = `set -eu
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
 STATE_DIR="$HOME/.cadre/ssh-launch/$STATE_KEY"
-DEFAULT_SERVER_HOME="$HOME/.cadre-rust-preview"
-DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/rust-preview/server-runtime.json"
+DEFAULT_SERVER_HOME="$HOME/.cadre"
+DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/data/server-runtime.json"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
 MANAGED_FILE="$STATE_DIR/managed"
@@ -1091,7 +1091,7 @@ exit 0
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
 STATE_DIR="$HOME/.cadre/ssh-launch/@@T3_STATE_KEY@@"
-DEFAULT_SERVER_HOME="$HOME/.cadre-rust-preview"
+DEFAULT_SERVER_HOME="$HOME/.cadre"
 RUNNER_FILE="$STATE_DIR/run-cadre.sh"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"

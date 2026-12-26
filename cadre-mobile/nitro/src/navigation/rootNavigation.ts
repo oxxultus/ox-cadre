@@ -1,3 +1,6 @@
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
+import { selectForgeList } from "../features/forge/forgeList.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   EnvironmentId,
@@ -416,6 +419,29 @@ export function openAppLink(link: AppLink): void {
         );
       }
       return;
+    case "workflows":
+      selectForgeList("workflows");
+      container.navigate("Tabs", {
+        screen: hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
+      });
+      return;
+    case "workflow-run": {
+      const params = {
+        environmentId: EnvironmentId.make(link.environmentId),
+        runId: link.runId,
+        title: m(msg("Workflow")),
+      };
+      showDetailInTab(
+        hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
+        { name: "WorkflowRun", params },
+        [],
+        (route) =>
+          route.name === "WorkflowRun" &&
+          routeParams(route).environmentId === link.environmentId &&
+          routeParams(route).runId === link.runId,
+      );
+      return;
+    }
     case "new-chat":
       beginNewChat();
       if (link.promptSearch) {

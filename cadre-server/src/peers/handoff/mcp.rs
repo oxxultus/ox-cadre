@@ -116,7 +116,7 @@ fn invoke(app: App, headers: HeaderMap, session: Uuid, params: Value) -> Result<
                     .context("Invalid mode")
             };
             let granted = modes[rank(&access)?.min(rank(ceiling)?).min(rank(requested)?)];
-            receive::receive(&app, request, session, granted, "T3 Code", None)
+            receive::receive(&app, request, session, granted, "Cadre", None)
         }
         _ => anyhow::bail!("Unknown tool"),
     }

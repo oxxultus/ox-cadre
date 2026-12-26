@@ -1,15 +1,18 @@
-import { useCadreIcon } from "../hooks/useCadreIcon";
+import { cadreFace, cadreEyes } from "@t3tools/client-runtime/cadre-mark";
+import "./CadreMark.css";
 
-export function CadreMark({ className }: { className?: string }) {
-  const [icon] = useCadreIcon();
+export function CadreMark({ className }: { className?: string | undefined }) {
   return (
-    <img
-      src={`/app-icons/${icon}.png`}
-      alt=""
+    <svg
       aria-hidden="true"
-      draggable={false}
+      focusable="false"
+      viewBox="0 0 64 40"
       className={className}
-    />
+      data-cadre-mark=""
+    >
+      <path d={cadreFace} className="fill-foreground" />
+      <path d={cadreEyes} className="fill-background" />
+    </svg>
   );
 }
 

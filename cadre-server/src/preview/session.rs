@@ -8,9 +8,37 @@ use axum::{body::Bytes, extract::ws::Message};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{collections::HashMap, path::PathBuf, sync::Weak, time::Duration};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 mod recording;
 const DOWNLOAD_LIMIT: u64 = 64 * 1024 * 1024;
+const STILL_QUALITY: u32 = 82;
+const MAX_RETINA_AREA: u32 = 1920 * 1080;
+const FRAME_INTERVAL: Duration = Duration::from_millis(42);
+const SETTLE: Duration = Duration::from_millis(200);
+const BURST: Duration = Duration::from_millis(300);
+
+#[derive(Default)]
+struct Motion {
+    last_three: [Option<Instant>; 3],
+    settle: Option<Instant>,
+}
+impl Motion {
+    fn frame(&mut self, now: Instant) -> bool {
+        if self.settle.is_some() {
+            self.settle = Some(now + SETTLE);
+            return false;
+        }
+        if self.last_three[0].is_some_and(|first| now.duration_since(first) <= BURST) {
+            self.last_three = [None; 3];
+            self.settle = Some(now + SETTLE);
+            return true;
+        }
+        self.last_three.rotate_left(1);
+        self.last_three[2] = Some(now);
+        false
+    }
+}
 struct Tab {
     app: Weak<Server>,
     id: String,
@@ -21,7 +49,12 @@ struct Tab {
     viewport: Value,
     width: u32,
     height: u32,
-    cap: Option<(u32, u32)>,
+    cap: Option<(u32, u32, u32)>,
+    motion: Motion,
+    refresh: Option<Instant>,
+    still: Option<u64>,
+    pending_acks: std::collections::VecDeque<u64>,
+    next_ack: Instant,
     dialog: Value,
     chooser: Option<(String, i64, bool)>,
     downloads: HashMap<String, (String, u64)>,
@@ -84,6 +117,11 @@ pub(super) async fn run(
         width: 1280,
         height: 800,
         cap: None,
+        motion: Motion::default(),
+        refresh: None,
+        still: None,
+        pending_acks: Default::default(),
+        next_ack: Instant::now(),
         dialog: Value::Null,
         chooser: None,
         downloads: HashMap::new(),
@@ -116,14 +154,31 @@ impl Tab {
         if let Some(url) = initial {
             self.navigate(url).await?
         }
-        let mut idle = tokio::time::Instant::now();
+        let mut idle = Instant::now();
         loop {
+            let deadline = self.motion.settle;
+            let refresh = self.refresh;
             tokio::select! {
+                _=tokio::time::sleep_until(refresh.unwrap_or(idle)), if refresh.is_some() => {
+                    self.refresh=None;
+                    if self.hidpi() && self.dialog.is_null() {
+                        self.still=Some(self.browser.send("Page.captureScreenshot",json!({"format":"jpeg","quality":STILL_QUALITY,"captureBeyondViewport":false})).await?);
+                    }
+                }
+                _=tokio::time::sleep_until(self.next_ack), if !self.pending_acks.is_empty() => {
+                    if let Some(id)=self.pending_acks.pop_front() {
+                        self.ack(id).await?;
+                    }
+                }
+                _=tokio::time::sleep_until(deadline.unwrap_or(idle)), if deadline.is_some() => {
+                    self.motion=Motion::default();
+                    self.cast().await?;
+                }
                 _=tokio::time::sleep_until(idle+Duration::from_secs(120)),if self.viewers.is_empty()=>return Ok(()),
                 item=rx.recv()=>{
                     let Some(item)=item else{return Ok(())};
                     self.receive(item).await?;
-                    if self.viewers.is_empty(){idle=tokio::time::Instant::now()}
+                    if self.viewers.is_empty(){idle=Instant::now()}
                 }
                 event=self.browser.next()=>self.handle(event?).await?
             }
@@ -161,6 +216,36 @@ impl Tab {
         }
         self.status()
     }
+    fn scale(&self) -> u32 {
+        if self.width.saturating_mul(self.height) <= MAX_RETINA_AREA {
+            2
+        } else {
+            1
+        }
+    }
+    fn hidpi(&self) -> bool {
+        self.cap
+            .is_some_and(|(w, h, _)| w >= 2 * self.width && h >= 2 * self.height)
+    }
+    // Restarting a screencast on a static page need not produce a frame.
+    // A newer frame, resize or pause invalidates the outstanding still.
+    fn arm_refresh(&mut self) {
+        self.still = None;
+        self.refresh = self.hidpi().then(|| Instant::now() + SETTLE);
+    }
+    fn publish(&mut self, frame: Bytes) {
+        for viewer in self.viewers.values_mut() {
+            viewer.frame(&frame)
+        }
+        self.current = Some(frame);
+    }
+    async fn ack(&mut self, id: u64) -> Result<()> {
+        self.browser
+            .send("Page.screencastFrameAck", json!({"sessionId":id}))
+            .await?;
+        self.next_ack = Instant::now() + FRAME_INTERVAL;
+        Ok(())
+    }
     async fn cast(&mut self) -> Result<()> {
         let cap = self
             .viewers
@@ -173,15 +258,30 @@ impl Tab {
                     .map(|_| (self.width.min(1920), self.height.min(1080))),
             )
             .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)));
+        if cap.is_none() || self.recording.is_some() {
+            self.motion = Motion::default();
+        }
+        let cap = cap.map(|(w, h)| {
+            let moving = self.motion.settle.is_some();
+            let scale = if moving { 1 } else { self.scale() };
+            let quality = if moving { 50 } else { STILL_QUALITY };
+            (
+                w.min(self.width * scale),
+                h.min(self.height * scale),
+                quality,
+            )
+        });
         if cap == self.cap {
             return Ok(());
         }
         if self.cap.is_some() {
             self.browser.send("Page.stopScreencast", json!({})).await?;
+            self.pending_acks.clear();
         }
         self.cap = cap;
-        if let Some((width, height)) = cap {
-            self.browser.send("Page.startScreencast",json!({"format":"jpeg","quality":72,"maxWidth":width,"maxHeight":height,"everyNthFrame":1})).await?;
+        self.arm_refresh();
+        if let Some((width, height, quality)) = cap {
+            self.browser.send("Page.startScreencast",json!({"format":"jpeg","quality":quality,"maxWidth":width,"maxHeight":height,"everyNthFrame":1})).await?;
         }
         Ok(())
     }
@@ -197,8 +297,11 @@ impl Tab {
         } else {
             h.clamp(240, 2160)
         };
-        self.browser.send("Emulation.setDeviceMetricsOverride",json!({"width":self.width,"height":self.height,"deviceScaleFactor":1,"mobile":self.viewport["_tag"]=="preset"})).await?;
+        self.browser.send("Emulation.setDeviceMetricsOverride",json!({"width":self.width,"height":self.height,"deviceScaleFactor":self.scale(),"mobile":self.viewport["_tag"]=="preset"})).await?;
         self.broadcast(&json!({"type":"viewport","width":self.width,"height":self.height}));
+        self.motion = Motion::default();
+        self.cast().await?;
+        self.arm_refresh();
         Ok(())
     }
     async fn receive(&mut self, event: Action) -> Result<()> {
@@ -378,6 +481,13 @@ impl Tab {
                 }
                 let mut data = json!({"type":action,"x":x,"y":y,"modifiers":modifiers});
                 if kind == "wheel" {
+                    if self.cap.is_some() && self.recording.is_none() {
+                        let moving = self.motion.settle.is_some();
+                        self.motion.settle = Some(Instant::now() + SETTLE);
+                        if !moving {
+                            self.cast().await?;
+                        }
+                    }
                     data["deltaX"] = v["deltaX"].clone();
                     data["deltaY"] = v["deltaY"].clone();
                 } else {
@@ -512,25 +622,45 @@ impl Tab {
                 }
             }
             Some("Page.screencastFrame") => {
-                self.browser
-                    .send(
-                        "Page.screencastFrameAck",
-                        json!({"sessionId":p["sessionId"]}),
-                    )
-                    .await?;
+                let Some(id) = p["sessionId"].as_u64() else {
+                    return Ok(());
+                };
+                // Delay Chromium's next frame, never the input loop. Chromium has at most three frames in flight.
+                if self.motion.settle.is_some()
+                    && Instant::now() < self.next_ack
+                    && self.pending_acks.len() < 3
+                {
+                    self.pending_acks.push_back(id);
+                } else {
+                    self.ack(id).await?;
+                }
+                if self.cap.is_none() {
+                    return Ok(());
+                }
                 if let Some(data) = p["data"].as_str()
                     && let Ok(frame) = STANDARD.decode(data)
                 {
                     let frame = Bytes::from(frame);
-                    for viewer in self.viewers.values_mut() {
-                        viewer.frame(&frame)
+                    if self.current.as_ref() == Some(&frame) {
+                        return Ok(());
                     }
-                    self.current = Some(frame);
+                    self.still = None;
+                    self.refresh = None;
+                    self.publish(frame);
+                    if self.cap.is_some()
+                        && self.recording.is_none()
+                        && self.motion.frame(Instant::now())
+                    {
+                        self.cast().await?;
+                    }
                 }
             }
             Some(
                 "Page.loadEventFired" | "Page.navigatedWithinDocument" | "Page.frameNavigated",
             ) => {
+                if event["method"] == "Page.loadEventFired" {
+                    self.arm_refresh();
+                }
                 if self.moved == 0 {
                     self.history = self
                         .browser
@@ -590,6 +720,15 @@ impl Tab {
                         let frame = json!({"type":"download","id":guid,"fileName":name,"sizeBytes":received});
                         self.broadcast(&frame)
                     }
+                }
+            }
+            _ if self.still.is_some_and(|id| event["id"] == id) => {
+                self.still = None;
+                if let Some(data) = event["result"]["data"].as_str()
+                    && let Ok(frame) = STANDARD.decode(data)
+                    && self.current.as_deref() != Some(frame.as_slice())
+                {
+                    self.publish(Bytes::from(frame));
                 }
             }
             _ if event["id"] == self.history => {

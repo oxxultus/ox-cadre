@@ -1,8 +1,8 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
-const FALLBACK_TRIAGE_COMMAND = "cadre triage";
-const DOWNLOAD_URL = "https://t3.codes/download";
-const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
+const FALLBACK_TRIAGE_COMMAND = "cadre doctor";
+const DOWNLOAD_URL = "https://github.com/oxxultus/ox-cadre/releases";
+const ISSUE_URL = "https://github.com/oxxultus/ox-cadre/issues/new";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
@@ -31,8 +31,8 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
     if (state?.launcherPath) {
       // In WSL-only mode onPath describes the distro, not the host shell this command is pasted into.
       return state.onPath && state.wslDistro === undefined
-        ? "t3 triage"
-        : `${launcherCommand(state.launcherPath)} triage`;
+        ? FALLBACK_TRIAGE_COMMAND
+        : `${launcherCommand(state.launcherPath)} doctor`;
     }
   } catch (error) {
     console.warn("Could not read the desktop CLI state.", error);
@@ -377,8 +377,7 @@ export function showBootError(error: unknown) {
       : []),
     element("div", {}, [
       element("p", {
-        textContent:
-          "Run this on the computer that runs Cadre. Your agent can check the local logs and help you file a bug report.",
+        textContent: "Run this command on the computer running Cadre to check the local server.",
       }),
       element("div", { id: "boot-error-command" }, [command, copyCommand]),
     ]),

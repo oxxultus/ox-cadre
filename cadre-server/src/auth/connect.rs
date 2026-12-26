@@ -431,7 +431,7 @@ async fn serve(app: &App, id: Uuid, owner: bool, req: Request) -> Result<Respons
             };
             if let Some(hold) = input.get("holdWebhooksWhileOffline") {
                 let Some((h, l)) = connected else {
-                    return Ok(bad("Link this environment to T3 Connect first."));
+                    return Ok(bad("Link this environment to Cadre Connect first."));
                 };
                 if !hold.is_boolean() {
                     return Ok(bad("Expected holdWebhooksWhileOffline."));

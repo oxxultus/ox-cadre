@@ -89,12 +89,12 @@ function useSampleChipContent(): ThreadRowItemContent {
     title,
     titleClassName: "text-base font-t3-medium text-foreground",
     project: {
-      title: "t3code",
-      projectIcon: { kind: "monogram", text: "T3", color: "blue" },
+      title: "ox-cadre",
+      projectIcon: { kind: "monogram", text: "C", color: "blue" },
       workspaceRoot: null,
       faviconPath: null,
     },
-    branch: "t3/mobile-workflows",
+    branch: "cadre/mobile-workflows",
     isWorktree: true,
     issues: [{ displayKey: "#41" }, { displayKey: "#42" }],
     pr: presentThreadPr(
@@ -103,7 +103,7 @@ function useSampleChipContent(): ThreadRowItemContent {
         title,
         url: "https://example.com/pull/18642",
         baseRef: "main",
-        headRef: "t3/mobile-workflows",
+        headRef: "cadre/mobile-workflows",
         state: "merged",
       },
       null,
@@ -260,7 +260,7 @@ export function SettingsThreadRowsRouteScreen() {
 
   const swipes = (ready ? preferences.value.threadSwipes : undefined) ?? DEFAULT_THREAD_SWIPES;
   const swipeLabels = {
-    settle: gt({ context: "verb, thread action" })`Settle`,
+    settle: gt({ context: "verb, thread action" })`Archive`,
     pin: gt({ context: "verb, thread action" })`Pin`,
     "copy-thread": gt`Copy thread`,
     "mark-unread": gt`Mark unread`,

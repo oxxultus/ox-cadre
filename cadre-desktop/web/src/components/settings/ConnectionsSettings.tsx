@@ -90,7 +90,8 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
-import { ensureLocalApi } from "../../localApi";
+import { PhonePairingShortcut } from "./MobileAppSettingsRow";
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { type ServerClientSessionRecord } from "~/environments/primary";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
@@ -142,12 +143,14 @@ import {
   toDesktopClientSessionRecord,
   selectPairingEndpoint,
   isServerNetworkAccessible,
+  desktopPhoneEndpoints,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
 } from "./ConnectionsSettings.logic";
 import {
   AdvertisedEndpointListRow,
   AuthorizedClientsHeaderAction,
+  CreatePairingLinkButton,
   NetworkAccessDescription,
   PairingClientsList,
 } from "./AuthorizedClientsSettings";
@@ -403,10 +406,9 @@ function ConnectionsSettingsContent({
     setSavedBackendError(null);
     setAddPrefill(target);
   };
-  // The map is the page's main view where there is room; the list is its equivalent everywhere.
   const roomForMap = useMediaQuery("md");
   const [pickedEnvironmentsView, setPickedEnvironmentsView] = useState<"map" | "list" | null>(null);
-  const environmentsView = roomForMap ? (pickedEnvironmentsView ?? "map") : "list";
+  const environmentsView = roomForMap ? (pickedEnvironmentsView ?? "list") : "list";
   const [removingSavedEnvironmentId, setRemovingSavedEnvironmentId] =
     useState<EnvironmentId | null>(null);
   const [isUpdatingDesktopServerExposure, setIsUpdatingDesktopServerExposure] = useState(false);
@@ -860,21 +862,37 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     }
   };
   const privateDesktop =
-    primaryServerConfig?.environment.capabilities.privateDesktopRoutes === true;
+    isPrimaryAccess && primaryServerConfig?.environment.capabilities.privateDesktopRoutes === true;
+  const showPhonePairing = privateDesktop && canManageLocalBackend && !!desktopBridge;
+  const broadcasting = useBroadcastModeEnabled();
   const liveOrigins = new Set(
     primaryServerConfig?.directEndpoints?.map((route) => route.httpBaseUrl.replace(/\/$/u, "")),
   );
   const tailscaleHttpsEndpoint = desktopAdvertisedEndpoints.find(isTailscaleHttpsEndpoint) ?? null;
-  const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
-    ? desktopAdvertisedEndpoints.filter(
-        (endpoint) =>
-          !isTailscaleHttpsEndpoint(endpoint) &&
-          (!privateDesktop || liveOrigins.has(endpoint.httpBaseUrl.replace(/\/$/u, ""))),
-      )
-    : [];
-  const visibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
-    ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
-    : visibleDesktopNetworkAdvertisedEndpoints;
+  const tailscaleEnabled = desktopServerExposureState?.tailscaleServeEnabled === true;
+  const visibleDesktopNetworkAdvertisedEndpoints = !isLocalBackendNetworkAccessible
+    ? []
+    : privateDesktop
+      ? desktopPhoneEndpoints(desktopAdvertisedEndpoints, liveOrigins, false)
+      : desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint));
+  const secureEndpoints =
+    privateDesktop && tailscaleEnabled
+      ? desktopPhoneEndpoints(desktopAdvertisedEndpoints, liveOrigins, true)
+      : [];
+  const visibleDesktopAdvertisedEndpoints = privateDesktop
+    ? tailscaleEnabled
+      ? secureEndpoints
+      : visibleDesktopNetworkAdvertisedEndpoints
+    : tailscaleHttpsEndpoint
+      ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
+      : visibleDesktopNetworkAdvertisedEndpoints;
+  const canPairPhone = visibleDesktopAdvertisedEndpoints.length > 0;
+  const hasLan = visibleDesktopNetworkAdvertisedEndpoints.some(
+    (endpoint) => endpoint.reachability === "lan",
+  );
+  const hasTailnet = visibleDesktopNetworkAdvertisedEndpoints.some((endpoint) =>
+    endpoint.id.startsWith("tailscale-ip:"),
+  );
   const defaultDesktopNetworkAdvertisedEndpoint = selectPairingEndpoint(
     visibleDesktopNetworkAdvertisedEndpoints,
     defaultAdvertisedEndpointKey,
@@ -1164,40 +1182,29 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     );
   };
 
-  const tailscaleEnabled = desktopServerExposureState?.tailscaleServeEnabled === true;
   const renderTailscaleRow = () => (
     <SettingsRow
-      title={searchableSetting("tailscale-https").title}
+      {...searchableSetting("tailscale-https")}
       description={
-        privateDesktop && !tailscaleHttpsEndpoint ? (
-          <span className="flex flex-wrap items-center gap-x-2">
-            {tailscaleEnabled
-              ? gt`Connect Tailscale on this computer and your phone. Check that HTTPS is enabled.`
-              : gt`Connect over Tailscale without sharing on local Wi-Fi.`}
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                void ensureLocalApi().shell.openExternal("https://tailscale.com/download")
-              }
-            >
-              <T>Get Tailscale</T>
-            </Button>
-          </span>
-        ) : tailscaleHttpsEndpoint?.status === "available" ? (
-          tailscaleHttpsEndpoint.httpBaseUrl
-        ) : tailscaleEnabled ? (
-          gt`Not connected`
-        ) : tailscaleHttpsEndpoint ? (
-          gt`Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.`
-        ) : (
-          missingTailscaleEndpointDescription(desktopServerExposureState, m)
-        )
+        privateDesktop && !tailscaleEnabled
+          ? gt`For encrypted access at home and away, use Tailscale on both devices and leave network access off.`
+          : privateDesktop
+            ? secureEndpoints.length > 0
+              ? gt`HTTPS ready. Pair your phone on the same Tailscale network.`
+              : gt`Waiting for HTTPS. Check Tailscale, MagicDNS and HTTPS on this computer.`
+            : tailscaleHttpsEndpoint?.status === "available"
+              ? tailscaleHttpsEndpoint.httpBaseUrl
+              : tailscaleEnabled
+                ? gt`Not connected`
+                : tailscaleHttpsEndpoint
+                  ? gt`Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.`
+                  : missingTailscaleEndpointDescription(desktopServerExposureState, m)
       }
       control={
         <Switch
           checked={tailscaleEnabled}
           disabled={
+            !desktopServerExposureState ||
             isUpdatingTailscaleServe ||
             (!tailscaleEnabled && !tailscaleHttpsEndpoint && !privateDesktop)
           }
@@ -1219,7 +1226,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     clientSessions: typeof desktopClientSessions,
   ) => (
     <PairingClientsList
-      servedByEnvironment={isPrimaryAccess}
+      servedByEnvironment={isPrimaryAccess && !privateDesktop}
       endpointUrl={
         privateDesktop
           ? defaultDesktopAdvertisedEndpoint?.httpBaseUrl
@@ -1239,6 +1246,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       canRevoke={canWriteAccess}
     />
   );
+  const featuredLink =
+    showPhonePairing && canReadAccess && !broadcasting && canPairPhone
+      ? newestPairingLink
+      : undefined;
   const renderAuthorizedClients = () => (
     <>
       {desktopAccessManagementError ? (
@@ -1246,14 +1257,33 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <p className="text-xs text-destructive">{desktopAccessManagementError}</p>
         </div>
       ) : null}
-      {renderPairingClientsList(visibleDesktopPairingLinks, desktopClientSessions)}
+      {renderPairingClientsList(
+        visibleDesktopPairingLinks.filter((link) => link !== featuredLink),
+        desktopClientSessions,
+      )}
     </>
   );
   const renderNetworkAccessRow = () => (
     <SettingsRow
-      title={searchableSetting("network-access").title}
+      {...searchableSetting("network-access")}
       description={
-        isLocalBackendNetworkAccessible ? (
+        showPhonePairing ? (
+          !desktopServerExposureState ? (
+            gt`Loading…`
+          ) : !isLocalBackendNetworkAccessible ? (
+            gt`Only enable on a trusted network. Local HTTP traffic is unencrypted.`
+          ) : tailscaleEnabled ? (
+            gt`Local HTTP is also enabled. Turn this off for encrypted access only.`
+          ) : hasLan && hasTailnet ? (
+            gt`Local network and Tailscale are ready. Pair on Wi-Fi to use both.`
+          ) : hasLan ? (
+            gt`Local network ready. For remote access, connect both devices to the same Tailscale network.`
+          ) : hasTailnet ? (
+            gt`Tailscale ready. Connect your phone to the same Tailscale network.`
+          ) : (
+            gt`Waiting for a private network address…`
+          )
+        ) : isLocalBackendNetworkAccessible ? (
           <NetworkAccessDescription
             endpoint={defaultDesktopNetworkAdvertisedEndpoint}
             hiddenEndpointCount={Math.max(visibleDesktopNetworkAdvertisedEndpoints.length - 1, 0)}
@@ -1269,8 +1299,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     : gt`Exposed on all interfaces.`
             }
           />
-        ) : privateDesktop ? (
-          gt`Pair once to use local Wi-Fi and Tailscale. Cadre tries the local network first.`
         ) : desktopServerExposureState ? (
           gt`Only this machine can connect, plus your own devices when Cadre Connect is on.`
         ) : (
@@ -1348,189 +1376,273 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
       ? gt`Managed by ${{ organization: accessPolicy.organization }}.`
       : undefined);
+  const machineMenu =
+    accessEnvironmentId !== null ? (
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={gt`More actions for this machine`}
+            />
+          }
+        >
+          <EllipsisIcon className="size-3.5" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {accessEnvironment ? (
+            <MenuItem
+              onClick={() =>
+                handleSetEnvironmentPinned(
+                  accessEnvironment.environmentId,
+                  !accessEnvironment.pinned,
+                )
+              }
+            >
+              {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
+              {accessEnvironment.pinned
+                ? gt({ context: "verb, unpin an environment" })`Unpin`
+                : gt({ context: "verb, pin an environment" })`Pin`}
+            </MenuItem>
+          ) : null}
+          <EnvironmentIconMenu
+            environmentId={accessEnvironmentId}
+            serverConfig={accessServerConfig}
+          />
+          <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
+            <PencilIcon />
+            <T>Rename…</T>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    ) : null;
+  const machineDetails = (
+    <>
+      {" "}
+      {accessServerConfig?.managedPolicy ? (
+        <div className="px-3 py-2 sm:px-4">
+          <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
+        </div>
+      ) : null}
+      {canManageLocalBackend ? (
+        <SettingsRow
+          title={gt`Version`}
+          description={
+            primaryServerUpdateState.status !== "idle" ? (
+              <ServerUpdateProgress state={primaryServerUpdateState} />
+            ) : (
+              [
+                primaryServerConfig?.environment.serverVersion ?? null,
+                primaryEnvironment?.displayUrl ?? null,
+              ]
+                .filter((value): value is string => value !== null)
+                .join(" · ") || gt`Loading…`
+            )
+          }
+          control={
+            primaryVersionMismatch &&
+            primaryEnvironmentId !== null &&
+            primaryServerUpdateState.status !== "running" ? (
+              <ServerUpdateAction
+                size="sm"
+                environmentId={primaryEnvironmentId}
+                serverLabel={
+                  primaryEnvironment
+                    ? gt`${{ environment: primaryEnvironment.label }} server`
+                    : gt`server`
+                }
+                selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
+                installation={primaryServerConfig?.environment.capabilities.serverInstallation}
+                desktopAppUpdate={supportsDesktopAppUpdate(primaryServerConfig)}
+                targetVersion={primaryVersionMismatch.clientVersion}
+                label={
+                  primaryServerUpdateState.status === "failed"
+                    ? gt`Retry update`
+                    : gt`Update to ${{ version: primaryVersionMismatch.clientVersion }}`
+                }
+              />
+            ) : primaryServerUpdateState.status === "idle" && primaryServerConfig ? (
+              <LocalVersionStatusLabel />
+            ) : undefined
+          }
+        />
+      ) : null}
+      {canManageLocalBackend && desktopBridge ? (
+        <>
+          {!showPhonePairing && renderNetworkAccessRow()}
+          {showPhonePairing &&
+            isLocalBackendNetworkAccessible &&
+            defaultDesktopNetworkAdvertisedEndpoint && (
+              <SettingsRow
+                title={gt`Network addresses`}
+                description={
+                  <NetworkAccessDescription
+                    endpoint={defaultDesktopNetworkAdvertisedEndpoint}
+                    hiddenEndpointCount={Math.max(
+                      visibleDesktopNetworkAdvertisedEndpoints.length - 1,
+                      0,
+                    )}
+                    expanded={isAdvertisedEndpointListExpanded}
+                    onToggleExpanded={() =>
+                      setIsAdvertisedEndpointListExpanded((expanded) => !expanded)
+                    }
+                    fallback={null}
+                  />
+                }
+              />
+            )}
+          {renderEndpointRows()}
+          {!showPhonePairing && renderTailscaleRow()}
+          {renderWslRow()}
+        </>
+      ) : canManageLocalBackend ? (
+        renderDisabledNetworkAccessRow()
+      ) : null}
+      {accessEnvironmentId !== null && (canReadRelay || canManageRelay) ? (
+        <CloudLinkRow
+          environmentId={accessEnvironmentId}
+          canReadRelay={canReadRelay}
+          canManageRelay={canManageRelay}
+          connectDeviceApproval={
+            accessServerConfig?.settings.requireConnectDeviceApproval === undefined
+              ? null
+              : {
+                  required: accessServerConfig.settings.requireConnectDeviceApproval,
+                  canManage: canWriteAccess,
+                }
+          }
+        />
+      ) : null}
+      {isPrimaryAccess && accessEnvironment ? (
+        <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
+      ) : null}
+      {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
+        <SettingsRow
+          title={searchableSetting("preview-tunnel").title}
+          description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
+          managed={previewTunnelDenial}
+          control={
+            <Switch
+              checked={allowsPreviewTunnel(accessServerConfig)}
+              disabled={!canWriteAccess}
+              aria-label={gt`Allow the preview tunnel`}
+              onCheckedChange={(enabled) =>
+                void updateAccessSettings({ enablePreviewTunnel: enabled })
+              }
+            />
+          }
+        />
+      ) : null}
+      {accessEnvironment ? (
+        <details className="group px-3 sm:px-4">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <T>Permissions</T>
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3 text-muted-foreground group-open:rotate-90"
+            />
+          </summary>
+          <SessionPermissions
+            environmentId={accessEnvironment.environmentId}
+            connected={accessEnvironment.connection.phase === "connected"}
+          />
+        </details>
+      ) : null}
+    </>
+  );
+  const clientActions =
+    accessEnvironmentId !== null &&
+    (canWriteAccess ? (
+      <AuthorizedClientsHeaderAction
+        environmentId={accessEnvironmentId}
+        delegatableScopes={currentSessionScopes ?? []}
+        onPairingLinkCreated={handlePairingLinkCreated}
+        clientSessions={
+          canReadAccess &&
+          authAccessChanges.error === null &&
+          authAccessChanges.data?.type === "snapshot"
+            ? desktopClientSessions
+            : null
+        }
+        isRevokingOtherClients={isRevokingOtherDesktopClients}
+        onRevokeOtherClients={requestRevokeOtherClients}
+      />
+    ) : undefined);
+  const phonePairing = showPhonePairing && accessEnvironmentId !== null && (
+    <SettingsSection id="phone-pairing" title={gt`Pair phone`} hideTitle>
+      {renderTailscaleRow()}
+      {renderNetworkAccessRow()}
+      {canWriteAccess && canReadAccess && (
+        <SettingsRow
+          title={gt`Pair phone`}
+          description={
+            broadcasting
+              ? gt`Turn off broadcast mode to display a QR code.`
+              : canPairPhone
+                ? gt`Keep Cadre running on this computer. Scan the code in the mobile app.`
+                : isLocalBackendNetworkAccessible || tailscaleEnabled
+                  ? gt`Connect both devices to the same Wi-Fi or Tailscale network.`
+                  : gt`Choose a connection above, then come back here to create a QR code.`
+          }
+          control={
+            <CreatePairingLinkButton
+              phone
+              environmentId={accessEnvironmentId}
+              delegatableScopes={currentSessionScopes ?? []}
+              onPairingLinkCreated={handlePairingLinkCreated}
+              disabled={
+                broadcasting ||
+                !canPairPhone ||
+                !currentSessionScopes?.length ||
+                authAccessChanges.data?.type !== "snapshot" ||
+                !!desktopServerExposureError ||
+                !!authAccessChanges.error
+              }
+            />
+          }
+        />
+      )}
+      {featuredLink && renderPairingClientsList([featuredLink], [])}
+    </SettingsSection>
+  );
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
-          <SettingsSection
-            {...searchableSetting("connections-environment")}
-            title={
-              accessEnvironment?.label ??
-              (desktopBridge ? gt`This machine` : gt`Primary environment`)
-            }
-            icon={
-              <EnvironmentMachineIcon
-                aria-hidden
-                kind={
-                  accessServerConfig ? resolveEnvironmentMachineKind(accessServerConfig) : "desktop"
-                }
-                className="size-4"
-              />
-            }
-            headerAction={
-              accessEnvironmentId !== null ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost-muted"
-                        size="icon-xs"
-                        aria-label={gt`More actions for this machine`}
-                      />
-                    }
-                  >
-                    <EllipsisIcon className="size-3.5" />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    {accessEnvironment ? (
-                      <MenuItem
-                        onClick={() =>
-                          handleSetEnvironmentPinned(
-                            accessEnvironment.environmentId,
-                            !accessEnvironment.pinned,
-                          )
-                        }
-                      >
-                        {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
-                        {accessEnvironment.pinned
-                          ? gt({ context: "verb, unpin an environment" })`Unpin`
-                          : gt({ context: "verb, pin an environment" })`Pin`}
-                      </MenuItem>
-                    ) : null}
-                    <EnvironmentIconMenu
-                      environmentId={accessEnvironmentId}
-                      serverConfig={accessServerConfig}
-                    />
-                    <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
-                      <PencilIcon />
-                      <T>Rename…</T>
-                    </MenuItem>
-                  </MenuPopup>
-                </Menu>
-              ) : null
-            }
-          >
-            {accessServerConfig?.managedPolicy ? (
-              <div className="px-3 py-2 sm:px-4">
-                <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
-              </div>
-            ) : null}
-            {canManageLocalBackend ? (
-              <SettingsRow
-                title={gt`Version`}
-                description={
-                  primaryServerUpdateState.status !== "idle" ? (
-                    <ServerUpdateProgress state={primaryServerUpdateState} />
-                  ) : (
-                    [
-                      primaryServerConfig?.environment.serverVersion ?? null,
-                      primaryEnvironment?.displayUrl ?? null,
-                    ]
-                      .filter((value): value is string => value !== null)
-                      .join(" · ") || gt`Loading…`
-                  )
-                }
-                control={
-                  primaryVersionMismatch &&
-                  primaryEnvironmentId !== null &&
-                  primaryServerUpdateState.status !== "running" ? (
-                    <ServerUpdateAction
-                      size="sm"
-                      environmentId={primaryEnvironmentId}
-                      serverLabel={
-                        primaryEnvironment
-                          ? gt`${{ environment: primaryEnvironment.label }} server`
-                          : gt`server`
-                      }
-                      selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
-                      installation={
-                        primaryServerConfig?.environment.capabilities.serverInstallation
-                      }
-                      desktopAppUpdate={supportsDesktopAppUpdate(primaryServerConfig)}
-                      targetVersion={primaryVersionMismatch.clientVersion}
-                      label={
-                        primaryServerUpdateState.status === "failed"
-                          ? gt`Retry update`
-                          : gt`Update to ${{ version: primaryVersionMismatch.clientVersion }}`
-                      }
-                    />
-                  ) : primaryServerUpdateState.status === "idle" && primaryServerConfig ? (
-                    <LocalVersionStatusLabel />
-                  ) : undefined
-                }
-              />
-            ) : null}
-            {canManageLocalBackend && desktopBridge ? (
-              <>
-                {renderNetworkAccessRow()}
-                {renderEndpointRows()}
-                {renderTailscaleRow()}
-                {renderWslRow()}
-              </>
-            ) : canManageLocalBackend ? (
-              renderDisabledNetworkAccessRow()
-            ) : null}
-            {canReadRelay || canManageRelay ? (
-              <CloudLinkRow
-                environmentId={accessEnvironmentId}
-                canReadRelay={canReadRelay}
-                canManageRelay={canManageRelay}
-                connectDeviceApproval={
-                  accessServerConfig?.settings.requireConnectDeviceApproval === undefined
-                    ? null
-                    : {
-                        required: accessServerConfig.settings.requireConnectDeviceApproval,
-                        canManage: canWriteAccess,
-                      }
-                }
-              />
-            ) : null}
-            {isPrimaryAccess && accessEnvironment ? (
-              <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
-            ) : null}
-            {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
-              <SettingsRow
-                title={searchableSetting("preview-tunnel").title}
-                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
-                managed={previewTunnelDenial}
-                control={
-                  <Switch
-                    checked={allowsPreviewTunnel(accessServerConfig)}
-                    disabled={!canWriteAccess}
-                    aria-label={gt`Allow the preview tunnel`}
-                    onCheckedChange={(enabled) =>
-                      void updateAccessSettings({ enablePreviewTunnel: enabled })
-                    }
-                  />
-                }
-              />
-            ) : null}
-            {accessEnvironment ? (
-              <details className="group px-3 sm:px-4">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                  <T>Permissions</T>
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="size-3 text-muted-foreground group-open:rotate-90"
-                  />
-                </summary>
-                <SessionPermissions
-                  environmentId={accessEnvironment.environmentId}
-                  connected={accessEnvironment.connection.phase === "connected"}
+          {phonePairing}
+          {!showPhonePairing && (
+            <SettingsSection
+              {...searchableSetting("connections-environment")}
+              title={
+                accessEnvironment?.label ??
+                (desktopBridge ? gt`This machine` : gt`Primary environment`)
+              }
+              icon={
+                <EnvironmentMachineIcon
+                  aria-hidden
+                  kind={
+                    accessServerConfig
+                      ? resolveEnvironmentMachineKind(accessServerConfig)
+                      : "desktop"
+                  }
+                  className="size-4"
                 />
-              </details>
-            ) : null}
-          </SettingsSection>
-
+              }
+              headerAction={machineMenu}
+            >
+              {machineDetails}
+            </SettingsSection>
+          )}
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection
               id="authorized-clients"
               title={gt`Authorized clients`}
               collapsedContent={
-                canReadAccess && newestPairingLink
+                !showPhonePairing && canReadAccess && newestPairingLink
                   ? renderPairingClientsList([newestPairingLink], [])
                   : undefined
               }
@@ -1541,25 +1653,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 isLoadingDesktopAccessManagement,
                 m,
               )}
-              control={
-                canWriteAccess ? (
-                  <AuthorizedClientsHeaderAction
-                    environmentId={accessEnvironmentId}
-                    delegatableScopes={currentSessionScopes ?? []}
-                    onPairingLinkCreated={handlePairingLinkCreated}
-                    clientSessions={
-                      canReadAccess &&
-                      authAccessChanges.error === null &&
-                      authAccessChanges.data?.type === "snapshot"
-                        ? desktopClientSessions
-                        : null
-                    }
-                    isRevokingOtherClients={isRevokingOtherDesktopClients}
-                    onRevokeOtherClients={requestRevokeOtherClients}
-                  />
-                ) : undefined
-              }
+              control={showPhonePairing ? undefined : clientActions}
             >
+              {showPhonePairing && clientActions && (
+                <div className="px-3 py-2 sm:px-4">{clientActions}</div>
+              )}
               <ScrollArea
                 scrollFade
                 chainVerticalScroll
@@ -1578,6 +1676,16 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               </ScrollArea>
             </FoldedSettingsSection>
           ) : null}
+          {showPhonePairing && (
+            <FoldedSettingsSection
+              id="connections-environment"
+              title={gt`Advanced settings`}
+              summary={accessEnvironment?.label ?? null}
+              control={machineMenu}
+            >
+              {machineDetails}
+            </FoldedSettingsSection>
+          )}
           {canReadAccess &&
           connectDevices !== null &&
           (connectDeviceRequests.length > 0 || connectDevices.length > 0) ? (
@@ -1893,13 +2001,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   return (
     <SettingsPageContainer>
       {desktopBridge ? (
-        <SettingsSection id="this-app" title={gt`This app`}>
+        <SettingsSection id="this-app" title={gt`This computer`}>
           <LocalEnvironmentSetting />
+          <PhonePairingShortcut />
         </SettingsSection>
       ) : null}
       <SettingsSection
         {...searchableSetting("remote-environments")}
-        title={gt`Environments`}
+        title={gt`Computers`}
         titleAction={
           roomForMap ? (
             <ToggleGroup
@@ -1910,11 +2019,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 if (value === "map" || value === "list") setPickedEnvironmentsView(value);
               }}
             >
-              <Toggle value="map">
-                {gt({ context: "view switch: show machines as a diagram" })`Map`}
-              </Toggle>
               <Toggle value="list">
                 {gt({ context: "view switch: show items as a list" })`List`}
+              </Toggle>
+              <Toggle value="map">
+                {gt({ context: "view switch: show machines as a diagram" })`Map`}
               </Toggle>
             </ToggleGroup>
           ) : null
@@ -1968,6 +2077,16 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           />
         ) : (
           <>
+            {desktopBridge && primaryEnvironment && !isLocalEnvironmentDisabled() && (
+              <SettingsRow
+                title={primaryEnvironment.label}
+                description={
+                  primaryEnvironment.connection.phase === "connected"
+                    ? gt`This computer · Connected`
+                    : gt`This computer · Not connected`
+                }
+              />
+            )}
             {listedEnvironments.map((environment, index) => {
               const showPinnedHeading = hasPinnedListedEnvironments && index === 0;
               const showOtherHeading =

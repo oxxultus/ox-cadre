@@ -242,6 +242,35 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
           onChange={(archived) => void update({ archived })}
         />
       </GroupedSection>
+      <GroupedSection title={m(msg("Settings"))}>
+        <GroupedRow
+          icon="bubble.left"
+          title={m(msg({ context: "settings page title" })`Threads`)}
+          chevron
+          onPress={() =>
+            navigation.push("ServerSettings", { page: "threads", projectKey: props.group.key })
+          }
+        />
+        <GroupedRow
+          icon="arrow.triangle.branch"
+          title={m(msg("Source control & issues"))}
+          chevron
+          onPress={() =>
+            navigation.push("ServerSettings", {
+              page: "source-control",
+              projectKey: props.group.key,
+            })
+          }
+        />
+        <GroupedRow
+          icon="folder"
+          title={m(msg("Worktrees"))}
+          chevron
+          onPress={() =>
+            navigation.push("ServerSettings", { page: "worktrees", projectKey: props.group.key })
+          }
+        />
+      </GroupedSection>
       <GroupedSection title={m(msg("Checkouts"))}>
         {members.flatMap((member) => [
           <TextBlock

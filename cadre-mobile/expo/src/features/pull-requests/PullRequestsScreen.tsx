@@ -1,3 +1,6 @@
+import { WorkspaceCardRow } from "../layout/workspace/WorkspaceCardRow";
+import { WorkspaceHeading } from "../layout/workspace/WorkspaceHeading";
+import { useCadreCanvas } from "../../components/ui/useCadreSurface";
 import { usePaneRole } from "../../components/ui/Pane";
 import { Button } from "../../components/ui/Button";
 import {
@@ -187,6 +190,7 @@ export function PullRequestsScreen(
   );
   const paneRole = usePaneRole();
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
+  const canvas = useCadreCanvas(sidebar);
   const selectedKey = props.selectedPullRequestKey ?? primaryColumn?.selectedPullRequestKey;
   const connectedKey = connectedTargets.map((target) => target.environmentId).join("\n");
   const connectedEnvironmentIds = useMemo(
@@ -285,23 +289,31 @@ export function PullRequestsScreen(
         labelColors,
       }),
   });
-  const renderPullRequest = ({ item }: { readonly item: EnvironmentPullRequestListEntry }) => (
-    <PullRequestListRow
-      item={item}
-      onSelect={selectPullRequest}
-      getActions={actions}
-      onAction={select}
-      busy={busyKey === pullRequestKey(item)}
-      selected={selectedKey === pullRequestKey(item)}
-      sidebar={sidebar}
-    />
+  const renderPullRequest = ({
+    item,
+    index,
+  }: {
+    readonly item: EnvironmentPullRequestListEntry;
+    readonly index: number;
+  }) => (
+    <WorkspaceCardRow plain={sidebar} first={index === 0} last={index === entries.length - 1}>
+      <PullRequestListRow
+        item={item}
+        onSelect={selectPullRequest}
+        getActions={actions}
+        onAction={select}
+        busy={busyKey === pullRequestKey(item)}
+        selected={selectedKey === pullRequestKey(item)}
+        sidebar={sidebar}
+      />
+    </WorkspaceCardRow>
   );
   const list = (
-    <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+    <View className="flex-1" style={canvas}>
       <LegendList
         ref={listRef}
         data={entries}
-        extraData={`${selectedKey}:${busyKey}`}
+        extraData={`${selectedKey}:${busyKey}:${entries.length}`}
         keyExtractor={pullRequestKey}
         itemsAreEqual={pullRequestListRowsAreEqual}
         estimatedItemSize={88}
@@ -347,6 +359,7 @@ export function PullRequestsScreen(
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
           <>
+            <WorkspaceHeading tab="pullRequests" />
             <PullRequestListFilters
               sidebar={sidebar}
               savedViewsMenu={

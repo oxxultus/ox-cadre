@@ -1,3 +1,4 @@
+import { useTheme } from "./theme.ts";
 import {
   Children,
   cloneElement,
@@ -77,6 +78,15 @@ export function ScrollPage(props: {
   /** Scrolls a `lazy` page to the child with this key, once for each new object. */
   readonly scrollTo?: { readonly key: string } | null;
 }) {
+  const theme = useTheme();
+  const background =
+    props.background === theme.screen ||
+    props.background === theme.sheetSolid ||
+    props.background === theme.sheet
+      ? theme.canvas
+      : props.background === theme.drawer
+        ? theme.sidebarCanvas
+        : props.background;
   const safeInsets = useSafeArea("left", "right");
   const insets = props.safeArea === false ? { left: 0, right: 0 } : safeInsets;
   // A ScrollView renders the whole page in the screen's own commit. A List renders each block
@@ -112,52 +122,47 @@ export function ScrollPage(props: {
     );
   });
 
-  if (eager || rows === null) {
-    return (
+  return (
+    <View layout={{ flex: 1 }} {...(background === undefined ? {} : { style: { background } })}>
       <KeyboardInset layout={{ flex: 1 }}>
-        <ScrollView
-          layout={{ flex: 1 }}
-          {...(props.background === undefined ? {} : { style: { background: props.background } })}
-        >
-          <ScrollViewContent
-            layout={{
-              gap,
-              paddingTop: props.paddingTop ?? 0,
-              paddingBottom: props.paddingBottom ?? 0,
-              paddingLeft: insets.left + inset,
-              paddingRight: insets.right + inset,
+        {eager || rows === null ? (
+          <ScrollView layout={{ flex: 1 }}>
+            <ScrollViewContent
+              layout={{
+                gap,
+                paddingTop: props.paddingTop ?? 0,
+                paddingBottom: props.paddingBottom ?? 0,
+                paddingLeft: insets.left + inset,
+                paddingRight: insets.right + inset,
+              }}
+            >
+              {props.children}
+            </ScrollViewContent>
+          </ScrollView>
+        ) : (
+          <List
+            dataSource={rows}
+            renderers={renderers}
+            estimatedItemSize={80}
+            contentPadding={{
+              left: insets.left,
+              right: insets.right,
+              top: props.paddingTop ?? 0,
+              bottom: props.paddingBottom ?? 0,
             }}
-          >
-            {props.children}
-          </ScrollViewContent>
-        </ScrollView>
+            layout={{ flex: 1 }}
+            {...(scrollTo === null || scrollTo === reached
+              ? {}
+              : // Children.toArray prefixes the keys it is given.
+                { anchorItem: { type: "block" as const, key: `.$${scrollTo.key}` } })}
+            {...(props.refreshControl === undefined
+              ? {}
+              : { refreshControl: props.refreshControl })}
+          />
+        )}
+        {/* KeyboardInset rides its last child on the keyboard; an empty one leaves only the inset. */}
         <View layout={{ height: 0 }} />
       </KeyboardInset>
-    );
-  }
-
-  return (
-    <KeyboardInset layout={{ flex: 1 }}>
-      <List
-        dataSource={rows}
-        renderers={renderers}
-        estimatedItemSize={80}
-        contentPadding={{
-          left: insets.left,
-          right: insets.right,
-          top: props.paddingTop ?? 0,
-          bottom: props.paddingBottom ?? 0,
-        }}
-        layout={{ flex: 1 }}
-        {...(scrollTo === null || scrollTo === reached
-          ? {}
-          : // Children.toArray prefixes the keys it is given.
-            { anchorItem: { type: "block" as const, key: `.$${scrollTo.key}` } })}
-        {...(props.refreshControl === undefined ? {} : { refreshControl: props.refreshControl })}
-        {...(props.background === undefined ? {} : { style: { background: props.background } })}
-      />
-      {/* KeyboardInset rides its last child on the keyboard; an empty one leaves only the inset. */}
-      <View layout={{ height: 0 }} />
-    </KeyboardInset>
+    </View>
   );
 }

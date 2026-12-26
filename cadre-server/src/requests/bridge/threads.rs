@@ -474,19 +474,11 @@ pub(super) async fn call(s: &Scope<'_>, name: &str, p: &Value) -> Result<Value> 
             )
             .await
         }
-        "t3_thread_group" => {
-            let t = s.read(tid)?;
-            let group = if p["action"] == "group" {
-                p.get("group").context("Missing group")?
-            } else {
-                &Value::Null
-            };
-            s.command(
-                "thread.group.set",
-                tid,
-                json!({"expectedGroup":t["group"],"group":group}),
-            )
-            .await
+        "t3_thread_color" => {
+            let color = required(p, "color")?;
+            let value = (color != "none").then_some(color);
+            s.command("thread.metadata.update", tid, json!({"threadColor":value}))
+                .await
         }
         "t3_thread_update" => {
             let update = if p["action"] == "rename" {

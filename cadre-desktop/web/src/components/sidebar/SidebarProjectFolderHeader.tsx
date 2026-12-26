@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, FolderIcon, PinIcon, PlusIcon } from "lucide-react";
+import { EllipsisIcon, FolderIcon, SquarePenIcon, PinIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -65,8 +65,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const displayName =
-    group.isScratch && !group.hasCustomTitle ? gt`Recent chats` : group.displayName;
+  const displayName = group.isScratch ? gt`General chat` : group.displayName;
   const [dragOver, setDragOver] = useState(false);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =
@@ -91,7 +90,24 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
-  const hasCount = collapsed && hiddenThreads.length > 0;
+  if (group.isScratch) {
+    return (
+      <li className="mx-2 mt-4 list-none">
+        <button
+          type="button"
+          data-sidebar-row={rowId}
+          aria-expanded={!collapsed}
+          onClick={() => props.onToggle(group)}
+          className="flex h-8 w-full cursor-pointer items-center justify-between rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {displayName}
+          {collapsed && hiddenThreads.length > 0 && (
+            <span className="tabular-nums">{hiddenThreads.length}</span>
+          )}
+        </button>
+      </li>
+    );
+  }
   return (
     <li
       data-testid="sidebar-project-folder"
@@ -139,9 +155,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-9 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-3 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className="flex h-9 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-3 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70 group-hover/project-folder:pe-14 group-has-[[data-sidebar-action-for]:focus]/project-folder:pe-14 pointer-coarse:pe-14"
       >
-        {group.isScratch ? null : group.projectIcon || group.faviconPath ? (
+        {group.projectIcon || group.faviconPath ? (
           <ProjectFavicon
             project={group}
             fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
@@ -181,30 +197,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
-        {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
-        <span
-          className={cn(
-            "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
-            !hasCount &&
-              "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
-          )}
-        >
-          {hasCount ? (
-            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
-              {hiddenThreads.length}
-            </span>
-          ) : null}
-        </span>
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0 text-sidebar-muted-foreground opacity-0 transition-transform group-hover/project-folder:opacity-100 group-focus-within/project-folder:opacity-100 pointer-coarse:opacity-100",
-            collapsed && "-rotate-90",
-          )}
-        />
+        {collapsed && hiddenThreads.length > 0 && (
+          <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:hidden group-has-[[data-sidebar-action-for]:focus]/project-folder:hidden pointer-coarse:hidden">
+            {hiddenThreads.length}
+          </span>
+        )}
       </button>
-      {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
-      <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+      <span className="absolute inset-y-0 right-1 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
         <SharedTooltipTrigger
           render={
             <Button
@@ -223,8 +222,25 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             </>
           }
         >
-          <PlusIcon aria-hidden />
+          <SquarePenIcon aria-hidden />
         </SharedTooltipTrigger>
+        <Button
+          data-sidebar-action-for={rowId}
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-haspopup="menu"
+          aria-label={gt`More actions for ${{ name: displayName }}`}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            props.onContextMenu(
+              group,
+              { x: rect.left, y: rect.bottom },
+              contextMenuSourceOf(event),
+            );
+          }}
+        >
+          <EllipsisIcon aria-hidden />
+        </Button>
       </span>
     </li>
   );

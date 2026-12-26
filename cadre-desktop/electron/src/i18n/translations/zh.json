@@ -1,6 +1,6 @@
 {
   "1157f2653a96e3d0": "Cadre 启动失败",
-  "eb7a98801da6a8d7": "此 T3 主目录不可用",
+  "ac29036c03fee6f0": "此 Cadre 主目录不可用",
   "a296e790f9a214aa": ["切换到 ", ["requestedApp"], "？"],
   "0ce4afa127b42905": ["切换将关闭 ", ["runningApp"], "。本地终端中的命令将停止，正在运行的智能体可能会被中断。"],
   "ca6445ddae9080f7": ["切换到 ", ["requestedApp"]],
@@ -30,16 +30,16 @@
   "3fef3309e594f3bb": "本次启动 Cadre 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
   "5753dc76535dd9db": "正在回退到 Windows 后端，以便打开 Cadre。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
-  "ba8bf95f7deb430b": "另一个 Cadre 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `cadre update`。如果旧版启动器无法更新，请运行 `cadre service uninstall`，并可使用当前 CLI 运行 `cadre service install` 重新安装。如果 `cadre` 缺失或过旧，请使用 `~/.cadre/bin/cadre`，并在每条命令中通过 `--base-dir` 指定该服务的 T3 主目录。然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME，并与正在运行的服务器配对。",
+  "ba8bf95f7deb430b": "另一个 Cadre 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `cadre update`。如果旧版启动器无法更新，请运行 `cadre service uninstall`，并可使用当前 CLI 运行 `cadre service install` 重新安装。如果 `cadre` 缺失或过旧，请使用 `~/.cadre/bin/cadre`，并在每条命令中通过 `--base-dir` 指定该服务的 Cadre 主目录。然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME，并与正在运行的服务器配对。",
   "5d4b405ac247482d": [
     "另一个 Cadre 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `cadre update`。如果旧版启动器无法更新，请运行 `cadre service uninstall`，并可使用当前 CLI 运行 `cadre service install` 重新安装。如果 `cadre` 缺失或过旧，请使用 `~/.cadre/bin/cadre`，并在每条命令中传入 `",
     ["flag"],
     "`。然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME，并与正在运行的服务器配对。"
   ],
-  "1b6b2b284a5c4ca1": ["Cadre 后台服务正在使用此 T3 主目录（PID ", ["pid"], "，端口 ", ["port"], "，版本 ", ["version"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME 并与正在运行的服务器配对。"],
-  "e7601396c9c4c2bd": ["Cadre 后台服务正在使用此 T3 主目录（PID ", ["pid"], "，端口 ", ["port"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME 并与正在运行的服务器配对。"],
+  "1b6b2b284a5c4ca1": ["Cadre 后台服务正在使用此 Cadre 主目录（PID ", ["pid"], "，端口 ", ["port"], "，版本 ", ["version"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME 并与正在运行的服务器配对。"],
+  "e7601396c9c4c2bd": ["Cadre 后台服务正在使用此 Cadre 主目录（PID ", ["pid"], "，端口 ", ["port"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 Cadre。你也可以设置单独的 CADRE_HOME 并与正在运行的服务器配对。"],
   "9a9dc7fa2ff5cb7d": [
-    "另一个 Cadre 服务器（例如 `cadre serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
+    "另一个 Cadre 服务器（例如 `cadre serve`，或通过 SSH 启动的服务器）正在使用此 Cadre 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
@@ -48,7 +48,7 @@
     "）。如果是另一台机器上的 Cadre 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 Cadre。你也可以设置单独的 CADRE_HOME 并与正在运行的服务器配对。"
   ],
   "89fda5a717fcf747": [
-    "另一个 Cadre 服务器（例如 `cadre serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
+    "另一个 Cadre 服务器（例如 `cadre serve`，或通过 SSH 启动的服务器）正在使用此 Cadre 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],

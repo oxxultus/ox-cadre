@@ -1,6 +1,8 @@
 //! Provider-native children are observations, not independently writable Cadre sessions.
 use super::*;
-use cadre_provider_core::Subagent;
+use cadre_provider_core::{Subagent, SubagentEntry};
+
+mod native;
 
 pub(super) fn node(
     db: &Connection,
@@ -8,7 +10,7 @@ pub(super) fn node(
     child: Option<&Value>,
     events: &mut Vec<Event>,
 ) -> Result<()> {
-    let run = required(parent, "id")?;
+    let run = parent["id"].as_str();
     let source = child.unwrap_or(parent);
     let root = required(parent, "rootNodeId")?;
     let id = if child.is_some() {
@@ -23,17 +25,17 @@ pub(super) fn node(
     };
     let value = json!({"id":id,"threadId":parent["threadId"],"runId":run,"rootNodeId":root,
         "parentNodeId":child.map(|_|root),"kind":kind,"status":source["status"],
-        "countsForRun":child.is_none(),"providerThreadId":null,"providerTurnId":null,
+        "countsForRun":child.is_none() && run.is_some(),"providerThreadId":null,"providerTurnId":null,
         "nativeItemRef":source["nativeTaskRef"],"runtimeRequestId":null,"checkpointScopeId":null,
         "startedAt":source["startedAt"],"completedAt":source["completedAt"]});
     db.execute("INSERT INTO orchestration_v2_projection_nodes
         (node_id,thread_id,run_id,parent_node_id,root_node_id,kind,status,started_at,completed_at,payload_json)
         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
         ON CONFLICT(node_id) DO UPDATE SET status=excluded.status,completed_at=excluded.completed_at,payload_json=excluded.payload_json
-        WHERE thread_id=excluded.thread_id AND run_id=excluded.run_id",
+        WHERE thread_id=excluded.thread_id AND run_id IS excluded.run_id",
         params![id,required(parent,"threadId")?,run,child.map(|_|root),root,kind,required(source,"status")?,
             source["startedAt"].as_str(),source["completedAt"].as_str(),value.to_string()])?;
-    events.push(Event::new("node.updated", value, Some(run)));
+    events.push(Event::new("node.updated", value, run));
     Ok(())
 }
 
@@ -56,6 +58,12 @@ pub(super) fn persist(
     child["updatedAt"] = json!(now);
     if !done || child["completedAt"].is_null() {
         child["completedAt"] = if done { json!(now) } else { Value::Null };
+    }
+    if child["origin"] == "provider_native"
+        && child["driver"] == "codex"
+        && let Some(id) = child["childThreadId"].as_str()
+    {
+        native::status(db, id, &child, events)?;
     }
     node(db, parent, Some(&child), events)?;
     db.execute("INSERT INTO orchestration_v2_projection_subagents
@@ -161,6 +169,16 @@ pub(crate) fn save(
         if let Some(value) = value {
             child[field] = json!(value);
         }
+    }
+    if !claude {
+        native::observe(
+            db,
+            &mut child,
+            previous.is_none(),
+            update.transcript,
+            now,
+            &mut events,
+        )?;
     }
     persist(db, &parent, now, child, previous.is_none(), &mut events)?;
     Ok(events)

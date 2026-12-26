@@ -1,4 +1,4 @@
-import { readPairingAppLink } from "@t3tools/shared/remote";
+import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 
 const legacySchemes = new Set([
   "t3code:",
@@ -8,16 +8,37 @@ const legacySchemes = new Set([
   "t3nitro-dev:",
 ]);
 
-// In-app scanners also accept existing mobile QR codes without registering those OS schemes.
+// Scans connect immediately. Never treat an arbitrary URL, login token, or app link as a grant.
 export function pairingUrlFromQr(payload: string): string {
-  const text = payload.trim();
-  const cadre = readPairingAppLink(text);
-  if (cadre) return cadre;
   try {
-    const url = new URL(text);
-    if (legacySchemes.has(url.protocol)) return url.searchParams.get("pairingUrl")?.trim() || text;
+    const text = payload.trim();
+    const outer = new URL(text);
+    const wrapped =
+      readPairingAppLink(text) ??
+      (legacySchemes.has(outer.protocol) &&
+      outer.host === "pair" &&
+      (outer.pathname === "" || outer.pathname === "/")
+        ? outer.searchParams.get("pairingUrl")?.trim()
+        : null);
+    const pairingUrl = wrapped ?? text;
+    const url = new URL(pairingUrl);
+    if (
+      (url.protocol !== "https:" && url.protocol !== "http:") ||
+      url.username ||
+      url.password ||
+      (url.pathname !== "/pair" && url.pathname !== "/pair/" && !(wrapped && url.pathname === "/"))
+    )
+      return "";
+
+    const target = new URL(resolveRemotePairingTarget({ pairingUrl }).httpBaseUrl);
+    if (
+      target.username ||
+      target.password ||
+      (url.protocol === "https:" && target.protocol !== "https:")
+    )
+      return "";
+    return pairingUrl;
   } catch {
-    return text;
+    return "";
   }
-  return text;
 }

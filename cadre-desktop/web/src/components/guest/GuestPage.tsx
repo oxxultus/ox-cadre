@@ -236,7 +236,7 @@ export function GuestPage() {
   }, []);
 
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    <div className="flex h-dvh flex-col text-foreground">
       {access === "checking" ? (
         <Notice title={gt`Connecting...`} />
       ) : access === "name" && credential !== null ? (
@@ -382,7 +382,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
 
 function Notice({ title, detail }: { readonly title: string; readonly detail?: string }) {
   return (
-    <div className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center">
+    <div data-cadre-panel="welcome" className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center">
       <p className="text-sm font-medium">{title}</p>
       {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
     </div>
@@ -411,7 +411,11 @@ function NameForm({
     else setError(failure);
   };
   return (
-    <form className="m-auto flex w-full max-w-xs flex-col gap-3 p-6" onSubmit={submit}>
+    <form
+      data-cadre-panel="welcome"
+      className="m-auto flex w-full max-w-xs flex-col gap-3 p-6"
+      onSubmit={submit}
+    >
       <h1 className="text-base font-medium">
         <T>Join a shared thread</T>
       </h1>

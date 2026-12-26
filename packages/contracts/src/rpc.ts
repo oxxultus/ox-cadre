@@ -1,3 +1,4 @@
+import { ExtensionReply, ExtensionRequest } from "./extensions.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -651,6 +652,7 @@ export const WS_METHODS = {
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
+  extensionsManage: "extensions.manage",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
@@ -709,6 +711,8 @@ export const WS_METHODS = {
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
+  workflowsStart: "workflows.start",
+  workflowsHook: "workflows.hook",
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
@@ -1029,6 +1033,12 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsExtensionsManageRpc = Rpc.make(WS_METHODS.extensionsManage, {
+  payload: ExtensionRequest,
+  success: ExtensionReply,
+  error: Schema.Union([AgentToolsListError, EnvironmentAuthorizationError]),
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2634,6 +2644,20 @@ const WsWorkflowsCountsRpc = Rpc.make(WS_METHODS.workflowsCounts, {
   stream: true,
 });
 
+const WsWorkflowsStartRpc = Rpc.make(WS_METHODS.workflowsStart, {
+  payload: Schema.Struct({
+    name: Schema.String,
+    input: Schema.optionalKey(Schema.Json),
+    requestId: Schema.String,
+  }),
+  success: Schema.Struct({ runId: Schema.String }),
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+const WsWorkflowsHookRpc = Rpc.make(WS_METHODS.workflowsHook, {
+  payload: Schema.Struct({ name: Schema.String, rotate: Schema.optionalKey(Schema.Boolean) }),
+  success: Schema.Struct({ path: Schema.String }),
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
 const WsWorkflowsGetRpc = Rpc.make(WS_METHODS.workflowsGet, {
   payload: WorkflowRunGetInput,
   success: WorkflowRunDetail,
@@ -2817,6 +2841,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
+  WsExtensionsManageRpc,
   WsToolsListRpc,
   WsToolsAgentMcpServersRpc,
   WsServerUpdateProviderRpc,
@@ -2889,6 +2914,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
+  WsWorkflowsStartRpc,
+  WsWorkflowsHookRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,

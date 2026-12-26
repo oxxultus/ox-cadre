@@ -1,6 +1,6 @@
 {
   "1157f2653a96e3d0": "Nie udało się uruchomić Cadre",
-  "eb7a98801da6a8d7": "Ten katalog domowy T3 jest niedostępny",
+  "ac29036c03fee6f0": "Ten katalog domowy Cadre jest niedostępny",
   "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Przełączenie zamknie ", ["runningApp"], ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."],
   "ca6445ddae9080f7": ["Przełącz na ", ["requestedApp"]],
@@ -30,16 +30,16 @@
   "3fef3309e594f3bb": "Przy tym uruchomieniu Cadre użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
   "5753dc76535dd9db": "Przechodzimy na backend Windows, aby Cadre mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
-  "ba8bf95f7deb430b": "Inny serwer Cadre, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `cadre update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `cadre service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `cadre service install` z aktualnego interfejsu CLI. Użyj `~/.cadre/bin/cadre`, jeśli polecenie `cadre` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym T3 usługi. Następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem.",
+  "ba8bf95f7deb430b": "Inny serwer Cadre, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `cadre update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `cadre service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `cadre service install` z aktualnego interfejsu CLI. Użyj `~/.cadre/bin/cadre`, jeśli polecenie `cadre` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym Cadre usługi. Następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem.",
   "5d4b405ac247482d": [
     "Inny serwer Cadre, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `cadre update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `cadre service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `cadre service install` z aktualnego interfejsu CLI. Użyj `~/.cadre/bin/cadre`, jeśli polecenie `cadre` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `",
     ["flag"],
     "`. Następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "1b6b2b284a5c4ca1": ["Usługa w tle Cadre korzysta z tego katalogu domowego T3 (PID ", ["pid"], ", port ", ["port"], ", wersja ", ["version"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem."],
-  "e7601396c9c4c2bd": ["Usługa w tle Cadre korzysta z tego katalogu domowego T3 (PID ", ["pid"], ", port ", ["port"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem."],
+  "1b6b2b284a5c4ca1": ["Usługa w tle Cadre korzysta z tego katalogu domowego Cadre (PID ", ["pid"], ", port ", ["port"], ", wersja ", ["version"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem."],
+  "e7601396c9c4c2bd": ["Usługa w tle Cadre korzysta z tego katalogu domowego Cadre (PID ", ["pid"], ", port ", ["port"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem."],
   "9a9dc7fa2ff5cb7d": [
-    "Inny serwer Cadre (na przykład `cadre serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
+    "Inny serwer Cadre (na przykład `cadre serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Cadre (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -48,7 +48,7 @@
     "). Jeśli aplikacja Cadre na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Cadre ponownie. Możesz też ustawić oddzielne CADRE_HOME i sparować się z uruchomionym serwerem."
   ],
   "89fda5a717fcf747": [
-    "Inny serwer Cadre (na przykład `cadre serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
+    "Inny serwer Cadre (na przykład `cadre serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Cadre (PID ",
     ["pid"],
     ", port ",
     ["port"],

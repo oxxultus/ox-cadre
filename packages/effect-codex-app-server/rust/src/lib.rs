@@ -1,4 +1,6 @@
 //! One isolated Codex app-server per active conversation.
+mod commands;
+pub use commands::{slash_commands, supports_command};
 mod history;
 mod local_login;
 pub use history::Conversation;
@@ -24,10 +26,14 @@ pub struct Session {
     next: u64,
     deferred: VecDeque<Value>,
     steering: Option<mpsc::Receiver<(String, String)>>,
+    allowances: HashSet<&'static str>,
     id: String,
-    turn: Option<String>,
+    turn: Option<Box<str>>,
+    sample_turn: Option<Box<str>>,
     models: Vec<Model>,
     pub reasoning: HashMap<String, Value>,
+    pub fast_tiers: HashMap<String, String>,
+    service_tier: Option<String>,
     images: HashSet<String>,
     model: String,
     effort: Option<String>,
@@ -94,13 +100,17 @@ impl Session {
             next: 0,
             deferred: VecDeque::new(),
             steering: None,
+            allowances: HashSet::new(),
             id: String::new(),
             turn: None,
+            sample_turn: None,
             models: vec![],
             reasoning: HashMap::new(),
             images: HashSet::new(),
             model: String::new(),
             effort: None,
+            fast_tiers: HashMap::new(),
+            service_tier: None,
             mode: RuntimeMode::Supervised,
             ephemeral: false,
         };
@@ -127,8 +137,13 @@ impl Session {
         loop {
             let frame = self.read_frame().await?;
             if let Some(event) = frame["method"].as_str() {
-                if matches!(method, "turn/start" | "turn/steer")
-                    && frame["params"]["threadId"] == self.id
+                if matches!(
+                    method,
+                    "turn/start" | "turn/steer" | "review/start" | "thread/compact/start"
+                ) && frame["params"]["threadId"] == self.id
+                    || self.turn.is_some()
+                        && matches!(method, "thread/read" | "turn/steer")
+                        && (frame.get("id").is_some() || frame["params"]["threadId"].is_string())
                     || method == "account/login/start" && event == "account/login/completed"
                 {
                     budget = budget
@@ -297,6 +312,9 @@ impl Session {
                 {
                     self.images.insert(id.to_owned());
                 }
+                if let Some(tier) = fast_tier(item) {
+                    self.fast_tiers.insert(id.to_owned(), tier.to_owned());
+                }
                 if let Some(descriptor) = reasoning(item) {
                     self.reasoning.insert(id.to_owned(), descriptor);
                 }
@@ -405,9 +423,18 @@ impl Session {
             model == "default" || selected == model,
             "Codex model mismatch"
         );
+        if self.id != id || self.mode != mode {
+            self.allowances.clear();
+        }
         self.id = id.to_owned();
         self.model = selected.to_owned();
         self.mode = mode;
+        Ok(())
+    }
+
+    pub fn select_speed(&mut self, tier: Option<&str>) -> Result<()> {
+        self.service_tier = turn_tier(self.fast_tiers.get(&self.model).map(String::as_str), tier)?
+            .map(str::to_owned);
         Ok(())
     }
 
@@ -470,6 +497,50 @@ impl Session {
     }
 }
 
+fn fast_tier(item: &Value) -> Option<&str> {
+    item["serviceTiers"]
+        .as_array()?
+        .iter()
+        .filter_map(|tier| tier["id"].as_str())
+        .find(|id| matches!(*id, "priority" | "fast"))
+}
+
+fn turn_tier<'a>(supported: Option<&'a str>, requested: Option<&str>) -> Result<Option<&'a str>> {
+    match requested {
+        None => Ok(supported.map(|_| "default")),
+        Some("default") => Ok(Some("default")),
+        Some(id) if Some(id) == supported => Ok(supported),
+        _ => anyhow::bail!("Fast mode is unavailable for this Codex model"),
+    }
+}
+
+#[test]
+fn speed_requires_an_advertised_tier_and_resets_on_reuse() -> Result<()> {
+    let model = json!({"serviceTiers":[{"id":"other"},{"id":"priority","name":"Fast"}]});
+    let tier = fast_tier(&model);
+    assert_eq!(turn_tier(tier, Some("priority"))?, Some("priority"));
+    assert_eq!(turn_tier(tier, None)?, Some("default"));
+    assert_eq!(turn_tier(tier, Some("default"))?, Some("default"));
+    assert!(turn_tier(tier, Some("fast")).is_err());
+    assert!(turn_tier(fast_tier(&json!({"serviceTiers":[]})), Some("priority")).is_err());
+    assert_eq!(turn_tier(None, None)?, None);
+    Ok(())
+}
+
+pub fn reasoning_effort_label(id: &str) -> &str {
+    match id {
+        "none" => "None",
+        "minimal" => "Minimal",
+        "low" => "Low",
+        "medium" => "Medium",
+        "high" => "High",
+        "xhigh" => "Extra High",
+        "max" => "Max",
+        "ultra" => "Ultra",
+        _ => id,
+    }
+}
+
 fn reasoning(item: &Value) -> Option<Value> {
     let default = text(&item["defaultReasoningEffort"]).ok()?;
     let mut options = Vec::new();
@@ -479,7 +550,11 @@ fn reasoning(item: &Value) -> Option<Value> {
         if !seen.insert(value) || value.len() > 64 || seen.len() > 32 {
             return None;
         }
-        options.push(json!({"id":value,"label":value,"isDefault":value==default}));
+        options.push(json!({
+            "id": value,
+            "label": reasoning_effort_label(value),
+            "isDefault": value == default,
+        }));
     }
     seen.contains(default).then(||json!({"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":default,"options":options}))
 }

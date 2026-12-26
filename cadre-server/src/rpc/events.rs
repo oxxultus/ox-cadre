@@ -58,7 +58,7 @@ fn is_live(tag: &str) -> bool {
             | "terminal.observe"
             | "subscribeDeviceState"
             | "homeWidgets.subscribe"
-            | "scheduledTasks.subscribe"
+            | "workflows.subscribe" | "workflows.counts" | "scheduledTasks.subscribe"
             | "subscribeWorktreeSetup"
             | "subscribeTerminalMetadata"
             | "provider.auth.subscribe"

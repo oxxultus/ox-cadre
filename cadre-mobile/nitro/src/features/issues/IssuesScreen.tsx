@@ -660,7 +660,10 @@ export function IssuesScreen() {
   const inSidebar = splitRole === "sidebar" && splitExpanded;
   return (
     <LoadMoreContext.Provider value={loadMore}>
-      <View layout={{ flex: 1 }} style={{ background: inSidebar ? theme.drawer : theme.screen }}>
+      <View
+        layout={{ flex: 1 }}
+        style={{ background: inSidebar ? theme.sidebarCanvas : theme.canvas }}
+      >
         <NavigationBar
           title={forgeTitle}
           railCompose

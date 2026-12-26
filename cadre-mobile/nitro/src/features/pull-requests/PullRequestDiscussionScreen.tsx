@@ -259,13 +259,12 @@ export function PullRequestDiscussionScreen() {
         bottom: canReply ? 16 : 24,
       }}
       layout={{ flex: 1 }}
-      style={{ background: theme.screen }}
     />
   );
 
   return (
     <ForgeChangeRequest changeRequest={pr}>
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <NavigationBar
           title={{ text: m(msg("Discussion")), subtitle: `#${params.number}` }}
           {...(permissions.canResolve && thread

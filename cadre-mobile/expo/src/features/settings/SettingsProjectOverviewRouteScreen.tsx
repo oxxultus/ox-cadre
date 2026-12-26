@@ -46,15 +46,29 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
-import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
+import { ServerSettingsDetail } from "./SettingsServerControlsRouteScreen";
+import {
+  SettingsEnvironmentFilterProvider,
+  useSettingsEnvironmentFilter,
+  type SettingsTarget,
+} from "./settings-environment-filter";
 import { leaveSettingsPage } from "./settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { DEFAULT_SETTINGS_PAGE } from "../layout/workspace/workspace-tab-navigation";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 
 export function SettingsProjectOverviewRouteScreen() {
+  const { selectedIds } = useSettingsEnvironmentFilter();
+  return (
+    <SettingsEnvironmentFilterProvider open initialIds={selectedIds}>
+      <ProjectOverviewPage />
+    </SettingsEnvironmentFilterProvider>
+  );
+}
+
+function ProjectOverviewPage() {
   const gt = useGT();
-  const environmentMenu = useSettingsEnvironmentMenu();
+  const environmentMenu = useSettingsEnvironmentMenu({ projects: true });
   const insets = useSafeAreaInsets();
   const [isRemoving, setIsRemoving] = useState(false);
   const removalPending = useRef(false);
@@ -72,6 +86,7 @@ export function SettingsProjectOverviewRouteScreen() {
     availableTargets,
     selectedTargets,
     projectGroups,
+    selectableProjectGroups,
     selectedProjectKey,
     selectProject,
     getSelectedProjectKey,
@@ -102,9 +117,20 @@ export function SettingsProjectOverviewRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {selectedProjectKey === null ? (
-          <Text className="px-2 text-base text-foreground-muted">
-            <T>Choose a project with the filter above to manage its name, checkouts and removal.</T>
-          </Text>
+          selectableProjectGroups.length > 0 ? (
+            <SettingsSection title={gt`Projects`}>
+              {selectableProjectGroups.map((project) => (
+                <SettingsActionRow
+                  key={project.key}
+                  label={project.label}
+                  icon="folder"
+                  onPress={() => selectProject(project.key)}
+                />
+              ))}
+            </SettingsSection>
+          ) : (
+            <Text className="px-2 text-base text-foreground-muted">{gt`No projects`}</Text>
+          )
         ) : !group || members.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
             <T>
@@ -113,23 +139,77 @@ export function SettingsProjectOverviewRouteScreen() {
             </T>
           </Text>
         ) : (
-          <ProjectOverviewContent
-            key={`${selectedProjectKey}:${members.map((member) => member.id).join(",")}`}
-            members={members}
-            group={group}
-            connectedTargets={availableTargets}
-            environments={selectedTargets}
-            hasOtherMembers={members.length < (group?.members.length ?? 0)}
-            isRemoving={isRemoving}
-            setIsRemoving={setIsRemoving}
-            startRemoval={startRemoval}
-            finishRemoval={finishRemoval}
-            projectKey={selectedProjectKey}
-            onProjectRemoved={finishProjectRemoval}
-          />
+          <ProjectSettingsPages
+            key={selectedProjectKey}
+            name={group.label}
+            onBack={() => selectProject(null)}
+            disabled={isRemoving}
+          >
+            <ProjectOverviewContent
+              key={`${selectedProjectKey}:${members.map((member) => member.id).join(",")}`}
+              members={members}
+              group={group}
+              connectedTargets={availableTargets}
+              environments={selectedTargets}
+              hasOtherMembers={members.length < (group?.members.length ?? 0)}
+              isRemoving={isRemoving}
+              setIsRemoving={setIsRemoving}
+              startRemoval={startRemoval}
+              finishRemoval={finishRemoval}
+              projectKey={selectedProjectKey}
+              onProjectRemoved={finishProjectRemoval}
+            />
+          </ProjectSettingsPages>
         )}
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function ProjectSettingsPages(props: {
+  readonly name: string;
+  readonly disabled: boolean;
+  readonly onBack: () => void;
+  readonly children: React.ReactNode;
+}) {
+  const gt = useGT();
+  const [page, setPage] = useState<"threads" | "worktrees" | "source-control" | null>(null);
+  return (
+    <>
+      <SettingsActionRow
+        icon="chevron.left"
+        label={page === null ? gt`Projects` : props.name}
+        disabled={props.disabled}
+        onPress={() => (page === null ? props.onBack() : setPage(null))}
+      />
+      {page === null ? (
+        <>
+          <SettingsSection title={gt`Settings`}>
+            <SettingsActionRow
+              label={gt({ context: "settings page title" })`Threads`}
+              icon="bubble.left"
+              disabled={props.disabled}
+              onPress={() => setPage("threads")}
+            />
+            <SettingsActionRow
+              label={gt`Source control & issues`}
+              icon="arrow.triangle.branch"
+              disabled={props.disabled}
+              onPress={() => setPage("source-control")}
+            />
+            <SettingsActionRow
+              label={gt`Worktrees`}
+              icon="square.on.square"
+              disabled={props.disabled}
+              onPress={() => setPage("worktrees")}
+            />
+          </SettingsSection>
+          {props.children}
+        </>
+      ) : (
+        <ServerSettingsDetail inline page={page} />
+      )}
+    </>
   );
 }
 

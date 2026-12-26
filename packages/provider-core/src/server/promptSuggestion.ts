@@ -42,7 +42,7 @@ export function canSuggestPrompt(turn: {
 
 /** Instruction for providers that predict the next prompt by sampling a throwaway turn. */
 export const PROMPT_SUGGESTION_INSTRUCTION =
-  "Predict the human user's next message in their own words, under 20 words. Never mimic automatic notifications. If there's no clear follow-up, reply with nothing. Output only the message. Do not use tools.";
+  "Read the last assistant reply. Predict a short response from the human user, matching the language and writing system of the conversation exactly. Never switch languages or mix scripts. When a decision is requested, answer the question. When work stopped because permission is needed, ask for an explanation of the specific change before deciding. If work is continuing without the user, output nothing. Never imitate automated notifications or grant permission. Only the user's message, under 20 words. No tools.";
 
 const ATTACHMENT_PLACEHOLDER_OPENING = ATTACHMENT_ONLY_BOOTSTRAP_PROMPT.slice(
   0,

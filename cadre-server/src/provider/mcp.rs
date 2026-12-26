@@ -51,7 +51,7 @@ enum Transport {
     },
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     name.len() <= 48
         && !matches!(
             name,
@@ -84,7 +84,7 @@ pub(crate) fn validate_overrides(value: &Value) -> Result<()> {
 
 mod gateway;
 pub(super) use gateway::Routes;
-fn validate_url(url: &str) -> Result<()> {
+pub(crate) fn validate_url(url: &str) -> Result<()> {
     let url = url::Url::parse(url)?;
     ensure!(
         url.has_host()
@@ -266,8 +266,12 @@ impl Config {
         Ok(())
     }
 
-    pub(super) fn plan<'a>(&'a self, app: &App, job: &Job) -> Result<Plan<'a>> {
-        let snapshot = managed(app, &job.project);
+    pub(super) fn plan<'a>(
+        &'a self,
+        snapshot: managed::Snapshot,
+        job: &Job,
+        extensions: Vec<Value>,
+    ) -> Result<Plan<'a>> {
         let mut switches = job.switches["mcpServers"].clone();
         for (name, entry) in snapshot.entries.as_object().context("Server map")? {
             if entry.get("url").is_none()
@@ -304,9 +308,10 @@ impl Config {
                 continue;
             }
             plan.entries.remove(name);
-            if !switches[name]
-                .as_bool()
-                .unwrap_or(entry["enabled"] != false)
+            if snapshot.excluded.contains(name)
+                || !switches[name]
+                    .as_bool()
+                    .unwrap_or(entry["enabled"] != false)
             {
                 continue;
             }
@@ -318,6 +323,16 @@ impl Config {
                 None => Target::Direct(value),
             };
             plan.entries.insert(name.clone(), target);
+        }
+        for spec in extensions {
+            let name = required(&spec, "name")?;
+            ensure!(
+                !plan.entries.contains_key(name)
+                    && !snapshot.entries.as_object().unwrap().contains_key(name),
+                "Conflicting MCP server name"
+            );
+            plan.entries
+                .insert(name.into(), Target::Direct(managed::server(name, &spec)?));
         }
         Ok(plan)
     }
@@ -397,8 +412,20 @@ pub(crate) fn list(app: &App, input: &Value) -> Result<Value> {
                 "definedBy":if server.project {"project"}else{"settings"},"settingsEnabled":server.default,"enabled":server.enabled}));
         }
     }
-    let configured = managed(app, project).entries;
-    for (name, entry) in configured.as_object().context("Invalid MCP map")? {
+    let (configured, _) = sharing::resolve(
+        app,
+        project,
+        provider.as_ref().map_or("", |p| p.instance.as_str()),
+    );
+    servers.retain(|s| {
+        !configured
+            .excluded
+            .contains(s["name"].as_str().unwrap_or_default())
+    });
+    for (name, entry) in configured.entries.as_object().context("Invalid MCP map")? {
+        if configured.excluded.contains(name) {
+            continue;
+        }
         let default = entry["enabled"].as_bool().unwrap_or(true);
         let enabled = thread["toolOverrides"]["mcpServers"][name]
             .as_bool()
@@ -416,45 +443,34 @@ pub(crate) fn list(app: &App, input: &Value) -> Result<Value> {
     }
     let mut skills = BTreeMap::<String, Value>::new();
     if !project.is_empty() && (thread.is_null() || provider.is_some()) {
-        let cwd = if let Some(path) = thread["worktreePath"].as_str() {
-            PathBuf::from(path)
-        } else {
-            PathBuf::from(app.store.connection()?.query_row(
-                "SELECT workspace_root FROM projection_projects WHERE project_id=?1 AND deleted_at IS NULL",
-                [project], |row| row.get::<_, String>(0))?)
-        };
         let (defaults, effective) = app
             .settings
             .skills(project, &thread["toolOverrides"]["skills"]);
-        if let Ok(cwd) = cwd.canonicalize() {
-            for agent in app
-                .providers
-                .iter()
-                .filter(|agent| thread.is_null() || thread["providerInstanceId"] == agent.instance)
-            {
-                let pool = agent.lock()?;
-                let Some((_, entries)) = pool
-                    .setup
-                    .workspace_skills
-                    .iter()
-                    .find(|(root, _)| *root == cwd)
-                else {
-                    continue;
-                };
-                for skill in entries.iter().filter(|skill| skill["enabled"] == true) {
-                    let name = required(skill, "name")?;
-                    let key = name.to_lowercase();
-                    let row = skills.entry(key.clone()).or_insert_with(|| {
+        for agent in app
+            .providers
+            .iter()
+            .filter(|agent| thread.is_null() || thread["providerInstanceId"] == agent.instance)
+        {
+            let (extra, plugin_servers) = app.extensions.tools(project, &agent.instance)?;
+            for spec in plugin_servers {
+                let name = required(&spec, "name")?;
+                if !servers.iter().any(|s| s["name"] == name) {
+                    servers.push(json!({"name":name,"summary":spec["url"].as_str().or_else(||spec["command"].as_str()).unwrap_or("Cadre"),"definedBy":"project","settingsEnabled":true,"enabled":thread["toolOverrides"]["mcpServers"][name]!=false}));
+                }
+            }
+            for skill in extra.iter().filter(|skill| skill["enabled"] == true) {
+                let name = required(skill, "name")?;
+                let key = name.to_lowercase();
+                let row = skills.entry(key.clone()).or_insert_with(|| {
                         let mut row = json!({"name":name,"providers":[], "settingsEnabled":!defaults.contains_key(&key),"enabled":!effective.contains_key(&key)});
                         if let Some(description) = skill.get("description") {
                             row["description"] = description.clone();
                         }
                         row
                     });
-                    let providers = row["providers"].as_array_mut().unwrap();
-                    if providers.last().is_none_or(|id| *id != agent.instance) {
-                        providers.push(json!(agent.instance));
-                    }
+                let providers = row["providers"].as_array_mut().unwrap();
+                if providers.last().is_none_or(|id| *id != agent.instance) {
+                    providers.push(json!(agent.instance));
                 }
             }
         }
@@ -548,7 +564,10 @@ pub(crate) fn catalog(app: &App, input: &Value, icons_only: bool) -> Value {
     result
 }
 
-pub(crate) fn importable(app: &App) -> Value {
+mod discovery;
+pub(crate) mod sharing;
+
+pub(crate) fn importable(app: &App, read_local: bool) -> Value {
     let mut rows = BTreeMap::<(String, String), Value>::new();
     for provider in app.providers.iter() {
         let config = &provider.mcp;
@@ -576,17 +595,17 @@ pub(crate) fn importable(app: &App) -> Value {
                 if let Some(id) = project {
                     source["project"] = json!(id);
                 }
-                let row = rows
-                    .entry((name.clone(), transport.to_string()))
-                    .or_insert_with(|| {
-                        json!({
-                    "name":name,"transport":transport,"valuesToEnter":[],"dropped":[],"sources":[]})
-                    });
-                if let Some(sources) = row["sources"].as_array_mut() {
-                    sources.push(source);
-                }
+                discovery::append(
+                    &mut rows,
+                    name,
+                    json!({"transport":transport,"valuesToEnter":[],"dropped":[]}),
+                    source,
+                );
             }
         }
+    }
+    if read_local {
+        discovery::local(&mut rows);
     }
     json!({"servers":rows.into_values().collect::<Vec<_>>()})
 }

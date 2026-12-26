@@ -32,10 +32,19 @@ async fn main() -> Result<()> {
     let generate = async {
         let mut session = cadre_codex::Session::connect(&binary, &dir, &home).await?;
         session.ephemeral(&dir, model).await?;
-        text::generate(&mut session, prompt, &template::schema(), |_| {
-            std::future::ready(())
-        })
-        .await
+        let schema = &template::schema();
+        let send = |tx| async move {
+            session
+                .prompt_with_schema(
+                    vec![serde_json::json!({"type":"text","text":prompt})],
+                    tx,
+                    false,
+                    &Value::Null,
+                    schema,
+                )
+                .await
+        };
+        text::generate(send, schema, |_| std::future::ready(())).await
     };
     let reply = tokio::time::timeout(Duration::from_secs(90), generate).await??;
     fs::write(dir.join("reply.json"), reply)?;

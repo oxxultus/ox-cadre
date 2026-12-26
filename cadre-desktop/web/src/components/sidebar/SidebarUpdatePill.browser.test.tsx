@@ -97,6 +97,30 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
+  it("only shows the sidebar action while an update is available or in progress", async () => {
+    const current: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "up-to-date",
+      availableVersion: null,
+    };
+    setup(current);
+    await using screen = await render(<SidebarUpdatePill />);
+    const button = screen.getByRole("button");
+    await expect.element(button).not.toBeInTheDocument();
+    mocks.update = { ...current, status: "checking" };
+    mocks.notify();
+    await expect.element(button).not.toBeInTheDocument();
+    mocks.update = nightlyUpdate([]);
+    mocks.notify();
+    await expect.element(button).toBeVisible();
+    mocks.update = { ...mocks.update, status: "downloading", downloadPercent: 42 };
+    mocks.notify();
+    await expect.element(button).toHaveAttribute("aria-disabled", "true");
+    mocks.update = current;
+    mocks.notify();
+    await expect.element(button).not.toBeInTheDocument();
+  });
+
   it("checks this app too when it has no update on offer", async () => {
     const upToDate: DesktopUpdateState = {
       ...nightlyUpdate([]),

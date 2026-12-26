@@ -43,26 +43,10 @@ describe("buildThreadActionMenuItems", () => {
         isSnoozed: reversed,
       });
       const expected = reversed
-        ? [
-            "unpin",
-            "unsettle",
-            "unsnooze",
-            "rename",
-            "regenerate-title",
-            "auto-settle",
-            "archive",
-            "delete",
-          ]
-        : [
-            "pin",
-            "settle",
-            "snooze",
-            "rename",
-            "regenerate-title",
-            "auto-settle",
-            "archive",
-            "delete",
-          ];
+        ? ["unpin", "unsnooze", "rename", "regenerate-title", "auto-settle", "archive", "delete"]
+        : ["pin", "snooze", "rename", "regenerate-title", "auto-settle", "archive", "delete"];
+      expect(items.filter(({ id }) => id === "archive")).toHaveLength(1);
+      expect(items.some(({ id }) => /^(un)?settle$/.test(id))).toBe(false);
       expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(expected);
       expect(
         items.find((item) => item.id === "snooze")?.children?.every((child) => child.disabled) ??
@@ -90,7 +74,6 @@ describe("buildSidebarThreadMenuItems", () => {
       ...baseState,
       canOperate: false,
       canTriage: true,
-      grouped: false,
       branch: "main",
       canShareWithGuest: true,
       canContinueElsewhere: true,
@@ -102,16 +85,21 @@ describe("buildSidebarThreadMenuItems", () => {
         ...(item.disabled ? [item.id] : []),
         ...disabled(item.children ?? []),
       ]);
+    const more = (list: typeof items) => list.find(({ id }) => id === "more")?.children ?? [];
+    expect(more(items).some(({ id }) => id === "thread-color")).toBe(false);
+    const editable = buildSidebarThreadMenuItems({ ...baseState, confirmsDelete: true });
+    expect(editable.length).toBeLessThanOrEqual(7);
+    expect(more(editable).some(({ id }) => id === "thread-color")).toBe(true);
+    expect(more(editable).at(-1)).toMatchObject({ id: "delete", destructive: true });
+    expect(editable.find(({ id }) => id === "copy")?.children?.[0]?.id).toBe("copy-thread");
     expect(disabled(items)).toEqual([
       "pin",
       "rename",
       "regenerate-title",
-      "organize",
-      "group",
       "move-workspace",
       "continue-elsewhere",
-      "archive",
       "delete",
+      "archive",
     ]);
   });
 });

@@ -466,6 +466,13 @@ pub(crate) async fn handle(
                 .into_response();
         }
     };
+    if id.starts_with("wf-") {
+        if method != Method::POST {return failure(StatusCode::METHOD_NOT_ALLOWED,"post_required").into_response()}
+        let delivery=relay.as_ref().map(|v|v.id.clone()).or_else(||headers.get("x-github-delivery")?.to_str().ok().map(str::to_owned));
+        let event=headers.get("x-github-event").and_then(|h|h.to_str().ok()).unwrap_or_default().to_owned();
+        return tokio::task::spawn_blocking(move ||crate::workflows::hook(&app,&id,&token,delivery,&event,&body))
+          .await.unwrap_or_else(|_|failure(StatusCode::INTERNAL_SERVER_ERROR,"internal_error")).into_response();
+    }
     let request = Incoming {
         relay,
         id,

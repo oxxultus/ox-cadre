@@ -4,18 +4,21 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 
-/** Settings and Usage open as modals over the last main-app view. */
+/** Utility pages preserve the previous thread and its return location. */
 export function isAppModalPage(pathname: string) {
   return (
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
+    /^\/extensions\/?$/.test(pathname) ||
     pathname === "/usage" ||
     pathname === "/usage/"
   );
 }
 
 export function isSidebarUtilityPage(pathname: string) {
-  return pathname.startsWith("/projects/") || /^\/(pull-requests|issues)\/?$/.test(pathname);
+  return (
+    pathname.startsWith("/projects/") || /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
+  );
 }
 
 // Pages the root route always renders without the app shell, so they are never

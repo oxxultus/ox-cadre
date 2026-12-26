@@ -155,7 +155,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
   const t3Home = input.bundledRustServer
-    ? Option.orElse(config.rustHome, () => Option.some(path.join(homeDirectory, ".cadre-desktop")))
+    ? Option.orElse(config.rustHome, () => config.t3Home)
     : config.t3Home;
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
@@ -176,12 +176,14 @@ const make = Effect.fn("desktop.environment.make")(function* (
     appVersion: input.appVersion,
   });
   const displayName = branding.displayName;
-  const stateDir = resolveDesktopStateDir({
-    baseDir,
-    isDevelopment,
-    joinPath: path.join,
-    t3Home,
-  });
+  const stateDir = input.bundledRustServer
+    ? path.join(baseDir, "config")
+    : resolveDesktopStateDir({
+        baseDir,
+        isDevelopment,
+        joinPath: path.join,
+        t3Home,
+      });
   const linuxApplicationsDir = path.join(
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
     "applications",
@@ -200,7 +202,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     resourcesPath,
     homeDirectory,
     ...(input.bundledRustServer ? { bundledRustServer: input.bundledRustServer } : {}),
-    appDataDirectory: path.join(baseDir, "rust-preview", "desktop"),
+    appDataDirectory: path.join(baseDir, "data", "desktop"),
     userDataDirectoryOverride: isDevelopment
       ? Option.getOrUndefined(config.userDataDirectoryOverride)
       : undefined,
@@ -211,7 +213,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     clientSettingsPath: path.join(stateDir, CLIENT_SETTINGS_FILE_NAME),
     savedEnvironmentRegistryPath: path.join(stateDir, "saved-environments.json"),
     serverSettingsPath: path.join(stateDir, "settings.json"),
-    logDir: path.join(stateDir, "logs"),
+    logDir: path.join(input.bundledRustServer ? baseDir : stateDir, "logs"),
     browserArtifactsDir: path.join(stateDir, "browser-artifacts"),
     rootDir,
     appRoot,

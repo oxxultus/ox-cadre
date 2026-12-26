@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 // Keep slow calls on the socket's pending stream so interrupts can drop them.
 #[derive(Clone, Copy)]
 pub(super) enum Service {
+    Extensions,
     Output,
     Update,
     Answer,
@@ -13,6 +14,7 @@ pub(super) enum Service {
     Peers,
     RelayStatus,
     Widgets,
+    Workflows,
     Scheduled,
     Search,
     NpmRelease,
@@ -46,6 +48,8 @@ fn background_git(tag: &str, payload: &Value) -> bool {
 impl Service {
     pub(super) fn resolve(tag: &str, payload: &Value) -> Option<Self> {
         Some(match tag {
+            "orchestration.getWorkflowScript" | "workflows.subscribe" | "workflows.counts" | "workflows.get" | "workflows.about" | "workflows.getDefinition" | "workflows.saveDefinition" | "workflows.deleteDefinition" | "workflows.answer" | "workflows.resume" | "workflows.cancel" | "workflows.start" | "workflows.hook" => Self::Workflows,
+            "extensions.manage" => Self::Extensions,
             "orchestration.subscribeCommandOutput" => Self::Output,
             "server.updateServer" | "server.commitDesktopUpdate" => Self::Update,
             _ if crate::requests::handles(tag) => Self::Answer,
@@ -100,6 +104,9 @@ impl Service {
     ) -> (bool, Result<ServiceReply, Value>) {
         let finite = matches!(self, Self::Output) || tag == "orchestration.searchThreadStream";
         let result = match self {
+            Self::Extensions => crate::extensions::call(&app, access, current, payload)
+                .await
+                .map(|v| (v, None)),
             Self::Output => crate::turn::output::subscribe(app, payload).await,
             Self::Update => crate::updates::call(&app, access, current, &tag, &payload, None)
                 .await
@@ -121,6 +128,7 @@ impl Service {
                 .await
                 .map(|v| (v, None)),
             Self::Widgets => crate::widgets::call(app, access, tag, payload).await,
+            Self::Workflows => crate::workflows::call(app,access,current,tag,payload).await,
             Self::Scheduled => crate::scheduled::call(app, access, tag, payload).await,
             Self::Search => crate::search::call(&app, tag, payload)
                 .await

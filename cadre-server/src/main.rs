@@ -8,6 +8,7 @@ mod devices;
 mod diagnostics;
 mod direct;
 mod editor;
+mod extensions;
 mod files;
 mod git;
 mod guest;
@@ -20,6 +21,7 @@ mod provider;
 mod relay;
 mod requests;
 mod rpc;
+mod workflows;
 mod scheduled;
 mod search;
 mod settings;
@@ -56,6 +58,7 @@ const PROTOCOL: u8 = 2;
 
 type App = Arc<Server>;
 struct Server {
+    extensions: Arc<extensions::Manager>,
     cli_key: String,
     dev_origin: Option<String>,
     direct: direct::Direct,
@@ -79,6 +82,7 @@ struct Server {
     commands: turn::output::Hub,
     diagnostics: diagnostics::Diagnostics,
     widgets: tokio::sync::broadcast::Sender<Arc<Value>>,
+    workflows: workflows::Engine,
     scheduled: scheduled::Scheduler,
     settings: Arc<settings::Settings>,
     speech: speech::Speech,
@@ -87,7 +91,7 @@ struct Server {
     auth: auth::Auth,
     readiness_secret: Option<String>,
     config: Value,
-    providers: provider::Instances,
+    providers: Arc<provider::Instances>,
     installer: provider::install::Installer,
     registry: provider::registry::Registry,
     devices: devices::Devices,

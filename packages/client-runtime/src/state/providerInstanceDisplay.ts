@@ -18,6 +18,15 @@ export function resolveProviderInstanceDisplayName(
   snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
 ): string {
   const trimmedSnapshotName = snapshot.displayName?.trim();
+  if (
+    snapshot.driver === "codex" &&
+    snapshot.instanceId === "localCodex" &&
+    (!trimmedSnapshotName ||
+      /^localcodex$/i.test(trimmedSnapshotName) ||
+      trimmedSnapshotName === "Codex")
+  ) {
+    return "Codex";
+  }
   const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
   if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
   if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {

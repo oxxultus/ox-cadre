@@ -748,8 +748,8 @@ function Card(props: { readonly children: React.ReactNode; readonly padding?: nu
   const theme = useTheme();
   return (
     <View
-      layout={{ overflow: "hidden", gap: 12, padding: props.padding ?? 0 }}
-      style={{ background: theme.groupedCard, cornerRadius: 24 }}
+      layout={{ overflow: "hidden", gap: 12, padding: props.padding ?? 0, borderWidth: 1 }}
+      style={{ ...theme.panel, cornerRadius: 24 }}
     >
       {props.children}
     </View>
@@ -781,7 +781,7 @@ export function CloudEnvironmentRows(props: {
       {showHeader ? (
         <Text fontSize={14} fontWeight="bold" color={theme.secondary} layout={{ paddingLeft: 4 }}>
           {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
-          T3 CONNECT
+          CADRE CONNECT
         </Text>
       ) : null}
       {hasRows ? (

@@ -326,10 +326,10 @@ impl Instances {
         {
             let mut pool = provider.lock()?;
             pool.setup.registry_version = registry_version;
-            // Codex uses file credentials in an isolated home. Don't launch a CLI just to
-            // distinguish a fresh profile from one whose credentials still need checking.
+            // Host credentials are ephemeral. An empty profile only rules out an isolated login.
             if driver == Driver::Codex
                 && !provider.chatgpt
+                && !provider.use_local_codex_login
                 && record
                     .get("environment")
                     .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
@@ -487,5 +487,45 @@ fn custom_programs_cannot_inherit_mac_logins_or_manage_cli_accounts() -> Result<
         assert!(instance.local_cli.is_none());
         assert!(!instance.uses_local_login());
     }
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn local_codex_login_waits_for_the_host_before_reporting_signed_out() -> Result<()> {
+    if installed_codex().is_none() {
+        return Ok(());
+    }
+    let temp = tempfile::tempdir()?;
+    let settings = Arc::new(crate::settings::Settings::open(temp.path(), None, false)?);
+    let providers = Instances::new(
+        true,
+        true,
+        true,
+        temp.path(),
+        vec![],
+        environment::Sources(settings, None),
+    )?;
+    let config = json!({"driver":"codex","config":{"setupMode":"existing"}});
+    let local = providers.prepare("localCodex", &config)?.unwrap();
+    let isolated = providers.prepare("otherCodex", &config)?.unwrap();
+    let mut pool = local.lock()?;
+    let first = pool.setup.descriptor(&local);
+    assert_eq!(first["auth"]["status"], "unknown");
+    assert_eq!(first["status"], "ready");
+    pool.setup.authenticated = Some(true);
+    assert_eq!(
+        pool.setup.descriptor(&local)["auth"]["status"],
+        "authenticated"
+    );
+    pool.setup.authenticated = Some(false);
+    assert_eq!(
+        pool.setup.descriptor(&local)["auth"]["status"],
+        "unauthenticated"
+    );
+    assert_eq!(
+        isolated.lock()?.setup.descriptor(&isolated)["auth"]["status"],
+        "unauthenticated"
+    );
     Ok(())
 }

@@ -14,7 +14,9 @@ import * as Ref from "effect/Ref";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 
-const ClientSettingsJson = fromLenientJson(ClientSettingsSchema);
+const ClientSettingsJson = fromLenientJson(
+  Schema.Struct({ ...ClientSettingsSchema.fields, cadreMotionVersion: Schema.Literal(1) }),
+);
 const encodeClientSettingsJson = Schema.encodeEffect(ClientSettingsJson);
 
 export class DesktopClientSettingsReadError extends Schema.TaggedError<DesktopClientSettingsReadError>()(
@@ -132,7 +134,10 @@ const writeClientSettings = Effect.fnUntraced(function* (input: {
   );
   const directory = input.path.dirname(targetPath);
   const tempPath = `${targetPath}.${process.pid}.${input.suffix}.tmp`;
-  const encoded = yield* encodeClientSettingsJson(input.settings).pipe(
+  const encoded = yield* encodeClientSettingsJson({
+    ...input.settings,
+    cadreMotionVersion: 1,
+  }).pipe(
     Effect.mapError(
       (cause) =>
         new DesktopClientSettingsWriteError({

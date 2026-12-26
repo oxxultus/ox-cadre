@@ -432,8 +432,8 @@ const LimitPoolCard = memo(function LimitPoolCard(props: {
   return (
     <View layout={CARD_SLOT_LAYOUT}>
       <View
-        layout={{ gap: 16, padding: 16 }}
-        style={{ background: theme.groupedCard, cornerRadius: 24, cornerCurve: "continuous" }}
+        layout={{ gap: 16, padding: 16, borderWidth: 1 }}
+        style={{ ...theme.panel, cornerRadius: 24, cornerCurve: "continuous" }}
       >
         {inlineHeading ? null : <View layout={{ flexDirection: "row" }}>{heading}</View>}
         {rows.map(({ window, details }) => (
@@ -464,8 +464,8 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
   return (
     <View layout={CARD_SLOT_LAYOUT}>
       <View
-        layout={{ gap: 12, padding: 16 }}
-        style={{ background: theme.groupedCard, cornerRadius: 24 }}
+        layout={{ gap: 12, padding: 16, borderWidth: 1 }}
+        style={{ ...theme.panel, cornerRadius: 24 }}
       >
         <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
           {source.label}

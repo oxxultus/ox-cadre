@@ -12,31 +12,14 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { preloadWelcomeArt, WelcomeIntro } from "../../components/ui/WelcomeIntro";
+import { useCadreCanvas } from "../../components/ui/useCadreSurface";
+import { WelcomeIntro } from "../../components/ui/WelcomeIntro";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { environmentCatalog } from "../../connection/catalog";
 import { accountSheetPresentedAtom, openAccount } from "../layout/account-presentation";
-
-// Backgrounds match the native splash and the edges of the welcome artwork.
-const palettes = {
-  dark: {
-    background: "#000000",
-    foreground: "#ffffff",
-    muted: "#aaa9b2",
-    underline: "#626168",
-    statusBar: "light-content",
-  },
-  light: {
-    background: "#ffffff",
-    foreground: "#000000",
-    muted: "#6c6b74",
-    underline: "#b4b3ba",
-    statusBar: "dark-content",
-  },
-} as const;
 
 export function WelcomeRouteScreen() {
   const gt = useGT();
@@ -46,7 +29,8 @@ export function WelcomeRouteScreen() {
   const pair = gt`Connect locally instead`;
   const focused = useIsFocused();
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
-  const colors = palettes[useControlTheme().colorScheme];
+  const { colors, colorScheme } = useControlTheme();
+  const canvas = useCadreCanvas();
   const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const paired = useAtomValue(
     environmentCatalog.catalogValueAtom,
@@ -87,18 +71,17 @@ export function WelcomeRouteScreen() {
 
   if (isSignedIn) {
     return (
-      <View
-        className="flex-1 items-center justify-center"
-        style={{ backgroundColor: colors.background }}
-      >
+      <View className="flex-1 items-center justify-center" style={canvas}>
         <AppActivityIndicator />
       </View>
     );
   }
 
   return (
-    <View className="flex-1" style={{ backgroundColor: colors.background }}>
-      {focused ? <StatusBar barStyle={colors.statusBar} /> : null}
+    <View className="flex-1" style={canvas}>
+      {focused ? (
+        <StatusBar barStyle={colorScheme === "dark" ? "light-content" : "dark-content"} />
+      ) : null}
       <ScreenScrollView
         contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}
@@ -107,7 +90,8 @@ export function WelcomeRouteScreen() {
           flexGrow: 1,
           justifyContent: "center",
           alignItems: "center",
-          paddingTop: insets.top,
+          paddingTop: insets.top + 24,
+          paddingHorizontal: 20,
           paddingBottom: Math.max(insets.bottom, 20) + 24,
         }}
       >
@@ -115,13 +99,18 @@ export function WelcomeRouteScreen() {
           <Text
             accessibilityRole="header"
             className="text-center font-t3-bold"
-            style={{ fontSize: 32, lineHeight: 39, letterSpacing: -1.25, color: colors.foreground }}
+            style={{
+              fontSize: 32,
+              lineHeight: 39,
+              letterSpacing: -1.25,
+              color: colors["--color-foreground"],
+            }}
           >
             {gt`Welcome to ${{ product: "Cadre" }}`}
           </Text>
           <Text
             className="mt-3 max-w-[246px] text-center"
-            style={{ fontSize: 17, lineHeight: 24, color: colors.muted }}
+            style={{ fontSize: 17, lineHeight: 24, color: colors["--color-foreground-muted"] }}
           >
             {gt`Sign in once to connect to all your computers.`}
           </Text>
@@ -130,11 +119,11 @@ export function WelcomeRouteScreen() {
             accessibilityLabel={signIn}
             onPress={openAccount}
             className="mt-9 min-h-[54px] w-full flex-row items-center justify-center gap-2.5 rounded-[18px] px-4 py-3 active:opacity-75"
-            style={{ backgroundColor: colors.foreground }}
+            style={{ backgroundColor: colors["--color-primary"] }}
           >
             <Text
               className="shrink text-center font-t3-bold"
-              style={{ fontSize: 17, color: colors.background }}
+              style={{ fontSize: 17, color: colors["--color-primary-foreground"] }}
             >
               {signIn}
             </Text>
@@ -142,7 +131,7 @@ export function WelcomeRouteScreen() {
               name="arrow.right"
               size={17}
               weight="semibold"
-              tintColor={colors.background}
+              tintColor={colors["--color-primary-foreground"]}
             />
           </Pressable>
           <Pressable
@@ -154,7 +143,11 @@ export function WelcomeRouteScreen() {
           >
             <Text
               className="text-center underline"
-              style={{ fontSize: 15, color: colors.muted, textDecorationColor: colors.underline }}
+              style={{
+                fontSize: 15,
+                color: colors["--color-foreground-muted"],
+                textDecorationColor: colors["--color-border"],
+              }}
             >
               {pair}
             </Text>
@@ -166,9 +159,6 @@ export function WelcomeRouteScreen() {
 }
 
 const SIGN_OUT_FADE_MS = 250;
-// Bundled images decode in a few frames; the limits keep a failed decode or a stuck navigation
-// from holding the cover.
-const SIGN_OUT_PRELOAD_MS = 1_500;
 const SIGN_OUT_COVER_MS = 4_000;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let uncoverSignOut: (() => void) | null = null;
@@ -183,8 +173,7 @@ export function WelcomeAfterSignOut() {
   const empty = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) =>
     catalog.isReady ? catalog.entries.size === 0 : undefined,
   );
-  const { colorScheme } = useControlTheme();
-  const colors = palettes[colorScheme];
+  const canvas = useCadreCanvas();
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
   const wasSignedIn = useRef(false);
   const [cover, setCover] = useState<"hidden" | "fading" | "ready">("hidden");
@@ -204,11 +193,7 @@ export function WelcomeAfterSignOut() {
     const uncover = () => setCover("hidden");
     uncoverSignOut = uncover;
     let cancelled = false;
-    // Welcome's first frame must already hold the decoded artwork, as at launch.
-    void Promise.all([
-      Promise.race([preloadWelcomeArt(colorScheme).catch(() => {}), wait(SIGN_OUT_PRELOAD_MS)]),
-      wait(SIGN_OUT_FADE_MS),
-    ]).then(() => {
+    void wait(SIGN_OUT_FADE_MS).then(() => {
       if (!cancelled) setCover("ready");
     });
     const limit = setTimeout(uncover, SIGN_OUT_COVER_MS);
@@ -217,7 +202,7 @@ export function WelcomeAfterSignOut() {
       clearTimeout(limit);
       if (uncoverSignOut === uncover) uncoverSignOut = null;
     };
-  }, [colorScheme, covering]);
+  }, [covering]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- UIKit cannot present Welcome until the account sheet has finished dismissing.
   useEffect(() => {
@@ -234,7 +219,7 @@ export function WelcomeAfterSignOut() {
   return (
     <Animated.View
       entering={FadeIn.duration(SIGN_OUT_FADE_MS)}
-      style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+      style={[StyleSheet.absoluteFill, canvas]}
     />
   );
 }

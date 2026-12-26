@@ -171,10 +171,10 @@ export const T3_CODE_LIGHT_THEME_COLORS: ThemeColors = {
   sidebarRowActive: "#ffffff",
   sidebarRowSelected: "#ffffff",
   sidebarBorder: "#e4e4e7",
-  terminalBackground: "#fcfcfc",
-  terminalForeground: "#27272a",
-  terminalCursor: "#26384e",
-  terminalSelection: "#d0d6dd",
+  terminalBackground: "#f6f9ff",
+  terminalForeground: "#222f45",
+  terminalCursor: "#3459a5",
+  terminalSelection: "#d1dbed",
   terminalScrollbar: "#d6d6d6",
   terminalScrollbarHover: "#bdbdbd",
 };
@@ -235,10 +235,10 @@ export const T3_CODE_DARK_THEME_COLORS: ThemeColors = {
   sidebarRowActive: "#1a1b1b",
   sidebarRowSelected: "#111111",
   sidebarBorder: "#141414",
-  terminalBackground: "#0a0a0a",
-  terminalForeground: "#f5f5f5",
-  terminalCursor: "#b4cbff",
-  terminalSelection: "#343a47",
+  terminalBackground: "#191f2b",
+  terminalForeground: "#dee7f7",
+  terminalCursor: "#98b9ff",
+  terminalSelection: "#3a475f",
   terminalScrollbar: "#222222",
   terminalScrollbarHover: "#363636",
 };
@@ -309,7 +309,7 @@ const fillPalette = (
 
 export const T3_CHAT_THEME: ThemeDefinition = {
   id: "t3-chat",
-  label: "T3 Chat",
+  label: "Cadre Classic",
   appearance: "light",
   colors: fillPalette({
     canvas: "oklch(0.982446 0.010114 325.653)",

@@ -48,39 +48,65 @@ pub fn allow_only(input: &Value, extra: &[&str]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn reasoning(selection: &Value) -> Result<Option<(String, String)>> {
+#[derive(Default)]
+pub(crate) struct ModelOptions {
+    pub reasoning: Option<(String, String)>,
+    pub service_tier: Option<String>,
+}
+
+pub(crate) fn model_options(selection: &Value) -> Result<ModelOptions> {
     ensure!(
         selection.as_object().is_some_and(|o| o
             .keys()
             .all(|k| matches!(k.as_str(), "instanceId" | "model" | "options"))),
         "Invalid selection"
     );
+    let mut result = ModelOptions::default();
     let Some(options) = selection.get("options") else {
-        return Ok(None);
+        return Ok(result);
     };
-    let (key, value) = match options {
-        Value::Array(rows) if rows.is_empty() => return Ok(None),
-        Value::Object(map) if map.is_empty() => return Ok(None),
-        Value::Array(rows)
-            if rows.len() == 1 && rows[0].as_object().is_some_and(|o| o.len() == 2) =>
-        {
-            (required(&rows[0], "id")?, required(&rows[0], "value")?)
+    let mut add = |key: &str, value: &str| -> Result<()> {
+        ensure!(
+            !key.is_empty()
+                && key.len() <= 256
+                && value.len() <= 256
+                && key.trim() == key
+                && !key.chars().chain(value.chars()).any(char::is_control),
+            "Invalid option"
+        );
+        if key == "serviceTier" {
+            ensure!(
+                matches!(value, "default" | "priority" | "fast") && result.service_tier.is_none(),
+                "Invalid service tier"
+            );
+            result.service_tier = Some(value.to_owned());
+        } else {
+            ensure!(
+                result.reasoning.is_none(),
+                "Only one reasoning control is supported"
+            );
+            result.reasoning = Some((key.to_owned(), value.to_owned()));
         }
-        Value::Object(map) if map.len() == 1 => {
-            let id = map.keys().next().unwrap();
-            (id.as_str(), required(options, id)?)
-        }
-        _ => anyhow::bail!("Only a single ACP reasoning control is supported"),
+        Ok(())
     };
-    ensure!(
-        !key.is_empty()
-            && key.len() <= 256
-            && value.len() <= 256
-            && key.trim() == key
-            && !key.chars().chain(value.chars()).any(char::is_control),
-        "Invalid option"
-    );
-    Ok(Some((key.to_owned(), value.to_owned())))
+    match options {
+        Value::Array(rows) if rows.len() <= 2 => {
+            for row in rows {
+                ensure!(
+                    row.as_object().is_some_and(|o| o.len() == 2),
+                    "Invalid option"
+                );
+                add(required(row, "id")?, required(row, "value")?)?;
+            }
+        }
+        Value::Object(map) if map.len() <= 2 => {
+            for key in map.keys() {
+                add(key, required(options, key)?)?;
+            }
+        }
+        _ => anyhow::bail!("Invalid model options"),
+    }
+    Ok(result)
 }
 
 fn draft(db: &Connection, input: &Value, id: &str, now: &str) -> Result<Value> {
@@ -91,7 +117,7 @@ fn draft(db: &Connection, input: &Value, id: &str, now: &str) -> Result<Value> {
             "title",
             "titleRenamed",
             "toolOverrides",
-            "group",
+            "threadColor",
             "modelSelection",
             "createdBy",
             "creationSource",
@@ -105,7 +131,7 @@ fn draft(db: &Connection, input: &Value, id: &str, now: &str) -> Result<Value> {
     let selection = &input["modelSelection"];
     let provider = required(selection, "instanceId")?;
     required(selection, "model")?;
-    reasoning(selection)?;
+    model_options(selection)?;
     let title = required(input, "title")?;
     let runtime = required(input, "runtimeMode")?;
     let interaction = required(input, "interactionMode")?;
@@ -141,7 +167,7 @@ fn draft(db: &Connection, input: &Value, id: &str, now: &str) -> Result<Value> {
         );
         Some(std::path::PathBuf::from(path))
     } else {
-        crate::project::managed::thread_folder(db, &root, now)?
+        crate::project::managed::thread_folder(db, &root, now, id)?
     };
     let mut thread = json!({
         "id":id,"projectId":project,"title":title,"titleRenamed":input["titleRenamed"]==true,
@@ -152,9 +178,9 @@ fn draft(db: &Connection, input: &Value, id: &str, now: &str) -> Result<Value> {
         "forkedFrom":null,"createdAt":now,"updatedAt":now,"archivedAt":null,"settledOverride":null,
         "settledAt":null,"snoozedUntil":null,"snoozedAt":null,"lastVisitedAt":null,"deletedAt":null
     });
-    if let Some(group) = input.get("group") {
-        organize::validate_group(group)?;
-        thread["group"] = group.clone();
+    if let Some(color) = input.get("threadColor") {
+        crate::project::metadata::validate_color(required(input, "threadColor")?)?;
+        thread["threadColor"] = color.clone();
     }
     if let Some(overrides) = input.get("toolOverrides") {
         crate::provider::mcp::validate_overrides(overrides)?;
@@ -168,7 +194,7 @@ pub fn create(db: &Connection, input: &Value, id: &str, now: &str) -> Result<Val
     insert(db, thread, id, now)
 }
 
-fn insert(db: &Connection, thread: Value, id: &str, now: &str) -> Result<Value> {
+pub(crate) fn insert(db: &Connection, thread: Value, id: &str, now: &str) -> Result<Value> {
     db.execute("INSERT INTO orchestration_v2_projection_threads
         (thread_id,project_id,title,default_provider,provider_instance_id,runtime_mode,interaction_mode,
          created_at,updated_at,payload_json) VALUES(?1,?2,?3,?4,?4,?5,?6,?7,?7,?8)",
@@ -329,7 +355,11 @@ pub(crate) fn apply(
             "thread.metadata-updated"
         }
         "thread.delete" => {
-            allow_only(input, &["onlyIfUnused"])?;
+            allow_only(input, &["onlyIfUnused", "expectedArchivedAt"])?;
+            if input.get("expectedArchivedAt").is_some() {
+                let expected = required(input, "expectedArchivedAt")?;
+                ensure!(thread["archivedAt"] == expected, "Thread archive changed");
+            }
             ensure!(
                 input.get("onlyIfUnused").is_none_or(Value::is_boolean),
                 "Invalid delete condition"
@@ -348,30 +378,6 @@ pub(crate) fn apply(
                 WHERE thread_id=?1 AND deleted_at IS NULL",params![id,now,thread.to_string()])?==1,"Missing thread");
             return Ok(("thread.deleted", thread));
         }
-        "thread.archive" => {
-            allow_only(input, &[])?;
-            // Do not imply that a provider was stopped, a share revoked, or a linked watch removed.
-            ensure!(
-                thread["archivedAt"].is_null()
-                    && thread["guestShare"].is_null()
-                    && thread["pullRequests"].as_array().is_none_or(Vec::is_empty)
-                    && thread["linkedPullRequest"].is_null()
-                    && (thread["lineage"]["parentThreadId"].is_null()
-                        || thread["lineage"]["relationshipToParent"] == "fork"),
-                "Thread cannot be archived here"
-            );
-            ensure_idle(db, id)?;
-            ensure_no_open_tasks(db, id)?;
-            thread["archivedAt"] = json!(now);
-            thread["titleRegeneration"] = Value::Null;
-            "thread.archived"
-        }
-        "thread.unarchive" => {
-            allow_only(input, &[])?;
-            ensure!(!thread["archivedAt"].is_null(), "Thread is active");
-            thread["archivedAt"] = Value::Null;
-            "thread.unarchived"
-        }
         _ => organize::apply(db, input, kind, &mut thread, now)?,
     };
     if matches!(
@@ -386,7 +392,8 @@ pub(crate) fn apply(
             | "thread.pull-request.link"
             | "thread.pull-request.unlink"
             | "thread.pull-request.watch"
-    ) {
+    ) && !(kind == "thread.metadata.update" && input.get("threadColor").is_some())
+    {
         thread["updatedAt"] = json!(now);
     }
     ensure!(
@@ -597,6 +604,17 @@ impl Store {
                     .as_str()
                     .map(std::path::PathBuf::from)
                     .filter(|path| path.parent() == Some(scratch.as_path()));
+                // An open draft terminal already owns this directory, including any unsaved work.
+                if let Some(path) = &folder
+                    && path.file_name().and_then(|s| s.to_str()) == Some(&format!("draft-{id}"))
+                    && path.try_exists()?
+                {
+                    ensure!(
+                        path.is_dir() && path.canonicalize()? == *path,
+                        "Invalid draft folder"
+                    );
+                    folder = None;
+                }
             }
             let stream = event.stream.take();
             if let Some(other_id) = stream.as_deref().filter(|v| *v != id) {
@@ -702,6 +720,82 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_and_reasoning_are_independent() -> Result<()> {
+        for options in [
+            json!({"reasoningEffort":"high","serviceTier":"priority"}),
+            json!([{"id":"serviceTier","value":"priority"},{"id":"reasoningEffort","value":"high"}]),
+        ] {
+            let opts = model_options(&json!({"options":options}))?;
+            assert_eq!(opts.service_tier.as_deref(), Some("priority"));
+            assert_eq!(
+                opts.reasoning,
+                Some(("reasoningEffort".into(), "high".into()))
+            );
+        }
+        assert!(model_options(&json!({"options":[{"id":"serviceTier","value":"default"},{"id":"serviceTier","value":"priority"}]})).is_err());
+        assert!(model_options(&json!({"options":{"serviceTier":"unknown"}})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_settlement_becomes_one_restorable_archive() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let store = Store::editable(&root)?;
+        store.mutate_project(&json!({"type":"project.create","commandId":"create-project","projectId":"p","title":"Project","workspaceRoot":root}))?;
+        store.dispatch(&json!({"type":"thread.create","commandId":"create-thread","threadId":"t","projectId":"p","title":"Original","createdBy":"user","creationSource":"web","modelSelection":{"instanceId":"test","model":"test"},"runtimeMode":"auto","interactionMode":"default","branch":null,"worktreePath":null}))?;
+        store.connection()?.execute("UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.settledOverride','settled','$.settledAt',updated_at) WHERE thread_id='t'", [])?;
+        drop(store);
+        let store = Store::editable(&root)?;
+        assert_eq!(store.snapshot(false)?["threads"], json!([]));
+        assert_eq!(store.snapshot(true)?["threads"][0]["title"], "Original");
+        store.dispatch(&json!({"type":"thread.unarchive","threadId":"t","commandId":"restore"}))?;
+        store.dispatch(&json!({"type":"thread.settle","threadId":"t","commandId":"old-client"}))?;
+        assert_eq!(
+            store.snapshot(true)?["threads"].as_array().unwrap().len(),
+            1
+        );
+        store.dispatch(
+            &json!({"type":"thread.unsettle","threadId":"t","commandId":"undo","reason":"user"}),
+        )?;
+        drop(store);
+        let reopened = Store::editable(&root)?;
+        assert_eq!(reopened.snapshot(true)?["threads"], json!([]));
+        assert_eq!(
+            reopened.snapshot(false)?["threads"][0]["settledOverride"],
+            "active"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn empty_archive_rejects_restored_or_changed_threads() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let store = Store::editable(&root)?;
+        store.mutate_project(&json!({"type":"project.create","commandId":"create-project","projectId":"p","title":"Project","workspaceRoot":root}))?;
+        store.dispatch(&json!({"type":"thread.create","commandId":"create-thread","threadId":"t","projectId":"p","title":"Original","createdBy":"user","creationSource":"web","modelSelection":{"instanceId":"test","model":"test"},"runtimeMode":"auto","interactionMode":"default","branch":null,"worktreePath":null}))?;
+        store.dispatch(&json!({"type":"thread.archive","threadId":"t","commandId":"archive"}))?;
+        let at = store.snapshot(true)?["threads"][0]["archivedAt"].clone();
+        let delete = |stamp: &Value| json!({"type":"thread.delete","threadId":"t","commandId":"clear","expectedArchivedAt":stamp});
+        assert!(store.dispatch(&delete(&json!("stale"))).is_err());
+        store.dispatch(&json!({"type":"thread.unarchive","threadId":"t","commandId":"restore"}))?;
+        assert!(store.dispatch(&delete(&at)).is_err());
+        assert!(store.dispatch(&delete(&Value::Null)).is_err());
+        assert_eq!(store.snapshot(false)?["threads"][0]["title"], "Original");
+        store.dispatch(&json!({"type":"thread.archive","threadId":"t","commandId":"again"}))?;
+        let fresh = store.snapshot(true)?["threads"][0]["archivedAt"].clone();
+        store.dispatch(&delete(&fresh))?;
+        assert!(
+            store.snapshot(true)?["threads"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn workspace_guards_and_settlement_reject_stale_commands() -> Result<()> {

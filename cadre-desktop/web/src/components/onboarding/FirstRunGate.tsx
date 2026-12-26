@@ -25,6 +25,7 @@ import { environmentProjects } from "../../state/projects";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/server";
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
+import { CadreMark } from "../CadreMark";
 import { Button } from "../ui/button";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
@@ -240,8 +241,12 @@ function FirstRunRecovery({
   const settingsReadFailed = reason === "settings";
   const gt = useGT();
   return (
-    <main className="flex h-dvh min-h-0 items-center justify-center bg-background px-6 text-foreground">
-      <div className="flex max-w-sm flex-col items-center text-center">
+    <main className="flex h-dvh min-h-0 items-center justify-center px-6 text-foreground">
+      <div
+        data-cadre-panel="welcome"
+        className="flex max-w-sm flex-col items-center p-8 text-center"
+      >
+        <CadreMark className="mb-4 size-12" />
         <h1 className="text-lg font-semibold">
           {settingsReadFailed ? gt`Could not read settings` : gt`Still connecting`}
         </h1>

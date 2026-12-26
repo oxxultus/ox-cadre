@@ -1,6 +1,6 @@
 {
   "1157f2653a96e3d0": "Échec du démarrage de Cadre",
-  "eb7a98801da6a8d7": "Ce home T3 n’est pas disponible",
+  "ac29036c03fee6f0": "Ce home Cadre n’est pas disponible",
   "a296e790f9a214aa": ["Passer à ", ["requestedApp"], " ?"],
   "0ce4afa127b42905": ["Le changement fermera ", ["runningApp"], ". Les commandes des terminaux locaux s’arrêteront et les agents en cours d’exécution pourraient être interrompus."],
   "ca6445ddae9080f7": ["Passer à ", ["requestedApp"]],
@@ -30,16 +30,16 @@
   "3fef3309e594f3bb": "Cadre utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
   "5753dc76535dd9db": "Retour au backend Windows pour que Cadre puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
-  "ba8bf95f7deb430b": "Un autre serveur Cadre, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `cadre update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `cadre service uninstall` puis, si besoin, réinstallez avec `cadre service install` depuis une CLI à jour. Utilisez `~/.cadre/bin/cadre` si `cadre` est absent ou obsolète, et passez `--base-dir` avec le home T3 du service à chaque commande. Rouvrez ensuite Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
+  "ba8bf95f7deb430b": "Un autre serveur Cadre, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `cadre update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `cadre service uninstall` puis, si besoin, réinstallez avec `cadre service install` depuis une CLI à jour. Utilisez `~/.cadre/bin/cadre` si `cadre` est absent ou obsolète, et passez `--base-dir` avec le home Cadre du service à chaque commande. Rouvrez ensuite Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
   "5d4b405ac247482d": [
     "Un autre serveur Cadre, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `cadre update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `cadre service uninstall` puis, si besoin, réinstallez avec `cadre service install` depuis une CLI à jour. Utilisez `~/.cadre/bin/cadre` si `cadre` est absent ou obsolète, et passez `",
     ["flag"],
     "` à chaque commande. Rouvrez ensuite Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "1b6b2b284a5c4ca1": ["Le service en arrière-plan de Cadre utilise ce home T3 (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
-  "e7601396c9c4c2bd": ["Le service en arrière-plan de Cadre utilise ce home T3 (PID ", ["pid"], ", port ", ["port"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
+  "1b6b2b284a5c4ca1": ["Le service en arrière-plan de Cadre utilise ce home Cadre (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
+  "e7601396c9c4c2bd": ["Le service en arrière-plan de Cadre utilise ce home Cadre (PID ", ["pid"], ", port ", ["port"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
   "9a9dc7fa2ff5cb7d": [
-    "Un autre serveur Cadre (par exemple `cadre serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
+    "Un autre serveur Cadre (par exemple `cadre serve`, ou un serveur démarré via SSH) utilise ce home Cadre (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -48,7 +48,7 @@
     "). Si une app Cadre sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Cadre. Vous pouvez aussi définir un CADRE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
   "89fda5a717fcf747": [
-    "Un autre serveur Cadre (par exemple `cadre serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
+    "Un autre serveur Cadre (par exemple `cadre serve`, ou un serveur démarré via SSH) utilise ce home Cadre (PID ",
     ["pid"],
     ", port ",
     ["port"],

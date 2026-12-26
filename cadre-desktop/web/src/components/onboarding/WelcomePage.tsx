@@ -18,6 +18,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AgentSessionSource,
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  AuthEnvironmentMaintainScope,
   AuthProvidersManageScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -129,6 +132,8 @@ import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { CadreMark } from "../CadreMark";
+import { ProjectLocation } from "../ProjectLocation";
+import { ExtensionManager } from "../extensions/ExtensionsPage";
 import { SetupSteps } from "./SetupSteps";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
@@ -164,17 +169,35 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
-  const { readyCount } = useWelcomeAgents(environmentId);
+  const { readyCount, serverConfig } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
-  const projectsOpen = agentReady || reviewProjects;
+  const [stage, setStage] = useState<3 | 4 | 5>(3);
+  const primaryId = usePrimaryEnvironmentId();
+  const firstRun =
+    isElectron &&
+    onCancel === undefined &&
+    !reviewProjects &&
+    !setupInstanceId &&
+    primaryId === environmentId;
+  const step = firstRun ? stage : undefined;
+  const projectsOpen = step === undefined ? agentReady || reviewProjects : step === 5;
   // The phone and `cadre` on PATH belong to the primary computer, so only it offers them.
-  const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // The same access Settings → Sharing & access checks.
+  const isPrimary = primaryId === environmentId;
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const canMaintain = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
+  const direct =
+    isElectron &&
+    serverConfig?.environment.capabilities.privateDesktopRoutes === true &&
+    canReadAccess &&
+    canWriteAccess &&
+    canMaintain;
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const showPhone = welcomeOffersPhone({
     isPrimary,
+    direct,
     cloud: hasCloudPublicConfig(),
     canShare: canReadRelay && canWriteRelay,
     policy: useManagedPolicy(environmentId),
@@ -326,83 +349,137 @@ export function WelcomePage({
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <div data-cadre-onboarding="" className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
         {isElectron ? <WorkspacePageHeader electron /> : null}
         {isElectron && isPrimary && onCancel === undefined ? (
-          <SetupSteps step={projectsOpen ? 4 : 3} />
+          <SetupSteps step={step ?? (projectsOpen ? 5 : 3)} />
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-5 pb-8 sm:pt-10">
-            {isPrimary ? <CadreMark className="mx-auto mb-4 size-15 shrink-0" /> : null}
-            <AgentsSection
-              environmentId={environmentId}
-              label={label}
-              isPrimary={isPrimary}
-              setupInstanceId={setupInstanceId}
-              onImportSourceEnabled={() => scans[0]?.refresh()}
-            />
-            {projectsOpen ? (
-              <div id={`projects:${environmentId}`}>
-                {scanRequested ? (
-                  <ProjectsSection
-                    environmentId={environmentId}
-                    scan={scans[0]}
-                    projectImport={projectImport}
-                    isImporting={isImporting}
-                    initiallyReviewing={reviewProjects}
-                  />
-                ) : (
-                  <FindProjectsSection
-                    environmentId={environmentId}
-                    disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
-                  />
-                )}
-              </div>
+        <div
+          key={step}
+          className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both px-4 pt-3 pb-6 sm:px-6"
+        >
+          <div
+            data-cadre-setup-body={step}
+            data-cadre-panel={step === 4 ? undefined : "welcome"}
+            className="mx-auto flex w-full max-w-3xl flex-col px-5 py-6 sm:p-8"
+          >
+            {isPrimary ? (
+              <CadreMark
+                className={
+                  step === 4
+                    ? "mx-auto mb-3 size-11 shrink-0 [@media(max-height:740px)]:hidden"
+                    : "mx-auto mb-4 size-15 shrink-0"
+                }
+              />
             ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
-                <span />
-              ) : (
-                <span className="text-sm text-muted-foreground/60">
-                  {gt`Projects · after your first agent is ready`}
-                </span>
-              )}
-              <div className="flex flex-wrap items-center justify-end gap-3">
-                {onCancel === undefined ? null : (
-                  <InlineButton tone="muted" disabled={isImporting} onClick={onCancel}>
-                    <T context="verb, leaves without importing">Back</T>
-                  </InlineButton>
+            {step === 4 ? (
+              <ExtensionManager
+                environmentId={environmentId}
+                onPrevious={() => setStage(3)}
+                onDone={() => setStage(5)}
+              />
+            ) : (
+              <>
+                {step === 5 ? (
+                  <h1 className="mb-5 text-center text-2xl font-semibold tracking-tight sm:text-3xl">{gt`Set up your workspace`}</h1>
+                ) : (
+                  <AgentsSection
+                    environmentId={environmentId}
+                    label={label}
+                    isPrimary={isPrimary}
+                    setupInstanceId={setupInstanceId}
+                    onImportSourceEnabled={() => scans[0]?.refresh()}
+                  />
                 )}
-                {agentReady ? null : (
-                  <InlineButton tone="muted" disabled={isImporting} onClick={start}>
-                    <T>Start without an agent</T>
-                  </InlineButton>
-                )}
-                {agentReady ? (
-                  <Button size="lg" disabled={isImporting} onClick={start}>
-                    {isImporting
-                      ? selected.length > 0
-                        ? gt`Importing…`
-                        : gt`Starting…`
-                      : newCount > 0
-                        ? gt`${plural(
-                            { count: newCount },
-                            {
-                              one: part`Import ${{ count: newCount }} project and start`,
-                              other: part`Import ${{ count: newCount }} projects and start`,
-                            },
-                          )}`
-                        : selected.length > 0
-                          ? gt`Import threads and start`
-                          : gt({ context: "verb, finishes setup" })`Start`}
-                  </Button>
+                {projectsOpen ? (
+                  <div id={`projects:${environmentId}`}>
+                    {scanRequested ? (
+                      <ProjectsSection
+                        environmentId={environmentId}
+                        scan={scans[0]}
+                        projectImport={projectImport}
+                        isImporting={isImporting}
+                        initiallyReviewing={reviewProjects}
+                      />
+                    ) : (
+                      <FindProjectsSection
+                        environmentId={environmentId}
+                        disabled={isImporting}
+                        onFind={() => setScanRequested(true)}
+                      />
+                    )}
+                  </div>
                 ) : null}
-              </div>
-            </div>
-            <TelemetryNotice environmentId={environmentId} />
+                {projectsOpen &&
+                isElectron &&
+                isPrimary &&
+                !onCancel &&
+                window.desktopBridge?.pickFolder ? (
+                  <ProjectLocation />
+                ) : null}
+                {projectsOpen && showPhone ? (
+                  <PhoneSection direct={direct} environmentId={environmentId} />
+                ) : null}
+                {step === 3 ? (
+                  <div className="mt-6 flex justify-end">
+                    <Button size="lg" onClick={() => setStage(4)}>
+                      {agentReady ? gt`Continue` : gt`Start without an agent`}
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                      {step === 5 ? (
+                        <Button
+                          variant="ghost"
+                          disabled={isImporting}
+                          onClick={() => setStage(4)}
+                        >{gt`Back`}</Button>
+                      ) : projectsOpen ? (
+                        <span />
+                      ) : (
+                        <span className="text-sm text-muted-foreground/60">
+                          {gt`Projects · after your first agent is ready`}
+                        </span>
+                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        {onCancel === undefined ? null : (
+                          <InlineButton tone="muted" disabled={isImporting} onClick={onCancel}>
+                            <T context="verb, leaves without importing">Back</T>
+                          </InlineButton>
+                        )}
+                        {agentReady ? null : (
+                          <InlineButton tone="muted" disabled={isImporting} onClick={start}>
+                            <T>Start without an agent</T>
+                          </InlineButton>
+                        )}
+                        {agentReady ? (
+                          <Button size="lg" disabled={isImporting} onClick={start}>
+                            {isImporting
+                              ? selected.length > 0
+                                ? gt`Importing…`
+                                : gt`Starting…`
+                              : newCount > 0
+                                ? gt`${plural(
+                                    { count: newCount },
+                                    {
+                                      one: part`Import ${{ count: newCount }} project and start`,
+                                      other: part`Import ${{ count: newCount }} projects and start`,
+                                    },
+                                  )}`
+                                : selected.length > 0
+                                  ? gt`Import threads and start`
+                                  : gt({ context: "verb, finishes setup" })`Start`}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <TelemetryNotice environmentId={environmentId} />
+                  </>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1111,13 +1188,16 @@ function ProjectsSection({
     );
   }
   if (candidates.length === 0) {
-    return scan.data?.truncated ? (
+    return (
       <WelcomeSection title={gt`Projects`}>
-        <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
-        </p>
+        <div className="flex min-h-10 items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground" role="status">
+            {scan.data?.truncated ? m(SCAN_LIMIT_MESSAGE) : <T>No matching projects.</T>}
+          </p>
+          {retry}
+        </div>
       </WelcomeSection>
-    ) : null;
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);
@@ -1247,7 +1327,13 @@ function ProjectsSection({
   );
 }
 
-function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function PhoneSection({
+  environmentId,
+  direct,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly direct: boolean;
+}) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
@@ -1276,7 +1362,22 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
                 </PhoneStep>
               )}
               <PhoneStep step={MOBILE_APP_URL ? 2 : 1}>
-                <PhoneConnectLink environmentId={environmentId} />
+                {direct ? (
+                  <>
+                    <p className="text-sm text-foreground">
+                      <T>Connect both devices to the same Wi-Fi or Tailscale network.</T>
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      render={<Link to="/settings/access" search={{ machine: environmentId }} />}
+                    >
+                      <T>Pair phone</T>
+                    </Button>
+                  </>
+                ) : (
+                  <PhoneConnectLink environmentId={environmentId} />
+                )}
               </PhoneStep>
             </ol>
             {/* One code for both stores: the link opens the store that matches the phone. */}

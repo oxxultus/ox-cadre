@@ -1,9 +1,4 @@
-import {
-  joinableGroups,
-  openThreadGroupDialog,
-  ungrouped,
-  useSetThreadGroups,
-} from "../components/ThreadGroupDialog";
+import { showProjectSettings } from "../components/projectSettingsDialogStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -21,7 +16,6 @@ import {
   type ThreadId,
   type ContextMenuSource,
 } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
@@ -51,7 +45,7 @@ import {
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
-import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
+import { snoozeAndAdvance } from "../settleAndAdvance";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -87,11 +81,9 @@ export function useThreadActionMenu(input: {
 }) {
   const m = useMessages();
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
-  const router = useRouter();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
-    settleThread,
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
@@ -103,7 +95,6 @@ export function useThreadActionMenu(input: {
     markThreadUnread,
     turnThreadIntoProject,
   } = useThreadActions();
-  const setThreadGroups = useSetThreadGroups();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -142,14 +133,12 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId, m);
-    const groups = joinableGroups([thread]);
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         canTriage: threadTriagePermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
         canRename: onStartRename !== undefined,
-        ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
@@ -204,12 +193,6 @@ export function useThreadActionMenu(input: {
         }
         return;
       }
-      if (action.startsWith("group:")) {
-        // Read again: a group can be renamed or removed while the menu is open.
-        const group = joinableGroups([thread])?.find((g) => g.id === action.slice("group:".length));
-        if (group) void setThreadGroups([{ thread, group }]);
-        return;
-      }
       const reportFailure = async (
         title: string,
         run: () => Promise<AtomCommandResult<unknown, unknown>>,
@@ -220,12 +203,6 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
-        case "group":
-          openThreadGroupDialog({ kind: "add", threads: [thread] });
-          return;
-        case "ungroup":
-          void setThreadGroups(ungrouped([thread]));
-          return;
         case "find":
           onFind?.(threadRef);
           return;
@@ -244,10 +221,7 @@ export function useThreadActionMenu(input: {
           const projectKey =
             logicalProjectKeyByPhysicalKey.get(derivePhysicalProjectKey(project)) ??
             deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings);
-          void router.navigate({
-            to: "/projects/$projectKey",
-            params: { projectKey },
-          });
+          showProjectSettings(projectKey);
           return;
         }
         case "new-thread-on-branch": {
@@ -264,10 +238,6 @@ export function useThreadActionMenu(input: {
           }
           return;
         }
-        case "settle":
-          if (settleAndAdvance(threadRef)) return;
-          await reportFailure(m(msg("Failed to settle thread")), () => settleThread(threadRef));
-          return;
         case "unsettle":
           await reportFailure(m(msg("Failed to un-settle thread")), () =>
             unsettleThread(threadRef),
@@ -287,7 +257,7 @@ export function useThreadActionMenu(input: {
         }
         case "auto-settle:enabled":
         case "auto-settle:disabled":
-          await reportFailure(m(msg("Failed to update auto-settle")), () =>
+          await reportFailure(m(msg("Failed to update auto-archive")), () =>
             setThreadAutoSettle(threadRef, action === "auto-settle:enabled"),
           );
           return;

@@ -1,5 +1,6 @@
 import * as NodeZlib from "node:zlib";
 
+import { cadreEyes, cadreFace } from "@t3tools/client-runtime/cadre-mark";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import compression from "compression";
@@ -396,7 +397,10 @@ function bootstrapTitlePlugin(): Plugin {
         development,
       });
       const title = formatAppDisplayName({ baseName: "Cadre", stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      return html
+        .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+        .replace("__CADRE_FACE__", cadreFace)
+        .replace("__CADRE_EYES__", cadreEyes);
     },
   };
 }

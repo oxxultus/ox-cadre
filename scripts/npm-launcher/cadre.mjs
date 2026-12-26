@@ -16,7 +16,7 @@ const TERMINATE_GRACE_MS = 5_000;
 
 function cadreHome() {
   const raw = (process.env.CADRE_HOME || process.env.CADRE_RUST_HOME || "").trim();
-  if (raw === "") return path.join(os.homedir(), ".cadre-rust-preview");
+  if (raw === "") return path.join(os.homedir(), ".cadre");
   if (raw === "~") return os.homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
   return path.resolve(raw);

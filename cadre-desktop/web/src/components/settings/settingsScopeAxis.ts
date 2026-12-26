@@ -3,6 +3,19 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { EnvironmentPresentation } from "../../state/environments";
 import type { ResolvedSettingsScope, SettingsScopeSearch } from "./settingsScope";
 
+export function canSelectSettingsProject(pathname: string): boolean {
+  return pathname === "/settings/projects";
+}
+
+// A retained search or old deep link must never turn an environment edit into a project write.
+export function settingsScopeForPage(
+  pathname: string,
+  search: SettingsScopeSearch,
+): SettingsScopeSearch {
+  if (canSelectSettingsProject(pathname)) return search;
+  return search.machine ? { machine: search.machine } : {};
+}
+
 type ScopeCheckout = SidebarProjectSnapshot["memberProjects"][number];
 type ScopeEnvironment = Pick<EnvironmentPresentation, "environmentId" | "label" | "displayUrl">;
 

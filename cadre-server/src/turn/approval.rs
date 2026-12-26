@@ -21,10 +21,26 @@ pub(crate) fn open(
     let node_id = Uuid::new_v4().to_string();
     let mut item = new_item(db, thread, run, now)?;
     let (kind, node_kind) = match request {
-        PromptRequest::Approval { kind, prompt } => {
+        PromptRequest::Approval {
+            kind,
+            prompt,
+            options,
+        } => {
             item["requestKind"] = json!(kind);
             item["prompt"] = json!(prompt);
-            item["options"] = json!([{"decision":"accept","label":"Allow once"},{"decision":"decline","label":"Decline"}]);
+            let mut choices = vec![json!({"decision":"accept","label":"Allow once"})];
+            if options.session {
+                choices.push(
+                    json!({"decision":"acceptForSession","label":"Always allow this session"}),
+                );
+            }
+            if options.project_tool.is_some() {
+                choices.push(json!({"decision":"acceptAlways","label":"Always allow in this project","scope":"project"}));
+            } else if options.always {
+                choices.push(json!({"decision":"acceptAlways","label":"Always allow"}));
+            }
+            choices.push(json!({"decision":"decline","label":"Decline"}));
+            item["options"] = Value::Array(choices);
             (*kind, "approval_request")
         }
         PromptRequest::Questions(questions) => {
@@ -134,7 +150,15 @@ pub(crate) fn close(
             );
             runtime["answers"] = input["answers"].clone();
         } else {
-            runtime["decision"] = json!(required(input, "decision")?);
+            let decision = required(input, "decision")?;
+            ensure!(
+                decision == "cancel"
+                    || item["options"]
+                        .as_array()
+                        .is_some_and(|opts| opts.iter().any(|o| o["decision"] == decision)),
+                "Decision not offered"
+            );
+            runtime["decision"] = json!(decision);
         }
         (
             if runtime["decision"] == "cancel" {

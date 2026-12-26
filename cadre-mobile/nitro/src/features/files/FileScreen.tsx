@@ -193,7 +193,7 @@ export function ThreadFileScreen() {
       : null;
   if (blocked !== null || cwd === null) {
     return (
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <NavigationBar title={{ text: title, subtitle }} />
         <ListMessage
           {...(blocked ?? { icon: "ellipsis", title: m(msg("Opening file...")), detail: "" })}
@@ -245,7 +245,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
     workspaceAssetResource(props.threadRef, props.cwd, props.path),
   );
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{ text: props.title, subtitle: props.subtitle }}
         {...(props.onToggleFilesInspector === undefined

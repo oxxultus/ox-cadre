@@ -1,5 +1,6 @@
 //! Durable text turns. Only the provider worker owning an active row may finish that run.
 pub(crate) mod approval;
+pub(crate) mod attempt;
 mod context;
 pub(crate) mod delegation;
 pub(crate) mod output;
@@ -26,6 +27,7 @@ pub struct Job {
     pub switches: Value,
     pub disabled_skills: Vec<String>,
     pub requested_skills: Vec<String>,
+    pub slash_command: Option<String>,
     pub thread: String,
     pub run: String,
     pub cwd: String,
@@ -36,7 +38,7 @@ pub struct Job {
     pub model: String,
     pub mode: cadre_provider_core::RuntimeMode,
     pub plan: bool,
-    pub reasoning: Option<(String, String)>,
+    pub options: command::ModelOptions,
     pub previous: Option<(String, String)>,
 }
 
@@ -66,11 +68,15 @@ pub(crate) fn save_item(db: &Connection, item: &Value, insert: bool) -> Result<(
     let thread = required(item, "threadId")?;
     let run = if item["runId"].is_null()
         && insert
-        && item["status"] == "completed"
-        && matches!(
-            item["type"].as_str(),
-            Some("user_message" | "assistant_message")
-        ) {
+        && ((item["status"] == "completed"
+            && matches!(
+                item["type"].as_str(),
+                Some("user_message" | "assistant_message")
+            ))
+            || (item["type"] == "command_execution"
+                && item["nativeItemRef"]["driver"] == "codex"
+                && matches!(item["status"].as_str(), Some("completed" | "failed"))))
+    {
         None
     } else {
         Some(required(item, "runId")?)
@@ -121,6 +127,10 @@ pub(crate) fn save_item(db: &Connection, item: &Value, insert: bool) -> Result<(
 }
 
 pub(crate) fn new_item(db: &Connection, thread: &str, run: &str, now: &str) -> Result<Value> {
+    item_base(db, thread, Some(run), now)
+}
+
+fn item_base(db: &Connection, thread: &str, run: Option<&str>, now: &str) -> Result<Value> {
     let ordinal: u64 = db.query_row(
         "SELECT coalesce(max(ordinal),0)+1 FROM orchestration_v2_projection_turn_items
         WHERE thread_id=?1",
@@ -142,7 +152,11 @@ fn save_message(
     delta: Option<TextDelta>,
     events: &mut Vec<Event>,
 ) -> Result<()> {
-    let run = required(&msg, "runId")?.to_owned();
+    let run = msg["runId"].as_str().map(str::to_owned);
+    ensure!(
+        run.is_some() || insert && msg["streaming"] == false && item["runId"].is_null(),
+        "Missing run"
+    );
     let id = required(&msg, "id")?;
     let thread = required(&msg, "threadId")?;
     let streaming = msg["streaming"] == true;
@@ -182,8 +196,8 @@ fn save_message(
         );
     }
     save_item(db, &item, insert)?;
-    let mut message = Event::new("message.updated", msg, Some(&run));
-    let mut mirror = Event::new("turn-item.updated", item, Some(&run));
+    let mut message = Event::new("message.updated", msg, run.as_deref());
+    let mut mirror = Event::new("turn-item.updated", item, run.as_deref());
     if let Some(delta) = delta {
         message.delta = Some(TextDelta::Mirrored);
         mirror.delta = Some(delta);
@@ -200,6 +214,7 @@ pub(crate) enum Origin<'a> {
     Continuation,
     Recovery(&'a Value),
     PullRequest(&'a crate::git::watch::Change),
+    Workflow(&'a Value),
     Scheduled(&'a Value),
     Mcp(&'a crate::peers::tools::Caller),
 }
@@ -224,7 +239,6 @@ fn launch(
             "interactionMode",
             "workspaceStrategy",
             "initialMessage",
-            "group",
             "reuseExistingThread",
         ],
     )?;
@@ -246,13 +260,10 @@ fn launch(
         }
         _ => bail!("Unsupported workspace strategy"),
     };
-    let mut create = json!({"projectId":input["projectId"],"title":input["title"],
+    let create = json!({"projectId":input["projectId"],"title":input["title"],
         "createdBy":"user","creationSource":input.get("creationSource").cloned().unwrap_or(json!("web")),
         "modelSelection":input["modelSelection"],"runtimeMode":input["runtimeMode"],
         "interactionMode":input["interactionMode"],"branch":strategy["branch"],"worktreePath":folder});
-    if let Some(group) = input.get("group") {
-        create["group"] = group.clone();
-    }
     let (kind, mut thread) = if input["reuseExistingThread"] == true {
         (
             "thread.metadata-updated",
@@ -305,7 +316,11 @@ fn launch(
             thread["toolOverrides"] = overrides.clone();
         }
     }
-    if matches!(origin, Some(Origin::Mcp(_) | Origin::Delegate(_))) {
+    if let Some(Origin::Workflow(meta))=origin {
+        thread["lineage"]["workflowStep"]=json!(true);
+        thread["workflowRun"]=meta["origin"].clone();
+    }
+    if matches!(origin, Some(Origin::Mcp(_) | Origin::Delegate(_) | Origin::Workflow(_))) {
         db.execute(
             "UPDATE orchestration_v2_projection_threads SET payload_json=?2 WHERE thread_id=?1",
             params![id, thread.to_string()],
@@ -438,7 +453,10 @@ pub fn begin(
         None if input["type"] == "thread.launch" => Uuid::new_v4().to_string(),
         _ => required(message, "messageId")?.to_owned(),
     };
-    let pending = if input["dispatchMode"]["type"] == "queue_after_active" {
+    let pending = if input["dispatchMode"]["type"] == "queue_after_active"
+        || (input["dispatchMode"]["type"] == "start_immediately"
+            && matches!(input["deliveryIntent"].as_str(), Some("auto" | "steer")))
+    {
         queue::position(db, id)?
     } else {
         None
@@ -636,6 +654,32 @@ fn activate(db: &Connection, id: &str, run: &str) -> Result<()> {
     Ok(())
 }
 
+// Restored history and side-chat context can precede the user's command in Job.prompt.
+pub(crate) fn requested_skills(message: &Value) -> Vec<String> {
+    // Pasted mentions can arrive as plain text without composer records.
+    let mut tokens = message["text"]
+        .as_str()
+        .unwrap_or_default()
+        .split_whitespace();
+    let command = tokens
+        .next()
+        .and_then(|token| token.strip_prefix(['$', '/']))
+        .filter(|name| !name.is_empty());
+    let mentions = tokens
+        .map_while(|token| token.strip_prefix('$').filter(|name| !name.is_empty()))
+        .take_while(|_| command.is_some());
+    message["context"]["records"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v["kind"] == "skill")
+        .filter_map(|v| v["name"].as_str())
+        .chain(command)
+        .chain(mentions)
+        .map(str::to_owned)
+        .collect()
+}
+
 fn prepare_job(
     db: &Connection,
     thread: &Value,
@@ -744,13 +788,19 @@ fn prepare_job(
         project: required(thread, "projectId")?.to_owned(),
         switches: thread["toolOverrides"].clone(),
         disabled_skills: Vec::new(),
-        requested_skills: message["context"]["records"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|v| v["kind"] == "skill")
-            .filter_map(|v| v["name"].as_str().map(str::to_owned))
-            .collect(),
+        requested_skills: requested_skills(message),
+        slash_command: message["text"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| {
+                !structured
+                    && attachments.is_empty()
+                    && s.starts_with('/')
+                    && message["context"]["records"]
+                        .as_array()
+                        .is_none_or(Vec::is_empty)
+            })
+            .map(str::to_owned),
         thread: id.to_owned(),
         run,
         cwd,
@@ -769,7 +819,7 @@ fn prepare_job(
         plan: thread["interactionMode"] == "plan",
         mode: cadre_provider_core::RuntimeMode::parse(required(thread, "runtimeMode")?)?,
         model: required(&thread["modelSelection"], "model")?.to_owned(),
-        reasoning: command::reasoning(&thread["modelSelection"])?,
+        options: command::model_options(&thread["modelSelection"])?,
         previous: previous.filter(|_| !reset),
     })
 }
@@ -785,7 +835,8 @@ fn reply(
 ) -> Result<()> {
     let (reply,old):(String,Option<String>)=db.query_row("SELECT a.reply_id,i.payload_json FROM cadre_acp_active a
         LEFT JOIN orchestration_v2_projection_turn_items i ON i.thread_id=a.thread_id AND i.run_id=a.run_id
-        AND i.type='assistant_message' WHERE a.thread_id=?1 AND a.run_id=?2",[id,run],
+        AND i.type='assistant_message' AND json_extract(i.payload_json,'$.messageId')=a.reply_id
+        WHERE a.thread_id=?1 AND a.run_id=?2",[id,run],
         |r|Ok((r.get(0)?,r.get(1)?)))?;
     if old.is_none() && text.is_none() {
         return Ok(());
@@ -821,6 +872,24 @@ fn reply(
         "createdBy":"agent","creationSource":"provider","text":item["text"],"streaming":streaming,
         "attachments":[],"createdAt":item["startedAt"],"updatedAt":now});
     save_message(db, msg, item, old.is_none(), delta, events)
+}
+
+pub(crate) fn finish_message(
+    db: &Connection,
+    id: &str,
+    run: &str,
+    now: &str,
+    text: &str,
+) -> Result<Vec<Event>> {
+    let mut events = Vec::new();
+    if !text.is_empty() {
+        reply(db, id, run, now, "completed", Some(text), &mut events)?;
+        db.execute(
+            "UPDATE cadre_acp_active SET reply_id=?3 WHERE thread_id=?1 AND run_id=?2",
+            params![id, run, Uuid::new_v4().to_string()],
+        )?;
+    }
+    Ok(events)
 }
 
 pub fn advance(
@@ -898,6 +967,11 @@ pub fn advance(
     }
     let was_starting = record["status"] == "starting";
     record["status"] = json!(status);
+    if status == "running" {
+        attempt::start(db, &mut record, &mut events)?;
+    } else {
+        attempt::finish(db, &record, &mut events)?;
+    }
     if was_starting {
         delegation::accept(db, &record, now, &mut events)?;
     }
@@ -1005,6 +1079,7 @@ mod tests {
         let permission = cadre_provider_core::PromptRequest::Approval {
             kind: "command",
             prompt: "Run test".to_owned(),
+            options: Default::default(),
         };
         store.commit_thread("t", None, |db, now| {
             approval::open(db, &job, now, "approval", &permission)
@@ -1063,13 +1138,17 @@ mod tests {
                 && r["status"] == "resolved"
                 && r["decision"] == "cancel")
         );
-        assert!(
-            history["nodes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|n| n["status"] == "cancelled")
-        );
+        let root = &history["runs"][0]["rootNodeId"];
+        assert_eq!(history["attempts"][0]["status"], "interrupted");
+        assert_eq!(history["providerTurns"][0]["status"], "interrupted");
+        assert!(history["nodes"].as_array().unwrap().iter().all(|n| {
+            n["status"]
+                == if &n["id"] == root {
+                    "interrupted"
+                } else {
+                    "cancelled"
+                }
+        }));
         assert_eq!(
             restored.commit_thread("t", Some(&input), |_, _| unreachable!())?,
             original

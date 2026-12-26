@@ -97,6 +97,9 @@ pub(crate) fn dispatch_watch(
     )
 }
 
+pub(crate) fn dispatch_workflow(app: App,input: Value, meta:&Value) -> Result<Value> {
+    dispatch_inner(app,input,true,None,None,Some(turn::Origin::Workflow(meta)))
+}
 pub(crate) fn dispatch_scheduled(
     app: App,
     input: Value,
@@ -242,7 +245,7 @@ fn dispatch_inner(
                             && t["projectId"]==notice["project"] && t["runtimeMode"]==notice["mode"]
                             && t["interactionMode"]==notice["interaction"] && crate::peers::handoff::writable(&t),"Inactive caller");
                     }
-                    Some(turn::Origin::Scheduled(task)) => {
+                    Some(turn::Origin::Workflow(task)) | Some(turn::Origin::Scheduled(task)) => {
                         crate::scheduled::validate_target(tx, task)?
                     }
                     Some(turn::Origin::PullRequest(_) | turn::Origin::Delegate(_) | turn::Origin::Completion(_) | turn::Origin::Recovery(_) | turn::Origin::Continuation) | None => {}
@@ -364,11 +367,11 @@ fn dispatch_inner(
         permit.send((key, content));
     }
     // Deliver only after the receipt and request resolution commit together.
-    if let Some((run, decision)) = response
-        && let Some((_, answer)) = pool.approvals.remove(&run)
-    {
-        let _ = answer.send(decision);
-    }
+    let resolved = response.and_then(|(run, decision)| {
+        pool.approvals
+            .remove(&run)
+            .map(|pending| (pending, decision))
+    });
     if let Some(run) = stop
         && let Some(cancel) = pool.running.remove(&run)
     {
@@ -380,6 +383,18 @@ fn dispatch_inner(
         worker.start(app.clone(), &provider, &mut pool, id);
     }
     drop(pool);
+    if let Some((pending, mut decision)) = resolved {
+        if matches!(decision, Decision::AcceptAlways)
+            && let Some(grant) = pending.project_grant
+        {
+            // Do not turn a project-scoped grant into a global Codex preference.
+            if app.settings.remember_tool(grant).is_err() {
+                eprintln!("Could not save the Cadre project approval. Allowed once only.");
+            }
+            decision = Decision::Accept;
+        }
+        let _ = pending.answer.send(decision);
+    }
     for key in children {
         let command = format!("stop:{}:{}", required(&input, "commandId")?, key);
         if let Some(result) = turn::delegation::stop(&app, id, &key, None, &command)? {
@@ -449,6 +464,8 @@ fn respond(
     let key = required(input, "requestId")?;
     let answer = match (input["decision"].as_str(), input.get("answers")) {
         (Some("accept"), None) => Decision::Accept,
+        (Some("acceptForSession"), None) => Decision::AcceptForSession,
+        (Some("acceptAlways"), None) => Decision::AcceptAlways,
         (Some("decline"), None) => Decision::Decline,
         (Some("cancel"), None) => Decision::Cancel,
         (None, Some(value)) if !input.as_object().unwrap().contains_key("decision") => {
@@ -460,7 +477,7 @@ fn respond(
     ensure!(
         pool.approvals
             .get(&run)
-            .is_some_and(|(request, answer)| request == key && !answer.is_closed()),
+            .is_some_and(|pending| pending.key == key && !pending.answer.is_closed()),
         "Expired approval"
     );
     let events = turn::approval::close(tx, id, &run, now, Some((key, input)))?;

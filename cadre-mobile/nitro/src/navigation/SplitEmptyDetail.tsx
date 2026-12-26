@@ -61,6 +61,16 @@ function ChatsEmptyDetail() {
 function ForgeEmptyDetail() {
   const m = useMessages();
   const list = useAtomValue(forgeListAtom);
+  if (list === "workflows") {
+    return (
+      <EmptyDetailFrame
+        headerTitle={m(msg({ context: "navigation tab, durable workflow runs" })`Workflows`)}
+        icon="sidebar.left"
+        title={m(msg("Select a workflow run"))}
+        detail={m(msg("Choose a workflow run from the sidebar to inspect it."))}
+      />
+    );
+  }
   if (list === "issues") {
     return <SimpleEmptyDetail kind="issues" />;
   }

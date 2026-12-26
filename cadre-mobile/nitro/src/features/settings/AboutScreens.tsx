@@ -224,7 +224,7 @@ export function LicensesScreen() {
   const entries = filterNitroLicenses(NITRO_LICENSES, query, m);
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         itemStyle="standard"
         title={{ text: m(msg("Open source licenses")) }}
@@ -377,7 +377,7 @@ export function LegalScreen() {
   const [error, setError] = useState<string | null>(null);
   const [currentUrl, setCurrentUrl] = useState(LEGAL_URL);
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         itemStyle="standard"
         actions={{

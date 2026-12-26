@@ -1,3 +1,5 @@
+import { CadreWordmark } from "../CadreMark";
+import { ProjectLocation } from "../ProjectLocation";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -201,6 +203,7 @@ function AboutVersionSection() {
   const checkProviderUpdates = useCheckProviderUpdates();
 
   const hasDesktopBridge = typeof window !== "undefined" && Boolean(window.desktopBridge);
+  const version = updateState?.currentVersion || APP_VERSION;
   const selectedUpdateChannel = updateState?.channel ?? "latest";
   // The desktop updates this machine, whose policy the primary environment reports.
   const primaryPolicy = usePrimaryManagedPolicy();
@@ -215,7 +218,7 @@ function AboutVersionSection() {
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
   const appOffTrack =
-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
+    updateState?.enabled !== false && desktopUpdateChannelOf(version) !== selectedUpdateChannel;
   const unswitchedMachines =
     (appOffTrack ? 1 : 0) +
     environments.filter(
@@ -326,14 +329,14 @@ function AboutVersionSection() {
     ) : action === "download" || action === "install" ? (
       gt`Update available.`
     ) : (
-      (disabledReason ?? gt`Current version of the application.`)
+      disabledReason
     );
 
   return (
     <>
       <SettingsRow
         id={setting("app-version").id}
-        title={<AboutVersionTitle />}
+        title={<AboutVersionTitle version={version} />}
         description={description}
         managed={updatesDenial}
         control={
@@ -547,14 +550,14 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Working section`]
       : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
-      ? [gt`Auto-settle inactive threads`]
+      ? [gt`Auto-archive inactive threads`]
       : []),
     ...(settings.sidebarAutoSettleKeepPullRequests !==
     DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests
       ? [gt`Keep threads with a PR`]
       : []),
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
-      ? [gt`Auto-settle merged threads`]
+      ? [gt`Auto-archive merged threads`]
       : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
@@ -663,7 +666,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Delete confirmation`]
       : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? [gt`Quit shortcut`] : []),
-    ...(isTextGenerationModelDirty ? [gt`Text generation model`] : []),
+    ...(isTextGenerationModelDirty ? [gt`Chat title model`] : []),
+    ...(settings.promptSuggestionModelSelection ? [gt`Next message suggestion model`] : []),
     ...(settings.threadTitleInstructions !== DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions
       ? [gt`Thread title instructions`]
       : []),
@@ -786,6 +790,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
+      promptSuggestionModelSelection: null,
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,
       sidebarRowLayout: DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout,
       sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
@@ -871,7 +876,7 @@ function AutoSettleDaysInput({
           setField(cancelAutoSettleDaysField(field));
         }
       }}
-      aria-label={gt`Days of inactivity before auto-settle`}
+      aria-label={gt`Days of inactivity before auto-archive`}
     />
   );
 }
@@ -2007,7 +2012,7 @@ function PromptSuggestionsRow() {
       serverScoped
       {...setting("prompt-suggestions")}
       settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.`}
+      description={gt`Accept a suggestion with Tab on desktop or Space on mobile. Suggestions may use additional tokens.`}
       resetAction={
         mixed ||
         settings.promptSuggestionsEnabled !== DEFAULT_UNIFIED_SETTINGS.promptSuggestionsEnabled ? (
@@ -2111,36 +2116,43 @@ function ScopedCompactIdleThreadsRow() {
 }
 
 export function ThreadsSettingsPanel() {
+  return (
+    <SettingsPageContainer>
+      <ThreadSettingsSections />
+    </SettingsPageContainer>
+  );
+}
+
+function ThreadModelRow({ suggestion = false }: { suggestion?: boolean }) {
   const setting = useSearchableSetting();
-  const messages = useMessages();
   const gt = useGT();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const key = suggestion ? "promptSuggestionModelSelection" : "textGenerationModelSelection";
+  const following = suggestion && settings[key] == null;
+  const mixed = useScopedSettingsMixed([key]);
   const navigate = useNavigate();
-  const { environment, connectedEnvironments, target, scope, configPending } = useSettingsScope();
-  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+  const { environment, connectedEnvironments, target, configPending } = useSettingsScope();
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
-  const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const serverProviders =
     (environment?.serverConfig
       ? providersByEnvironment.get(environment.environmentId)
       : undefined) ?? EMPTY_SERVER_PROVIDERS;
-  const supportsAutoSettlementScope = connectedEnvironments.every(
-    (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
-  );
-
   const textGenerationTargets = useTextGenerationTargets({
     environmentId,
-    settings,
+    settings: suggestion ? { ...settings, textGenerators: {} } : settings,
     providers: serverProviders.filter((provider) => provider.supportsTextGeneration !== false),
     projectId: target?.projectId ?? null,
-    selections: [settings.textGenerationModelSelection],
+    selections: [settings[key]],
   });
   const textGenerationProviders = textGenerationTargets.providers;
   const textGenerationModelSelection = resolveAppModelSelectionState(
-    settings,
+    {
+      ...settings,
+      textGenerationModelSelection: settings[key] ?? settings.textGenerationModelSelection,
+    },
     textGenerationProviders,
     textGenerationTargets.entries,
   );
@@ -2163,78 +2175,205 @@ export function ThreadsSettingsPanel() {
     textGenModel,
   );
   const isTextGenerationModelDirty = !Equal.equals(
-    settings.textGenerationModelSelection ?? null,
-    DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
+    settings[key] ?? null,
+    DEFAULT_UNIFIED_SETTINGS[key] ?? null,
   );
   const textGenerationModelDisabledReason = useScopedModelDisabledReason(
     settings,
     textGenerationModelInstanceEntries,
     true,
   );
+  function save(selection: typeof textGenerationModelSelection) {
+    const next = resolveAppModelSelectionState(
+      { ...settings, textGenerationModelSelection: selection },
+      textGenerationProviders,
+      textGenerationModelInstanceEntries,
+    );
+    updateSettings(
+      suggestion
+        ? { promptSuggestionModelSelection: next }
+        : { textGenerationModelSelection: next },
+    );
+  }
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={[key]}
+      {...setting(suggestion ? "prompt-suggestion-model" : "text-generation-model")}
+      description={
+        suggestion
+          ? gt`Uses the current chat model by default. If you choose another provider, it receives your latest question and answer.`
+          : gt`Names new chats automatically. Also used for source control and voice cleanup unless you choose separate models.`
+      }
+      resetAction={
+        hasServerTargets && isTextGenerationModelDirty ? (
+          <SettingResetButton
+            ariaLabel={
+              suggestion ? gt`Use current chat model` : gt`Reset chat title model to default`
+            }
+            onClick={() =>
+              updateSettings(
+                suggestion
+                  ? { promptSuggestionModelSelection: null }
+                  : {
+                      textGenerationModelSelection: resolveAppModelSelectionState(
+                        DEFAULT_UNIFIED_SETTINGS,
+                        textGenerationProviders,
+                        textGenerationModelInstanceEntries,
+                      ),
+                    },
+              )
+            }
+          />
+        ) : null
+      }
+      control={
+        !hasServerTargets ? (
+          <span className="text-sm text-muted-foreground">
+            {configPending ? <T>Loading…</T> : <T>Connect an environment to choose a model.</T>}
+          </span>
+        ) : !hasTextGenerationProvider ? (
+          <span className="text-sm text-muted-foreground">
+            <T>No text generation providers available.</T>
+          </span>
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <ProviderModelPicker
+              environmentId={environmentId}
+              activeInstanceId={textGenInstanceId}
+              model={following ? "" : textGenModel}
+              lockedProvider={null}
+              instanceEntries={textGenerationModelInstanceEntries}
+              modelOptionsByInstance={textGenerationModelOptionsByInstance}
+              triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+              {...(mixed
+                ? { triggerLabel: gt`Mixed` }
+                : following
+                  ? { triggerLabel: gt`Current chat model` }
+                  : {})}
+              getModelDisabledReason={textGenerationModelDisabledReason}
+              {...(environmentId
+                ? {
+                    onOpenProviderSetup: (instanceId: ProviderInstanceId) => {
+                      void navigate({
+                        to: "/settings/providers",
+                        search: { environmentId, instanceId },
+                      });
+                    },
+                  }
+                : {})}
+              onInstanceModelChange={(instanceId, model) => {
+                const reason = textGenerationModelDisabledReason(instanceId, model);
+                if (reason) {
+                  toastManager.add({
+                    type: "error",
+                    title: gt`Model not saved`,
+                    description: reason,
+                  });
+                  return;
+                }
+                save(pickModelSelection(textGenerationModelSelection, instanceId, model));
+              }}
+            />
+            {textGenInstanceEntry && !following && !mixed ? (
+              <TraitsPicker
+                provider={textGenProvider}
+                models={textGenInstanceEntry?.models ?? []}
+                model={textGenModel}
+                modelOptions={textGenModelOptions}
+                allowPromptInjectedEffort={false}
+                includePlanAgent={selectsPlanAgent(textGenModelOptions)}
+                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                onModelOptionsChange={(nextOptions) => {
+                  save(createModelSelection(textGenInstanceId, textGenModel, nextOptions));
+                }}
+              />
+            ) : null}
+          </div>
+        )
+      }
+    />
+  );
+}
+
+export function ThreadSettingsSections() {
+  const setting = useSearchableSetting();
+  const messages = useMessages();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { connectedEnvironments, scope } = useSettingsScope();
+  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+  const hasServerTargets = connectedEnvironments.length > 0;
+  const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
-  const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
+  const supportsAutoSettlementScope = connectedEnvironments.every(
+    (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
+  );
 
   return (
-    <SettingsPageContainer>
-      <SettingsSection id="new-projects" title={gt`New projects`}>
-        <SettingsRow
-          serverScoped
-          settingKeys={["addProjectBaseDirectory"]}
-          {...setting("add-project-starts-in")}
-          description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
-          resetAction={
-            settings.addProjectBaseDirectory !==
-            DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset add project base directory to default`}
-                onClick={() =>
-                  updateSettings({
-                    addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
-                  })
-                }
+    <>
+      {!isProjectScope && (
+        <SettingsSection id="new-projects" title={gt`New projects`}>
+          <ProjectLocation />
+          <SettingsRow
+            serverScoped
+            settingKeys={["addProjectBaseDirectory"]}
+            {...setting("add-project-starts-in")}
+            description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
+            resetAction={
+              settings.addProjectBaseDirectory !==
+              DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset add project base directory to default`}
+                  onClick={() =>
+                    updateSettings({
+                      addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <DraftInput
+                size="sm"
+                className="w-full sm:w-72"
+                dir="ltr"
+                value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
+                onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
+                normalizeDraft={resolvePastedPath}
+                placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
+                spellCheck={false}
+                aria-label={gt`Add project base directory`}
               />
-            ) : null
-          }
-          control={
-            <DraftInput
-              size="sm"
-              className="w-full sm:w-72"
-              dir="ltr"
-              value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
-              onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
-              normalizeDraft={resolvePastedPath}
-              placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
-              spellCheck={false}
-              aria-label={gt`Add project base directory`}
-            />
-          }
-        />
-        <SettingsRow
-          serverScoped
-          settingKeys={["ghqCloneLayout"]}
-          {...setting("ghq-clone-layout")}
-          description={gt`Clones go to github.com/owner/repo under the folder above, like ghq.`}
-          resetAction={
-            settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset clone into host folders to default`}
-                onClick={() =>
-                  updateSettings({ ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout })
-                }
+            }
+          />
+          <SettingsRow
+            serverScoped
+            settingKeys={["ghqCloneLayout"]}
+            {...setting("ghq-clone-layout")}
+            description={gt`Clones go to github.com/owner/repo under the folder above, like ghq.`}
+            resetAction={
+              settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset clone into host folders to default`}
+                  onClick={() =>
+                    updateSettings({ ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["ghqCloneLayout"]}
+                checked={settings.ghqCloneLayout}
+                onCheckedChange={(checked) => updateSettings({ ghqCloneLayout: Boolean(checked) })}
+                aria-label={gt`Clone into host folders`}
               />
-            ) : null
-          }
-          control={
-            <ScopedSwitch
-              settingKeys={["ghqCloneLayout"]}
-              checked={settings.ghqCloneLayout}
-              onCheckedChange={(checked) => updateSettings({ ghqCloneLayout: Boolean(checked) })}
-              aria-label={gt`Clone into host folders`}
-            />
-          }
-        />
-      </SettingsSection>
-
+            }
+          />
+        </SettingsSection>
+      )}
       <ProjectDefaultsSettings category="general" />
 
       {!isProjectScope ? (
@@ -2243,53 +2382,54 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="usage-limits" title={gt`Usage limits`}>
-        <SettingsRow
-          serverScoped
-          {...setting("auto-resume-limited-threads")}
-          description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
-          settingKeys={["autoResumeLimitedThreads"]}
-          control={
-            <ScopedSwitch
-              settingKeys={["autoResumeLimitedThreads"]}
-              checked={settings.autoResumeLimitedThreads}
-              onCheckedChange={(checked) =>
-                updateSettings({ autoResumeLimitedThreads: Boolean(checked) })
-              }
-              aria-label={gt`Resume after usage limits`}
-            />
-          }
-        />
-        <SettingsRow
-          serverScoped
-          {...setting("snooze-limited-threads")}
-          description={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
-          settingKeys={["snoozeLimitedThreads"]}
-          control={
-            <ScopedSwitch
-              settingKeys={["snoozeLimitedThreads"]}
-              checked={settings.snoozeLimitedThreads}
-              onCheckedChange={(checked) =>
-                updateSettings({ snoozeLimitedThreads: Boolean(checked) })
-              }
-              aria-label={gt`Snooze until limits reset`}
-            />
-          }
-        />
-      </SettingsSection>
-
+      {!isProjectScope && (
+        <SettingsSection id="usage-limits" title={gt`Usage limits`}>
+          <SettingsRow
+            serverScoped
+            {...setting("auto-resume-limited-threads")}
+            description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
+            settingKeys={["autoResumeLimitedThreads"]}
+            control={
+              <ScopedSwitch
+                settingKeys={["autoResumeLimitedThreads"]}
+                checked={settings.autoResumeLimitedThreads}
+                onCheckedChange={(checked) =>
+                  updateSettings({ autoResumeLimitedThreads: Boolean(checked) })
+                }
+                aria-label={gt`Resume after usage limits`}
+              />
+            }
+          />
+          <SettingsRow
+            serverScoped
+            {...setting("snooze-limited-threads")}
+            description={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
+            settingKeys={["snoozeLimitedThreads"]}
+            control={
+              <ScopedSwitch
+                settingKeys={["snoozeLimitedThreads"]}
+                checked={settings.snoozeLimitedThreads}
+                onCheckedChange={(checked) =>
+                  updateSettings({ snoozeLimitedThreads: Boolean(checked) })
+                }
+                aria-label={gt`Snooze until limits reset`}
+              />
+            }
+          />
+        </SettingsSection>
+      )}
       {hasServerTargets ? (
-        <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
+        <SettingsSection id="auto-settle" title={gt`Auto-archive`}>
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
             {...setting("auto-settle-merged-threads")}
-            description={gt`Settle a thread when its pull request merges. Closed pull requests still settle automatically.`}
+            description={gt`Archive a thread when its pull request merges. Closed pull requests still trigger archiving.`}
             resetAction={
               settings.sidebarAutoSettleOnMerge !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle on merge to default`}
+                  ariaLabel={gt`Reset auto-archive on merge to default`}
                   onClick={() =>
                     updateSettings({
                       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -2305,7 +2445,7 @@ export function ThreadsSettingsPanel() {
                 onCheckedChange={(checked) =>
                   updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                 }
-                aria-label={gt`Auto-settle merged threads`}
+                aria-label={gt`Auto-archive merged threads`}
               />
             }
           />
@@ -2314,12 +2454,12 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
-            description={gt`Sidebar threads with no activity for this long settle automatically.`}
+            description={gt`Archive inactive threads after the number of days below.`}
             resetAction={
               settings.sidebarAutoSettleAfterDays !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle to default`}
+                  ariaLabel={gt`Reset auto-archive to default`}
                   onClick={() =>
                     updateSettings({
                       sidebarAutoSettleAfterDays:
@@ -2338,7 +2478,7 @@ export function ThreadsSettingsPanel() {
                     sidebarAutoSettleAfterDays: checked ? AUTO_SETTLE_DEFAULT_DAYS : null,
                   })
                 }
-                aria-label={gt`Auto-settle inactive threads`}
+                aria-label={gt`Auto-archive inactive threads`}
               />
             }
           />
@@ -2347,7 +2487,7 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleAfterDays"]}
               title={setting("days-before-auto-settle").title}
-              description={gt`Any new activity un-settles a thread automatically.`}
+              description={gt`Restore archived threads in Settings → Archive.`}
               control={
                 <AutoSettleDaysInput
                   value={settings.sidebarAutoSettleAfterDays}
@@ -2363,7 +2503,7 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleKeepPullRequests"]}
               title={gt`Keep threads with a PR`}
-              description={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+              description={gt`Keep threads with open pull requests out of the archive.`}
               control={
                 <ScopedSwitch
                   settingKeys={["sidebarAutoSettleKeepPullRequests"]}
@@ -2379,118 +2519,14 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="text-generation" title={gt`Text generation`}>
-        <SettingsRow
-          serverScoped
-          settingKeys={["textGenerationModelSelection"]}
-          {...setting("text-generation-model")}
-          description={gt`For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.`}
-          resetAction={
-            hasServerTargets && isTextGenerationModelDirty ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset text generation model to default`}
-                onClick={() =>
-                  updateSettings({
-                    textGenerationModelSelection:
-                      DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            !hasServerTargets ? (
-              <span className="text-sm text-muted-foreground">
-                {configPending ? (
-                  <T>Loading…</T>
-                ) : (
-                  <T>Connect an environment to choose its text generation model.</T>
-                )}
-              </span>
-            ) : !hasTextGenerationProvider ? (
-              <span className="text-sm text-muted-foreground">
-                <T>No text generation providers available.</T>
-              </span>
-            ) : (
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <ProviderModelPicker
-                  environmentId={environmentId}
-                  activeInstanceId={textGenInstanceId}
-                  model={textGenModel}
-                  lockedProvider={null}
-                  instanceEntries={textGenerationModelInstanceEntries}
-                  modelOptionsByInstance={textGenerationModelOptionsByInstance}
-                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                  {...(mixedTextGenerationModel ? { triggerLabel: gt`Mixed` } : {})}
-                  getModelDisabledReason={textGenerationModelDisabledReason}
-                  {...(environmentId
-                    ? {
-                        onOpenProviderSetup: (instanceId: ProviderInstanceId) => {
-                          void navigate({
-                            to: "/settings/providers",
-                            search: { environmentId, instanceId },
-                          });
-                        },
-                      }
-                    : {})}
-                  onInstanceModelChange={(instanceId, model) => {
-                    const reason = textGenerationModelDisabledReason(instanceId, model);
-                    if (reason) {
-                      toastManager.add({
-                        type: "error",
-                        title: gt`Text generation model not saved`,
-                        description: reason,
-                      });
-                      return;
-                    }
-                    updateSettings({
-                      textGenerationModelSelection: resolveAppModelSelectionState(
-                        {
-                          ...settings,
-                          textGenerationModelSelection: pickModelSelection(
-                            textGenerationModelSelection,
-                            instanceId,
-                            model,
-                          ),
-                        },
-                        textGenerationProviders,
-                        textGenerationTargets.entries,
-                      ),
-                    });
-                  }}
-                />
-                {textGenInstanceEntry ? (
-                  <TraitsPicker
-                    provider={textGenProvider}
-                    models={textGenInstanceEntry?.models ?? []}
-                    model={textGenModel}
-                    modelOptions={textGenModelOptions}
-                    allowPromptInjectedEffort={false}
-                    includePlanAgent={selectsPlanAgent(textGenModelOptions)}
-                    triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                    onModelOptionsChange={(nextOptions) => {
-                      updateSettings({
-                        textGenerationModelSelection: resolveAppModelSelectionState(
-                          {
-                            ...settings,
-                            textGenerationModelSelection: createModelSelection(
-                              textGenInstanceId,
-                              textGenModel,
-                              nextOptions,
-                            ),
-                          },
-                          textGenerationProviders,
-                          textGenerationTargets.entries,
-                        ),
-                      });
-                    }}
-                  />
-                ) : null}
-              </div>
-            )
-          }
-        />
-        <PromptSuggestionsRow />
+      <SettingsSection id="text-generation" title={gt`Chat titles and suggestions`}>
+        <ThreadModelRow />
+        {!isProjectScope && (
+          <>
+            <PromptSuggestionsRow />
+            <ThreadModelRow suggestion />
+          </>
+        )}
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >
@@ -2549,7 +2585,7 @@ export function ThreadsSettingsPanel() {
           />
         </AdvancedSettings>
       </SettingsSection>
-    </SettingsPageContainer>
+    </>
   );
 }
 
@@ -2565,7 +2601,7 @@ const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
     "When you ask, agents show you a short report about Cadre and send it to the Cadre server if you approve.",
   ),
   auto: msg(
-    "Agents also report Cadre problems they hit on their own, such as a T3 tool that failed.",
+    "Agents also report Cadre problems they hit on their own, such as a Cadre tool that failed.",
   ),
 };
 
@@ -2670,7 +2706,6 @@ export function MaintenanceSettingsPanel() {
         <SettingsRow
           {...setting("continue-threads-after-server-update")}
           serverScoped
-          settingKeys={["continueThreadsAfterServerUpdate"]}
           description={gt`Automatically resume interrupted threads after an update, crash, or machine restart on the selected environments.`}
           status={
             !configPending && !hasServerTargets
@@ -2777,7 +2812,7 @@ export function AboutSettingsPanel() {
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
-      <SettingsSection id="about" title={gt`App`}>
+      <SettingsSection id="about" title={<CadreWordmark />}>
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
@@ -2801,11 +2836,7 @@ export function AboutSettingsPanel() {
           <AboutVersionSection />
         ) : (
           <>
-            <SettingsRow
-              id={setting("app-version").id}
-              title={<AboutVersionTitle />}
-              description={gt`Current version of the application.`}
-            />
+            <SettingsRow id={setting("app-version").id} title={<AboutVersionTitle />} />
           </>
         )}
         <MobileAppSettingsRow />

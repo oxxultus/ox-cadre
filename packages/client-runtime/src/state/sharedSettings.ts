@@ -2,8 +2,10 @@ import type {
   CodexMcpToolApproval,
   EnvironmentId,
   ProjectId,
+  ServerProvider,
   ServerSettings,
 } from "@t3tools/contracts";
+import { createModelSelection } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
 import type { ProjectGroup } from "./projectGrouping.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -121,4 +123,61 @@ export function revokeToolApprovalWrites(
     environmentId,
     patch: { revokeCodexMcpToolApprovals: approvals },
   }));
+}
+
+export type ChatModelSetting = "textGenerationModelSelection" | "promptSuggestionModelSelection";
+
+export function chatModelChoices(
+  targets: ReadonlyArray<{
+    readonly environment: {
+      readonly environmentId: EnvironmentId;
+    };
+    readonly settings: ServerSettings;
+  }>,
+  key: ChatModelSetting,
+  providers: ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>,
+) {
+  const selected = targets[0]?.settings[key];
+  const mixed = targets.some(
+    ({ settings }) =>
+      settings[key]?.instanceId !== selected?.instanceId ||
+      settings[key]?.model !== selected?.model,
+  );
+  const catalogs = targets.map(({ environment }) =>
+    (providers.get(environment.environmentId) ?? []).filter(
+      (provider) =>
+        provider.enabled &&
+        provider.installed &&
+        provider.status !== "error" &&
+        provider.auth.status !== "unauthenticated" &&
+        provider.supportsTextGeneration !== false,
+    ),
+  );
+  const choices = (catalogs[0] ?? []).flatMap((provider) =>
+    provider.models
+      .filter((model) =>
+        catalogs.every((catalog) =>
+          catalog.some(
+            (entry) =>
+              entry.instanceId === provider.instanceId &&
+              entry.driver === provider.driver &&
+              entry.models.some(
+                (item) => item.slug === model.slug && item.supportsTextGeneration !== false,
+              ),
+          ),
+        ),
+      )
+      .map((model) => ({
+        label: [provider.displayName ?? provider.driver, model.name].join(" · "),
+        selection: createModelSelection(provider.instanceId, model.slug),
+        selected:
+          !mixed && selected?.instanceId === provider.instanceId && selected.model === model.slug,
+      })),
+  );
+  return {
+    choices,
+    mixed,
+    followsChat: !mixed && selected == null,
+    current: choices.find((choice) => choice.selected)?.label ?? selected?.model,
+  };
 }

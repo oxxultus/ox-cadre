@@ -64,7 +64,7 @@ function HtmlPage(props: {
   }
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       {url === null ? null : (
         <WebView
           key={generation}

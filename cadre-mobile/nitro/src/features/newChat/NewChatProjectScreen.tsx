@@ -253,7 +253,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{ text: m(msg("Choose project")) }}
         search={{ placeholder: m(msg("Search projects")), onChange: setQuery }}

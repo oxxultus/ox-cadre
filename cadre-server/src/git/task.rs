@@ -445,20 +445,25 @@ async fn linked(git: &Git, folder: &Path, project: &Path, branch: &str) -> Resul
         base: None,
     };
     let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    Ok(
-        Path::new(&target.line(&["rev-parse", "--show-toplevel"]).await?) == folder
-            && source.line(&common).await? == target.line(&common).await?
-            && target.branch().await?["refName"] == branch
-            && Path::new(
-                &source
-                    .line(&[
-                        "for-each-ref",
-                        "--format=%(worktreepath)",
-                        &format!("refs/heads/{branch}"),
-                    ])
-                    .await?,
-            ) == folder,
-    )
+    if Path::new(&target.line(&["rev-parse", "--show-toplevel"]).await?) != folder
+        || source.line(&common).await? != target.line(&common).await?
+        || target.branch().await?["refName"] != branch
+    {
+        return Ok(false);
+    }
+    let registered = source
+        .line(&[
+            "for-each-ref",
+            "--format=%(worktreepath)",
+            &format!("refs/heads/{branch}"),
+        ])
+        .await?;
+    let registered = Path::new(&registered);
+    // On macOS Git can store a composed spelling of the same decomposed volume name.
+    Ok(registered == folder
+        || (cfg!(target_os = "macos")
+            && registered.is_absolute()
+            && registered.canonicalize().is_ok_and(|path| path == folder)))
 }
 
 // Do not hold SQLite while running a shell command. Prevent new threads from binding to

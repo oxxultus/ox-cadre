@@ -11,23 +11,20 @@ import {
 describe("thread details items", () => {
   it.each([
     {
-      legacy: true,
       items: { usage: false },
       usage: false,
       context: true,
       repositories: true,
     },
     {
-      legacy: false,
-      items: { usage: true, retired: false, gitActions: false },
+      items: { context: false, retired: false, gitActions: false },
       usage: true,
       context: false,
       repositories: false,
     },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
+  ])("shows Usage and Context unless explicitly hidden: %o", (row) => {
     const visibility = resolveThreadDetailsVisibility({
       threadDetailsItems: row.items,
-      threadDetailsUsageEnabled: row.legacy,
     });
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
@@ -41,7 +38,7 @@ describe("thread details items", () => {
   it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
     "keeps Repositories where it was when Git actions changes: %o",
     (items) => {
-      const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
+      const settings = { threadDetailsItems: items };
       const before = resolveThreadDetailsVisibility(settings);
       const gitActions = THREAD_DETAILS_ITEMS.find((item) => item.id === "gitActions")!;
       const after = resolveThreadDetailsVisibility({

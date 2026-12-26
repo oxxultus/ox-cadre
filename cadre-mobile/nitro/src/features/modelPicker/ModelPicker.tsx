@@ -516,6 +516,64 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
       const selectedValue = getProviderOptionCurrentValue(item, state.selection) as
         | string
         | undefined;
+      if (item.id === "serviceTier" && item.options.length === 2) {
+        rows.push({
+          key: "select:serviceTier",
+          node: (
+            <View
+              layout={{
+                flexDirection: "row",
+                alignItems: "center",
+                minHeight: 56,
+                paddingHorizontal: 16,
+              }}
+            >
+              <Text fontSize={16} color={theme.foreground}>
+                {m(msg("Speed"))}
+              </Text>
+              <View layout={{ flexGrow: 1 }} />
+              <View
+                layout={{ flexDirection: "row", padding: 4 }}
+                style={{
+                  background: themeColorWithAlpha(theme.foreground, 0.06),
+                  cornerRadius: 12,
+                }}
+              >
+                {item.options.map((choice) => {
+                  const active = choice.id === selectedValue;
+                  const color = active ? theme.foreground : theme.secondary;
+                  return (
+                    <Pressable
+                      key={choice.id}
+                      onPress={() => actions?.current.setOption(item.id, choice.id)}
+                      layout={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 4,
+                        minHeight: 36,
+                        paddingHorizontal: 12,
+                      }}
+                      style={{
+                        background: active ? theme.groupedCard : theme.screenClear,
+                        cornerRadius: 8,
+                      }}
+                    >
+                      {choice.id === "priority" || choice.id === "fast" ? (
+                        <Icon name="bolt.fill" size={14} color={color} />
+                      ) : null}
+                      <Text color={color} fontSize={14}>
+                        {choice.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ),
+        });
+        continue;
+      }
       const valueLabel =
         item.options.find((option) => option.id === selectedValue)?.label ?? selectedValue ?? "";
       rows.push({
@@ -978,7 +1036,7 @@ function ModelPickerContent() {
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
-          style={{ background: theme.screen }}
+          style={{ background: theme.canvas }}
         >
           <View layout={{ width: 58 }}>
             <List

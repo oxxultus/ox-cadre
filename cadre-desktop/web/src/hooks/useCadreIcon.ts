@@ -1,9 +1,9 @@
-import { CadreIconSchema } from "@t3tools/contracts";
+import { CadreIconSchema, DEFAULT_CADRE_ICON } from "@t3tools/contracts";
 import { useEffect } from "react";
 import { useLocalStorage } from "./useLocalStorage";
 
 export function useCadreIcon() {
-  return useLocalStorage("cadre:app-icon:v1", "stack-D1", CadreIconSchema);
+  return useLocalStorage("cadre:app-icon:v1", DEFAULT_CADRE_ICON, CadreIconSchema);
 }
 
 export function useSyncCadreIcon() {

@@ -2,6 +2,7 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import type { ServerClientSessionRecord } from "~/environments/primary";
 import {
+  desktopPhoneEndpoints,
   isServerNetworkAccessible,
   resolveCurrentOriginPairingUrl,
   resolveLocalVersionStatusLabel,
@@ -85,6 +86,27 @@ describe("selectQrEndpointOption", () => {
       "tailscale-ip:http://100.84.12.7:4780",
     );
   });
+});
+
+it("never falls back to LAN when the phone QR requires Tailscale HTTPS", () => {
+  const lan = {
+    id: "desktop-lan:home",
+    httpBaseUrl: "http://192.168.1.10:4775/",
+    reachability: "lan",
+    status: "available",
+  } as const;
+  const tls = {
+    id: "tailscale-magicdns:desk",
+    httpBaseUrl: "https://desk.example.ts.net",
+    reachability: "private-network",
+    status: "available",
+  } as const;
+  const live = new Set(["http://192.168.1.10:4775"]);
+  expect(desktopPhoneEndpoints([lan, tls], live, true)).toEqual([]);
+  live.add(tls.httpBaseUrl);
+  expect(desktopPhoneEndpoints([lan, tls], live, true)).toEqual([tls]);
+  expect(desktopPhoneEndpoints([lan, { ...tls, status: "unavailable" }], live, true)).toEqual([]);
+  expect(desktopPhoneEndpoints([lan, tls], live, false)).toEqual([lan]);
 });
 
 describe("isServerNetworkAccessible", () => {

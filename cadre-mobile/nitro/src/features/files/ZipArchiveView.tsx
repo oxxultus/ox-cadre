@@ -554,7 +554,7 @@ function ZipEntryPreview(props: {
   const hasRenderedMode = kind === "markdown" || table !== null || isSvg;
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <View
         layout={{
           flexDirection: "row",

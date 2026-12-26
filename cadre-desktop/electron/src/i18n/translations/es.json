@@ -1,6 +1,6 @@
 {
   "1157f2653a96e3d0": "Cadre no pudo iniciarse",
-  "eb7a98801da6a8d7": "Este directorio de T3 no está disponible",
+  "ac29036c03fee6f0": "Este directorio de Cadre no está disponible",
   "a296e790f9a214aa": ["¿Cambiar a ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Al cambiar, se cerrará ", ["runningApp"], ". Los comandos de los terminales locales se detendrán y los agentes en ejecución podrían interrumpirse."],
   "ca6445ddae9080f7": ["Cambiar a ", ["requestedApp"]],
@@ -30,16 +30,16 @@
   "3fef3309e594f3bb": "Cadre usará el backend de Windows en este inicio y volverá a intentar WSL la próxima vez que se abra la app.",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",
   "5753dc76535dd9db": "Se usa el backend de Windows para que Cadre pueda abrirse. Vuelve a activar el backend de WSL en Ajustes > Compartir y acceso cuando la distro de WSL esté arreglada.",
-  "ba8bf95f7deb430b": "Otro servidor de Cadre, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `cadre update`. Si el lanzador antiguo no puede actualizarse, ejecuta `cadre service uninstall` y, si quieres, reinstálalo con `cadre service install` desde una CLI actual. Usa `~/.cadre/bin/cadre` si falta `cadre` o está desactualizado, y pasa `--base-dir` con el directorio de T3 del servicio a cada comando. Después vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución.",
+  "ba8bf95f7deb430b": "Otro servidor de Cadre, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `cadre update`. Si el lanzador antiguo no puede actualizarse, ejecuta `cadre service uninstall` y, si quieres, reinstálalo con `cadre service install` desde una CLI actual. Usa `~/.cadre/bin/cadre` si falta `cadre` o está desactualizado, y pasa `--base-dir` con el directorio de Cadre del servicio a cada comando. Después vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución.",
   "5d4b405ac247482d": [
     "Otro servidor de Cadre, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `cadre update`. Si el lanzador antiguo no puede actualizarse, ejecuta `cadre service uninstall` y, si quieres, reinstálalo con `cadre service install` desde una CLI actual. Usa `~/.cadre/bin/cadre` si falta `cadre` o está desactualizado, y pasa `",
     ["flag"],
     "` a cada comando. Después vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución."
   ],
-  "1b6b2b284a5c4ca1": ["El servicio en segundo plano de Cadre está usando este directorio de T3 (PID ", ["pid"], ", puerto ", ["port"], ", versión ", ["version"], "). Detenlo con `", ["command"], "` y vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución."],
-  "e7601396c9c4c2bd": ["El servicio en segundo plano de Cadre está usando este directorio de T3 (PID ", ["pid"], ", puerto ", ["port"], "). Detenlo con `", ["command"], "` y vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución."],
+  "1b6b2b284a5c4ca1": ["El servicio en segundo plano de Cadre está usando este directorio de Cadre (PID ", ["pid"], ", puerto ", ["port"], ", versión ", ["version"], "). Detenlo con `", ["command"], "` y vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución."],
+  "e7601396c9c4c2bd": ["El servicio en segundo plano de Cadre está usando este directorio de Cadre (PID ", ["pid"], ", puerto ", ["port"], "). Detenlo con `", ["command"], "` y vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución."],
   "9a9dc7fa2ff5cb7d": [
-    "Otro servidor de Cadre (por ejemplo, `cadre serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
+    "Otro servidor de Cadre (por ejemplo, `cadre serve` o uno iniciado por SSH) está usando este directorio de Cadre (PID ",
     ["pid"],
     ", puerto ",
     ["port"],
@@ -48,7 +48,7 @@
     "). Si lo inició por SSH una app de Cadre en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir Cadre. También puedes definir otro CADRE_HOME y emparejarte con el servidor en ejecución."
   ],
   "89fda5a717fcf747": [
-    "Otro servidor de Cadre (por ejemplo, `cadre serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
+    "Otro servidor de Cadre (por ejemplo, `cadre serve` o uno iniciado por SSH) está usando este directorio de Cadre (PID ",
     ["pid"],
     ", puerto ",
     ["port"],

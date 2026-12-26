@@ -29,8 +29,8 @@ import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
-const SCAN_CARD_HEIGHT = 250;
-const SCAN_RETICLE_SIZE = 150;
+const SCAN_CARD_HEIGHT = 312;
+const SCAN_RETICLE_SIZE = 166;
 const SCAN_RETICLE_TOP = 36;
 const SCAN_RETICLE_RADIUS = 28;
 
@@ -56,7 +56,7 @@ export function AddEnvironmentScreen() {
   const [prefilledFrom, setPrefilledFrom] = useState(linkedPairingUrl);
   const [host, setHost] = useState(() => parsePairingUrl(linkedPairingUrl).host);
   const [code, setCode] = useState(() => parsePairingUrl(linkedPairingUrl).code);
-  // Remounts the uncontrolled fields when a scan or a pasted link fills them.
+  // Remount the uncontrolled fields when a link fills them.
   const [fieldsKey, setFieldsKey] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +66,7 @@ export function AddEnvironmentScreen() {
   const showSignIn = connectConfigured && !signedIn && params?.mode !== "direct";
   const signInFirst = showSignIn && !linkedPairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
+  const scannerLocked = useRef(false);
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
   const connectDisabled = connecting || host.trim() === "";
 
@@ -93,7 +94,9 @@ export function AddEnvironmentScreen() {
   };
 
   const scanPress = async () => {
+    if (connecting) return;
     if (await requestCameraPermission()) {
+      scannerLocked.current = false;
       setCameraGranted(true);
       setScannerPaused(false);
       return;
@@ -107,47 +110,49 @@ export function AddEnvironmentScreen() {
     if (choice === 1) t3Platform().openAppSettings();
   };
 
+  const submit = (scan?: string) => {
+    if (connecting || (!scan && connectDisabled)) return;
+    dismissKeyboard();
+    setConnecting(true);
+    setError(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      connectPairingUrl,
+      scan ?? buildPairingUrl(host, code),
+    ).then((result) => {
+      if (!mountedRef.current) return;
+      setConnecting(false);
+      if (result._tag !== "Success") {
+        setError(firstError(result.cause));
+        return;
+      }
+      if (!navigation.isFocused()) return;
+      navigation.goBack();
+    });
+  };
+
+  const cameraActive = cameraGranted && !scannerPaused && !connecting;
   const onScan = (data: string) => {
-    if (scannerPaused) return;
+    if (!cameraActive || scannerLocked.current || !navigation.isFocused()) return;
+    scannerLocked.current = true;
+    setScannerPaused(true);
     try {
-      fill(parsePairingUrl(extractPairingUrlFromQrPayload(data)));
-      setScannerPaused(true);
-      setError(null);
+      submit(extractPairingUrlFromQrPayload(data));
     } catch (scanError) {
-      setScannerPaused(true);
       void showAlert(
         mNow(msg("Invalid QR code")),
         scanError instanceof Error
           ? scanError.message
           : mNow(msg("Scanned QR code was not recognized.")),
-      ).then(() => setScannerPaused(false));
+      );
     }
   };
-
-  const submit = () => {
-    if (connectDisabled) return;
-    dismissKeyboard();
-    setConnecting(true);
-    setError(null);
-    void runAtomCommand(appAtomRegistry, connectPairingUrl, buildPairingUrl(host, code)).then(
-      (result) => {
-        if (!mountedRef.current) return;
-        setConnecting(false);
-        if (result._tag !== "Success") {
-          setError(firstError(result.cause));
-          return;
-        }
-        if (!navigation.isFocused()) return;
-        navigation.goBack();
-      },
-    );
-  };
-
-  const cameraActive = cameraGranted && !scannerPaused;
   const light = theme.appearance === "light";
   const overlay = light ? "rgba(0, 0, 0, 0.7)" : "rgba(255, 255, 255, 0.8)";
 
-  const scanHint = m(msg`On desktop, open Sharing & access or run ${{ command: "cadre pair" }}.`);
+  const scanHint = connecting
+    ? m(msg({ context: "connection status" })`Connecting`)
+    : m(msg`On your computer, go to Settings → Phone pairing & sharing → Create QR code.`);
   const signIn = showSignIn ? (
     <View key="sign-in" layout={{ gap: 8 }}>
       <Button
@@ -184,7 +189,7 @@ export function AddEnvironmentScreen() {
               systemImage: "checkmark",
             },
           ],
-          onSelect: submit,
+          onSelect: () => submit(),
         }}
       />
       <ScrollPage
@@ -200,8 +205,8 @@ export function AddEnvironmentScreen() {
           <GroupedSection key="scan">
             <GroupedRow
               icon="qrcode.viewfinder"
-              title={m(msg("Scan QR code"))}
-              subtitle={scanHint}
+              title={connecting ? scanHint : m(msg("Scan QR code"))}
+              subtitle={connecting ? "" : scanHint}
               onPress={() => void scanPress()}
               chevron
             />
@@ -210,8 +215,8 @@ export function AddEnvironmentScreen() {
           <Pressable
             key="scan"
             onPress={cameraActive ? () => undefined : () => void scanPress()}
-            layout={{ height: SCAN_CARD_HEIGHT, overflow: "hidden" }}
-            style={{ background: light ? "#e4e4e7" : "#1a1a1a", cornerRadius: 26 }}
+            layout={{ height: SCAN_CARD_HEIGHT, overflow: "hidden", borderWidth: 1 }}
+            style={{ ...theme.panel, cornerRadius: 26 }}
           >
             {cameraActive ? (
               <QrScanner
@@ -241,17 +246,17 @@ export function AddEnvironmentScreen() {
                 }}
                 style={{ borderColor: overlay, cornerRadius: SCAN_RETICLE_RADIUS }}
               >
-                {cameraActive ? null : (
+                {cameraActive || connecting ? null : (
                   <>
                     <Icon name="qrcode.viewfinder" size={44} color={overlay} />
                     <Text fontSize={14} fontWeight="medium" color={overlay}>
-                      {m(msg("Tap to scan"))}
+                      {m(msg("Scan QR code"))}
                     </Text>
                   </>
                 )}
               </View>
               <Text fontSize={14} color={overlay} numberOfLines={0}>
-                {scanHint}
+                {cameraActive ? m(msg("Point the camera at the QR code to connect.")) : scanHint}
               </Text>
             </View>
           </Pressable>
@@ -269,15 +274,15 @@ export function AddEnvironmentScreen() {
           <View
             layout={{ overflow: "hidden", borderWidth: 1 }}
             style={{
-              background: theme.groupedCard,
-              borderColor: error === null ? theme.screenClear : theme.danger,
+              ...theme.panel,
+              borderColor: error === null ? theme.panel.borderColor : theme.danger,
               cornerRadius: 26,
             }}
           >
             <FieldRow
               key={`host:${fieldsKey}`}
               label={m(msg("Address"))}
-              placeholder="192.168.1.100:3773"
+              placeholder="192.168.1.100:4775"
               defaultValue={host}
               onChange={onHostChange}
             />

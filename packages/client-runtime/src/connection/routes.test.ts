@@ -214,6 +214,23 @@ describe("learned routes", () => {
     expect(credentialConnectionId(connectionRouteId(learned.target))).toBe("lan");
   });
 
+  it("keeps LAN first and reuses its pairing for the desktop's direct Tailscale address", () => {
+    const entry = entryWithRoutes(relayOnly, [LAN]);
+    const reported = [
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773" },
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773" },
+    ] as const;
+    const routes = mergeLearnedRoutes({ entry, activeRoute: LAN, reported, allowInsecure: true })!;
+    const saved = entryWithRoutes(entry, routes);
+    const candidates = usableRoutes(saved);
+    expect(candidates.map((route) => connectionRouteKind(route))).toEqual(["lan", "tailnet"]);
+    const tailnet = candidates[1]!;
+    expect(credentialConnectionId(connectionRouteId(tailnet.target))).toBe("lan");
+    expect(
+      mergeLearnedRoutes({ entry: saved, activeRoute: tailnet, reported, allowInsecure: true }),
+    ).toBeNull();
+  });
+
   it("keeps a token paired over HTTPS off plain HTTP addresses outside the tailnet", () => {
     const entry = entryWithRoutes(relayOnly, [PUBLIC, RELAY]);
     const routes = mergeLearnedRoutes({

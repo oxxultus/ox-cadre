@@ -1,3 +1,4 @@
+import { cadreCanvasColors, cadreMobileVariables } from "@t3tools/client-runtime/cadre-mobile";
 import { useAtomValue } from "@effect/atom-react";
 import { ProjectIconColor } from "@t3tools/contracts";
 import {
@@ -173,17 +174,32 @@ function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
         )
       : baseVariables;
   // Material You keeps its palette's own selection roles, as it does in cadre-mobile/expo.
-  const v =
+  const platformColors =
     Platform.OS !== "android"
       ? withVisibleSelection(applyIosThemeVariables(resolved, themeId, appearance))
       : themeId === "material-you"
         ? resolved
         : withVisibleSelection(applyAndroidThemeVariables(resolved, themeId, appearance));
+  const v = cadreMobileVariables(themeId, appearance, platformColors);
+  const canvas = (sidebar: boolean) => ({
+    type: "linear-gradient" as const,
+    colors: cadreCanvasColors(themeId, appearance, v, sidebar),
+    locations: [0, 0.32, 0.61, 1],
+    start: { x: 0, y: 0 },
+    end: { x: 0.85, y: 1 },
+  });
   // Clerk's profile pages keep its build-time palette (the default theme) under any app theme.
   const clerk = getMobileThemeVariables(DEFAULT_MOBILE_THEME_ID, appearance);
   return {
     /** Every theme variable, for roles with no name here (the markdown palette). */
     variables: v,
+    canvas: canvas(false),
+    sidebarCanvas: canvas(true),
+    panel: {
+      background: v["--color-glass-surface"],
+      borderColor: v["--color-composer-border"],
+      cornerRadius: 20,
+    },
     clerkPage: clerk["--color-sheet-solid"],
     clerkForeground: clerk["--color-foreground"],
     clerkForegroundMuted: clerk["--color-foreground-muted"],

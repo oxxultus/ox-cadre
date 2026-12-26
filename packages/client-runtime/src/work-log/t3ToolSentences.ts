@@ -598,103 +598,103 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nCadre threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Creating T3 threads",
-            completed: "Created T3 threads",
-            failed: "Failed to create T3 threads",
-            declined: "Declined to create T3 threads",
-            stopped: "Stopped creating T3 threads",
-            other: "Creating T3 threads",
+            inProgress: "Creating Cadre threads",
+            completed: "Created Cadre threads",
+            failed: "Failed to create Cadre threads",
+            declined: "Declined to create Cadre threads",
+            stopped: "Stopped creating Cadre threads",
+            other: "Creating Cadre threads",
           },
         )}`,
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Cadre thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Starting a T3 thread",
-            completed: "Started a T3 thread",
-            failed: "Failed to start a T3 thread",
-            declined: "Declined to start a T3 thread",
-            stopped: "Stopped starting a T3 thread",
-            other: "Starting a T3 thread",
+            inProgress: "Starting a Cadre thread",
+            completed: "Started a Cadre thread",
+            failed: "Failed to start a Cadre thread",
+            declined: "Declined to start a Cadre thread",
+            stopped: "Stopped starting a Cadre thread",
+            other: "Starting a Cadre thread",
           },
         )}`,
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nCadre threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Listing T3 threads",
-            completed: "Listed T3 threads",
-            failed: "Failed to list T3 threads",
-            declined: "Declined to list T3 threads",
-            stopped: "Stopped listing T3 threads",
-            other: "Listing T3 threads",
+            inProgress: "Listing Cadre threads",
+            completed: "Listed Cadre threads",
+            failed: "Failed to list Cadre threads",
+            declined: "Declined to list Cadre threads",
+            stopped: "Stopped listing Cadre threads",
+            other: "Listing Cadre threads",
           },
         )}`,
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Cadre thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Reading a T3 thread",
-            completed: "Read a T3 thread",
-            failed: "Failed to read a T3 thread",
-            declined: "Declined to read a T3 thread",
-            stopped: "Stopped reading a T3 thread",
-            other: "Reading a T3 thread",
+            inProgress: "Reading a Cadre thread",
+            completed: "Read a Cadre thread",
+            failed: "Failed to read a Cadre thread",
+            declined: "Declined to read a Cadre thread",
+            stopped: "Stopped reading a Cadre thread",
+            other: "Reading a Cadre thread",
           },
         )}`,
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a Cadre thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Sending to a T3 thread",
-            completed: "Sent to a T3 thread",
-            failed: "Failed to send to a T3 thread",
-            declined: "Declined to send to a T3 thread",
-            stopped: "Stopped sending to a T3 thread",
-            other: "Sending to a T3 thread",
+            inProgress: "Sending to a Cadre thread",
+            completed: "Sent to a Cadre thread",
+            failed: "Failed to send to a Cadre thread",
+            declined: "Declined to send to a Cadre thread",
+            stopped: "Stopped sending to a Cadre thread",
+            other: "Sending to a Cadre thread",
           },
         )}`,
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a Cadre thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Waiting for a T3 thread",
-            completed: "Waited for a T3 thread",
-            failed: "Failed to wait for a T3 thread",
-            declined: "Declined to wait for a T3 thread",
-            stopped: "Stopped waiting for a T3 thread",
-            other: "Waiting for a T3 thread",
+            inProgress: "Waiting for a Cadre thread",
+            completed: "Waited for a Cadre thread",
+            failed: "Failed to wait for a Cadre thread",
+            declined: "Declined to wait for a Cadre thread",
+            stopped: "Stopped waiting for a Cadre thread",
+            other: "Waiting for a Cadre thread",
           },
         )}`,
     },
@@ -734,18 +734,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Cadre thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Interrupting a T3 thread",
-            completed: "Requested an interrupt of a T3 thread",
-            failed: "Failed to interrupt a T3 thread",
-            declined: "Declined to interrupt a T3 thread",
-            stopped: "Stopped interrupting a T3 thread",
-            other: "Interrupting a T3 thread",
+            inProgress: "Interrupting a Cadre thread",
+            completed: "Requested an interrupt of a Cadre thread",
+            failed: "Failed to interrupt a Cadre thread",
+            declined: "Declined to interrupt a Cadre thread",
+            stopped: "Stopped interrupting a Cadre thread",
+            other: "Interrupting a Cadre thread",
           },
         )}`,
     },
@@ -1533,18 +1533,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nCadre thread metadata",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Updating T3 thread metadata",
-            completed: "Updated T3 thread metadata",
-            failed: "Failed to update T3 thread metadata",
-            declined: "Declined to update T3 thread metadata",
-            stopped: "Stopped updating T3 thread metadata",
-            other: "Updating T3 thread metadata",
+            inProgress: "Updating Cadre thread metadata",
+            completed: "Updated Cadre thread metadata",
+            failed: "Failed to update Cadre thread metadata",
+            declined: "Declined to update Cadre thread metadata",
+            stopped: "Stopped updating Cadre thread metadata",
+            other: "Updating Cadre thread metadata",
           },
         )}`,
     },
@@ -1992,35 +1992,35 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Write\nWriting\nWrote\nT3 feedback",
+    "Write\nWriting\nWrote\nCadre feedback",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Writing T3 feedback",
-            completed: "Wrote T3 feedback",
-            failed: "Failed to write T3 feedback",
-            declined: "Declined to write T3 feedback",
-            stopped: "Stopped writing T3 feedback",
-            other: "Writing T3 feedback",
+            inProgress: "Writing Cadre feedback",
+            completed: "Wrote Cadre feedback",
+            failed: "Failed to write Cadre feedback",
+            declined: "Declined to write Cadre feedback",
+            stopped: "Stopped writing Cadre feedback",
+            other: "Writing Cadre feedback",
           },
         )}`,
     },
   ],
   [
-    "Search\nSearching\nSearched\nT3 tools",
+    "Search\nSearching\nSearched\nCadre tools",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Searching T3 tools",
-            completed: "Searched T3 tools",
-            failed: "Failed to search T3 tools",
-            declined: "Declined to search T3 tools",
-            stopped: "Stopped searching T3 tools",
-            other: "Searching T3 tools",
+            inProgress: "Searching Cadre tools",
+            completed: "Searched Cadre tools",
+            failed: "Failed to search Cadre tools",
+            declined: "Declined to search Cadre tools",
+            stopped: "Stopped searching Cadre tools",
+            other: "Searching Cadre tools",
           },
         )}`,
     },

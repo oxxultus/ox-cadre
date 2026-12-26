@@ -39,9 +39,23 @@ describe("extractPairingUrlFromQrPayload", () => {
       resolveRemotePairingTarget({ pairingUrl: url }),
     );
     const other = qr.replace("//pair?", "//threads?");
-    expect(extractPairingUrlFromQrPayload(other)).toBe(other);
+    expect(() => extractPairingUrlFromQrPayload(other)).toThrow();
   });
 
+  it("rejects unrelated links, missing grants, and insecure redirects before pairing", () => {
+    for (const data of [
+      "plain text",
+      "https://example.org/reset#token=other",
+      "https://example.org/pair",
+      "file:///pair#token=x",
+      "https://user@example.org/pair#token=x",
+      "https://example.org/pair?host=http%3A%2F%2F192.168.1.8#token=x",
+    ]) {
+      expect(() => extractPairingUrlFromQrPayload(data)).toThrow();
+    }
+    const hosted = "https://example.org/pair?host=https%3A%2F%2Fmac.example.ts.net#token=x";
+    expect(extractPairingUrlFromQrPayload(hosted)).toBe(hosted);
+  });
   it.each(["t3code", "cadre", "cadre-dev", "cadre-preview", "cadre-nitro", "cadre-nitro-dev"])(
     "unwraps %s:// deep links that carry an encoded pairing url",
     (scheme) => {

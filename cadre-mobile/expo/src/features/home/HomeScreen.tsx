@@ -1,4 +1,8 @@
-import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { useCompactWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
+import { WorkspaceCardRow } from "../layout/workspace/WorkspaceCardRow";
+import { WorkspaceHeading } from "../layout/workspace/WorkspaceHeading";
+import { useCadreCanvas } from "../../components/ui/useCadreSurface";
 import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
@@ -37,6 +41,7 @@ import {
 } from "react";
 import {
   Platform,
+  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -231,6 +236,16 @@ function createListScrollAnchor() {
   };
 }
 
+function isCardRow(item: HomeListItem | undefined) {
+  return (
+    item?.type === "list-thread" ||
+    item?.type === "list-project-folder" ||
+    item?.type === "list-project-folder-more" ||
+    item?.type === "list-group" ||
+    item?.type === "list-pending"
+  );
+}
+
 function HomeTopContentSpacer() {
   return <View style={{ height: ANDROID_LIST_TOP_SPACER_HEIGHT }} />;
 }
@@ -238,6 +253,7 @@ function HomeTopContentSpacer() {
 function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
   const primaryColumn = use(NativePrimaryColumnContext);
   const sidebarSurface = usePaneRole() === "sidebar" && primaryColumn !== null;
+  const canvas = useCadreCanvas(sidebarSurface);
   if (Platform.OS !== "ios") return <ScrollView {...props} />;
 
   // Register the scroll view explicitly; layout and header siblings hide it from UIKit.
@@ -246,7 +262,7 @@ function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
       <ScrollView
         {...props}
         // UIKit's scroll-edge material needs the scroll view's own surface color.
-        className={cn(props.className, sidebarSurface ? "bg-drawer" : "bg-screen")}
+        style={[canvas, props.style]}
       />
     </ScrollViewMarker>
   );
@@ -265,6 +281,10 @@ export function HomeScreen(props: HomeScreenProps) {
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
+  const compact = useCompactWorkspaceTabs();
+  const [showFilters, setShowFilters] = useState(
+    props.selectedEnvironmentId !== null || props.selectedProjectKey !== null,
+  );
   const [initialScrollOffset] = useState(() => workspace?.getScrollOffset("threads") ?? 0);
   const [scrollAnchor] = useState(createListScrollAnchor);
   const primaryColumn = use(NativePrimaryColumnContext);
@@ -491,8 +511,6 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
-  const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
-  const listedThreadGroups = readListedThreadGroups(props.threads);
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -676,17 +694,33 @@ export function HomeScreen(props: HomeScreenProps) {
     return false;
   };
 
-  const renderItem = ({ item }: { readonly item: HomeListItem }) => {
+  const renderItem = ({ item, index }: { readonly item: HomeListItem; readonly index: number }) => {
     // Pending rows place their own hint, below the section divider they may start with.
     const jumpHint = item.type === "list-pending" ? undefined : jumpHintByKey?.get(item.key);
-    // Always a fragment, so the hint coming and going never remounts the row under it.
-    return (
+    const content = (
       <>
         {renderRow(item)}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );
+    if (sidebarSurface || !isCardRow(item)) return content;
+    const first = item.type === "list-project-folder" || !isCardRow(homeListItems[index - 1]);
+    const next = homeListItems[index + 1];
+    return (
+      <WorkspaceCardRow
+        first={first}
+        last={!isCardRow(next) || next?.type === "list-project-folder"}
+      >
+        {!first &&
+        ((item.type === "list-thread" && item.item.variant === "folder") ||
+          item.type === "list-project-folder-more") ? (
+          <View className="mx-5 h-px bg-border" />
+        ) : null}
+        {content}
+      </WorkspaceCardRow>
+    );
   };
+
   const renderRow = (item: HomeListItem) => {
     if (item.type === "list-shelf-spacer") {
       return <ThreadListShelfSpacer store={shelfAnchor.store} />;
@@ -829,8 +863,6 @@ export function HomeScreen(props: HomeScreenProps) {
         outline={item.item.outline}
         groupEnd={item.item.groupEnd}
         groupActive={item.item.groupActive}
-        canGroupThreads={rowPermissions.canGroupThreads}
-        threadGroups={listedThreadGroups}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
         pinned={item.item.pinned}
@@ -893,8 +925,8 @@ export function HomeScreen(props: HomeScreenProps) {
 
   // extraData changes invalidate every visible row; keep reorder support on items and the snooze minute in rows to limit updates.
   const extraData = {
+    rowCount: homeListItems.length,
     jumpHintByKey,
-    listedThreadGroups,
     snoozeMenuLocale,
     activeNewTask,
     projectByKey,
@@ -976,10 +1008,7 @@ export function HomeScreen(props: HomeScreenProps) {
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View className="flex-1">
             <View
-              className={cn(
-                "flex-1 items-center justify-center px-8",
-                Platform.OS !== "android" && contentBackground,
-              )}
+              className="flex-1 items-center justify-center px-8"
               style={{
                 paddingBottom:
                   Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
@@ -990,8 +1019,17 @@ export function HomeScreen(props: HomeScreenProps) {
             >
               <View className="w-full max-w-[430px]">
                 <EmptyState
-                  title={emptyState.title}
-                  detail={emptyState.detail}
+                  branded
+                  title={
+                    emptyState.showsAddEnvironment && !props.catalogState.hasConnections
+                      ? gt`Get started with Cadre`
+                      : emptyState.title
+                  }
+                  detail={
+                    emptyState.showsAddEnvironment && !props.catalogState.hasConnections
+                      ? gt`Pair with a QR code or address`
+                      : emptyState.detail
+                  }
                   actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
                   onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
                   action={
@@ -1027,7 +1065,31 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
-      {Platform.OS === "ios" && workspace ? (
+      {workspace && compact ? (
+        <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+          <WorkspaceHeading tab="threads" />
+          <Pressable
+            accessibilityLabel={gt`Filters`}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showFilters || selectionMode, disabled: selectionMode }}
+            disabled={selectionMode}
+            hitSlop={5}
+            className="size-11 items-center justify-center rounded-full border border-composer-border bg-glass-surface active:opacity-70"
+            onPress={() => setShowFilters((open) => !open)}
+          >
+            <SymbolView
+              name="line.3.horizontal.decrease"
+              size={20}
+              tintColorClassName={
+                props.selectedEnvironmentId || props.selectedProjectKey
+                  ? "accent-primary"
+                  : "accent-icon"
+              }
+            />
+          </Pressable>
+        </View>
+      ) : null}
+      {Platform.OS === "ios" && workspace && (!compact || showFilters || selectionMode) ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
           environments={props.environments}
@@ -1118,10 +1180,7 @@ export function HomeScreen(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
-        <View
-          ref={bindContainer}
-          className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
-        >
+        <View ref={bindContainer} className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
             <GestureDetector gesture={homeScrollGesture}>
               <AnimatedLegendList

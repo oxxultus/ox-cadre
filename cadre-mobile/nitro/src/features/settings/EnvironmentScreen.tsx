@@ -30,7 +30,7 @@ export function EnvironmentScreen() {
 
   if (presentation === null) {
     return (
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <SettingsPage>
           <Note>{m(msg("This environment is no longer saved on this device."))}</Note>
         </SettingsPage>

@@ -50,8 +50,8 @@ function Card(props: { readonly children: ReactNode; readonly gap?: number }) {
   const theme = useTheme();
   return (
     <View
-      layout={{ gap: props.gap ?? 12, padding: 16 }}
-      style={{ background: theme.groupedCard, cornerRadius: 24, cornerCurve: "continuous" }}
+      layout={{ gap: props.gap ?? 12, padding: 16, borderWidth: 1 }}
+      style={{ ...theme.panel, cornerRadius: 24, cornerCurve: "continuous" }}
     >
       {props.children}
     </View>

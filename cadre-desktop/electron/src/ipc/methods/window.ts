@@ -1,3 +1,5 @@
+import * as Semaphore from "effect/Semaphore";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
@@ -6,6 +8,7 @@ import {
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
   CadreIconSchema,
+  DEFAULT_CADRE_ICON,
   DesktopThemeSchema,
   EDITORS,
   EditorId,
@@ -307,6 +310,22 @@ const targetRunningDistro = Effect.fn("desktop.ipc.window.targetRunningDistro")(
   return config.value.runningDistro;
 });
 
+export const revealFolder = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REVEAL_FOLDER_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.revealFolder")(function* (path) {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    if (environment.platform !== "darwin" || !environment.path.isAbsolute(path)) return false;
+    const fs = yield* FileSystem.FileSystem;
+    const stat = yield* fs.stat(path).pipe(Effect.orElseSucceed(() => null));
+    if (stat?.type !== "Directory") return false;
+    const shell = yield* ElectronShell.ElectronShell;
+    yield* shell.showItemInFolder(path);
+    return true;
+  }),
+});
+
 export const pickFolder = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PICK_FOLDER_CHANNEL,
   payload: Schema.UndefinedOr(PickFolderOptionsSchema),
@@ -413,6 +432,16 @@ export const pickProjectFavicon = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const iconUpdates = Semaphore.makeUnsafe(1);
+// Finder owns the custom icon after Electron exits. Passing nil restores the bundled icon.
+const applyFinderIcon = `ObjC.import("AppKit");
+function run(args) {
+  const image = args[1] ? $.NSImage.alloc.initWithContentsOfFile(args[1]) : $();
+  if (args[1] && !image.isValid) throw new Error("Invalid Cadre icon");
+  if (!$.NSWorkspace.sharedWorkspace.setIconForFileOptions(image, args[0], 0))
+    throw new Error("Unable to set the Cadre application icon");
+}`;
+
 export const setAppIcon = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SET_APP_ICON_CHANNEL,
   payload: CadreIconSchema,
@@ -424,7 +453,32 @@ export const setAppIcon = DesktopIpc.makeIpcMethod({
     const root = environment.isPackaged
       ? environment.clientAssetsDir.replace(/\.asar([/\\])/, ".asar.unpacked$1")
       : environment.path.join(environment.appRoot, "cadre-desktop/web/public");
-    yield* app.setDockIcon(environment.path.join(root, "app-icons", `${icon}.png`));
+    const file = environment.path.join(root, "app-icons", `${icon}.png`);
+    yield* app.setDockIcon(file);
+    if (!environment.isPackaged) return;
+    const bundle = environment.path.resolve(environment.appRoot, "../../..");
+    if (!bundle.endsWith(".app")) return;
+    const fs = yield* FileSystem.FileSystem;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    yield* iconUpdates.withPermits(1)(
+      Effect.gen(function* () {
+        const reset = icon === DEFAULT_CADRE_ICON;
+        if (reset && !(yield* fs.exists(environment.path.join(bundle, "Icon\r")))) return;
+        const code = yield* spawner.exitCode(
+          ChildProcess.make(
+            "/usr/bin/osascript",
+            ["-l", "JavaScript", "-e", applyFinderIcon, bundle, ...(reset ? [] : [file])],
+            { stdin: "ignore", stderr: "ignore", forceKillAfter: "1 second" },
+          ),
+        );
+        if (code !== 0) yield* Effect.logWarning("Could not persist the Cadre Finder icon.");
+      }).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.catch((error) =>
+          Effect.logWarning("Could not update the Cadre Finder icon.", error),
+        ),
+      ),
+    );
   }),
 });
 

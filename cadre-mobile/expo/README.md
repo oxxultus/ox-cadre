@@ -16,7 +16,7 @@ This app has three variants:
 
 Run commands from `cadre-mobile/expo`.
 
-For direct pairing, enable Network access on a trusted LAN or Tailscale HTTPS in the desktop Sharing & access settings. In Add environment, scan a new pairing QR. Pair over the LAN to use it first and learn a Tailscale fallback. Both devices must join the same tailnet to use that fallback. Pairing over Tailscale or HTTPS alone keeps the credential off plain LAN HTTP.
+On the desktop, open **Settings → Phone pairing & sharing**. For encrypted access at home and away, join both devices to the same Tailscale network, enable **Tailscale HTTPS** and leave **Network access** off. Choose **Create QR code**, review permissions, then scan the code in **Add environment** on the phone. The in-app scanner starts pairing as soon as it recognizes a valid code. If the connection fails, retry the scan or enter a new pairing link manually. For a trusted LAN, **Network access** also allows unencrypted local HTTP. With HTTPS off, pair using the LAN address to prefer it and learn an available Tailscale fallback. Pairing over Tailscale or HTTPS alone keeps the credential off plain LAN HTTP.
 
 Account-based Cadre Connect is optional and disabled in a fresh clone. Public configuration belongs in the
 repository-root `.env` or `.env.local`, not an `cadre-mobile/expo/.env` file. See

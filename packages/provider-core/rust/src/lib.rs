@@ -57,6 +57,8 @@ pub enum End {
 pub struct Usage {
     pub model: String,
     pub total: u64,
+    pub used: u64,
+    pub window: Option<u64>,
     pub input: u64,
     pub cached: u64,
     pub output: u64,
@@ -114,7 +116,21 @@ pub enum Plan {
     },
 }
 
+pub enum SubagentEntry {
+    Message {
+        id: String,
+        text: String,
+    },
+    Command {
+        id: String,
+        input: String,
+        output: String,
+        exit_code: Option<i64>,
+    },
+}
+
 pub struct Subagent {
+    pub transcript: Vec<SubagentEntry>,
     pub workflow: bool,
     pub native_id: String,
     pub status: &'static str,
@@ -131,19 +147,34 @@ pub enum PromptEvent {
     Activity(Activity),
     Command(CommandEvent),
     Usage(Usage),
+    MessageBoundary,
     Text(String),
+    TextSnapshot(String),
     Request(PromptRequest, oneshot::Sender<Decision>),
 }
 
 pub enum Decision {
     Accept,
+    AcceptForSession,
+    AcceptAlways,
     Decline,
     Cancel,
     Answers(Value),
 }
 
+#[derive(Default)]
+pub struct ApprovalOptions {
+    pub session: bool,
+    pub always: bool,
+    pub project_tool: Option<String>,
+}
+
 pub enum PromptRequest {
-    Approval { kind: &'static str, prompt: String },
+    Approval {
+        kind: &'static str,
+        prompt: String,
+        options: ApprovalOptions,
+    },
     Questions(Vec<Value>),
 }
 

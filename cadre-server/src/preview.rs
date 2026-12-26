@@ -340,6 +340,10 @@ impl Registry {
                 }
                 if let Some(runtime) = input.get("runtime") {
                     tab["runtime"] = runtime.clone();
+                    // The Rust host owns Chromium. Electron must join the same stream as remote viewers.
+                    if runtime == "server" {
+                        tab["headless"] = json!(true);
+                    }
                 }
                 appearance(&mut tab, &input).map_err(|_| invalid())?;
                 state.tabs.push(tab.clone());

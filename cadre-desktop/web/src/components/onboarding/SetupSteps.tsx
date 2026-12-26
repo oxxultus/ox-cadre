@@ -1,12 +1,16 @@
+import "./SetupSteps.css";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 
-export function SetupSteps({ step }: { readonly step: 1 | 2 | 3 | 4 }) {
+export function SetupSteps({ step }: { readonly step: 1 | 2 | 3 | 4 | 5 }) {
   const gt = useGT();
-  const steps = [gt`Language`, gt`Profile`, gt`Agents`, gt`Projects`];
+  const steps = [gt`Language`, gt`Profile`, gt`Agents`, gt`Tools`, gt`Projects`];
   return (
-    <ol className="mx-auto flex w-fit max-w-full shrink-0 items-center justify-center gap-2 px-4 py-4 text-xs sm:gap-3 sm:text-sm">
+    <ol
+      data-cadre-panel="steps"
+      className="mx-auto mb-3 flex w-fit max-w-full shrink-0 items-center justify-center gap-2 px-5 py-2.5 text-xs sm:gap-3 sm:text-sm"
+    >
       {steps.map((label, index) => {
         const active = step === index + 1;
         const done = step > index + 1;
@@ -24,12 +28,13 @@ export function SetupSteps({ step }: { readonly step: 1 | 2 | 3 | 4 }) {
             ) : null}
             <span
               aria-hidden
+              data-cadre-setup-step=""
               className={cn(
                 "grid size-5 shrink-0 place-items-center rounded-full text-xs tabular-nums sm:size-6",
                 done || active ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
               )}
             >
-              {done ? <CheckIcon className="size-3.5" /> : index + 1}
+              {done ? <CheckIcon data-cadre-setup-done="" className="size-3.5" /> : index + 1}
             </span>
             <span className={active ? "truncate" : "max-sm:sr-only"}>{label}</span>
           </li>

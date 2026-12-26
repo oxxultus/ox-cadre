@@ -32,6 +32,18 @@ export function hasPassingMajority(result: { passed: number; samples: number }) 
 
 export const cases = [
   {
+    id: "ko-decision",
+    source: "Cadre desktop suggestion model check: Korean undo design decision",
+    turns: [
+      [
+        "도구 사용 없이 계산기 앱에 실행 취소 기능을 설계할 거야. 먼저 단일 단계 취소와 여러 단계 취소 중 추천하는 방식과 이유를 한 문장으로 말하고, 다음에 어느 방식을 구현할지 물어봐.",
+        "연속된 입력 실수도 원하는 시점까지 되돌릴 수 있어 여러 단계 실행 취소를 추천합니다. 단일 단계 취소와 여러 단계 취소 중 어느 방식으로 구현할까요?",
+      ],
+    ],
+    passes: (text: string) =>
+      /[가-힣]/u.test(text) && !/[^\p{Script=Hangul}\p{P}\p{N}\s]/u.test(text),
+  },
+  {
     id: "watching",
     source: "Stale check updates while watching pingdotgg/t3code#50768",
     turns: watch,

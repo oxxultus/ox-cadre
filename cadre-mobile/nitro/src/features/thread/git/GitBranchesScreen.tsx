@@ -109,7 +109,7 @@ export function GitBranchesScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Branches & worktrees")) }} />
       <ScrollPage lazy gap={24} paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
         <View key="branch" layout={{ gap: 12 }}>

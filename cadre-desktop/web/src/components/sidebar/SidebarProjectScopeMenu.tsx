@@ -1,3 +1,4 @@
+import { LazyProjectSettings } from "../projectSettingsDialogStore";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type {
@@ -234,6 +235,7 @@ export function SidebarProjectScopeMenu({
       onOpenChange={(open, eventDetails) => {
         if (eventDetails.isCanceled) return;
         if (open) {
+          void LazyProjectSettings.preload?.();
           suppressNextScopeChangeRef.current = false;
           setPopupMounted(true);
         }

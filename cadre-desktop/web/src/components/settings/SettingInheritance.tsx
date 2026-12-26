@@ -73,7 +73,7 @@ function formatValue(
         : key === "defaultModelSelection"
           ? resolve(msg("Automatic"))
           : key === "sourceControlWriterModelSelection"
-            ? resolve(msg("Text generation model"))
+            ? resolve(msg("Chat title model"))
             : key === "reviewGuideModelSelection"
               ? resolve(msg("Source control writer model"))
               : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"

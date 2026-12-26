@@ -14,8 +14,8 @@ impl Policy {
 
     pub fn approvals(&self) -> Value {
         match self.0 {
-            RuntimeMode::Supervised => json!("untrusted"),
-            RuntimeMode::Edits | RuntimeMode::Auto => json!("on-request"),
+            // Let Codex run inside the selected sandbox and ask before escalating.
+            RuntimeMode::Supervised | RuntimeMode::Edits | RuntimeMode::Auto => json!("on-request"),
             RuntimeMode::Full => {
                 json!({"granular":{"mcp_elicitations":true,"request_permissions":false,"rules":false,"sandbox_approval":false,"skill_approval":false}})
             }
@@ -24,7 +24,7 @@ impl Policy {
 
     pub fn sandbox(&self) -> Value {
         match self.0 {
-            RuntimeMode::Supervised => json!({"type":"readOnly"}),
+            RuntimeMode::Supervised => json!({"type":"readOnly","networkAccess":false}),
             RuntimeMode::Edits | RuntimeMode::Auto => {
                 json!({"type":"workspaceWrite","writableRoots":[],
                 "networkAccess":false,"excludeSlashTmp":true,"excludeTmpdirEnvVar":true})
@@ -92,12 +92,23 @@ mod tests {
 
     #[test]
     fn a_resumed_goal_cannot_inherit_broader_permissions_than_the_turn() {
+        let supervised = Policy(RuntimeMode::Supervised);
         let edited = Policy(RuntimeMode::Edits);
         let auto = Policy(RuntimeMode::Auto);
         let full = Policy(RuntimeMode::Full);
         let rules = json!({"allowedApprovalPolicies":["on-request"],"allowedSandboxModes":["workspace-write"]});
         assert!(!auto.restricted(&rules) && full.restricted(&rules));
         let mut reply = json!({"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","approvalsReviewer":"user"});
+        assert!(supervised.confirms(&reply));
+        assert_eq!(supervised.load_sandbox(), "read-only");
+        assert_eq!(
+            supervised.sandbox(),
+            json!({"type":"readOnly","networkAccess":false})
+        );
+        assert!(supervised.restricted(&rules));
+        reply["sandbox"]["networkAccess"] = json!(true);
+        assert!(!supervised.confirms(&reply));
+        reply["sandbox"] = supervised.sandbox();
         assert!(edited.confirms(&reply) && !auto.confirms(&reply));
         reply["approvalsReviewer"] = json!("auto_review");
         assert!(auto.confirms(&reply));

@@ -1,0 +1,12 @@
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-cadre-mark]:hover path:last-child {
+    transform-origin: center;
+    animation: cadre-blink 220ms ease-in-out;
+  }
+}
+@keyframes cadre-blink {
+  44%,
+  54% {
+    transform: scaleY(0.12);
+  }
+}

@@ -1,3 +1,4 @@
+import { cadreTerminalPalette } from "@t3tools/client-runtime/cadre-terminal";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -270,42 +271,8 @@ function hexToGhosttyColor(hex: string): GhosttyColor {
 }
 
 const TERMINAL_PALETTES = {
-  light: [
-    "#000000",
-    "#cd3131",
-    "#107c10",
-    "#949800",
-    "#0451a5",
-    "#bc05bc",
-    "#0598bc",
-    "#555555",
-    "#666666",
-    "#cd3131",
-    "#14ce14",
-    "#b5ba00",
-    "#0451a5",
-    "#bc05bc",
-    "#0598bc",
-    "#a5a5a5",
-  ].map(hexToGhosttyColor),
-  dark: [
-    "#000000",
-    "#cd3131",
-    "#0dbc79",
-    "#e5e510",
-    "#2472c8",
-    "#bc3fbc",
-    "#11a8cd",
-    "#e5e5e5",
-    "#666666",
-    "#f14c4c",
-    "#23d18b",
-    "#f5f543",
-    "#3b8eea",
-    "#d670d6",
-    "#29b8db",
-    "#e5e5e5",
-  ].map(hexToGhosttyColor),
+  light: cadreTerminalPalette.light.map(hexToGhosttyColor),
+  dark: cadreTerminalPalette.dark.map(hexToGhosttyColor),
 };
 
 // Read visibility when WASM finishes loading, not when setup starts.
@@ -752,7 +719,10 @@ function TerminalSessionViewport({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets the terminal input's readOnly from the operate grant and consumes a pending focus request
   useLayoutEffect(() => {
-    if (terminalRef.current) terminalRef.current.input.readOnly = !canOperateTerminal;
+    if (terminalRef.current) {
+      terminalRef.current.input.readOnly =
+        writableSessionGeneration(readTerminalSession(), canOperateTerminal) === null;
+    }
     if (canOperateTerminal && visibleRef.current)
       consumePendingTerminalFocus(threadRef, terminalId);
   }, [canOperateTerminal, terminalId, threadRef]);
@@ -831,7 +801,6 @@ function TerminalSessionViewport({
       setupTerminal = terminal;
       terminalRef.current = terminal;
       terminal.input.setAttribute("data-workspace-focus-default", "");
-      terminal.input.readOnly = !hasTerminalWriteAccess();
       // Reapply font settings hydrated during loading, when terminalRef was null.
       const currentFont = terminalFontRef.current;
       if (currentFont.family !== setupFont.family || currentFont.size !== setupFont.size) {
@@ -854,11 +823,13 @@ function TerminalSessionViewport({
       // Read and subscribe in one synchronous step so no output lands between them.
       let previousSession = latestSession;
       let resizeGeneration = writableSessionGeneration(latestSession, hasTerminalWriteAccess());
+      terminal.input.readOnly = resizeGeneration === null;
       setupCleanups.push(
         subscribeTerminalSession((session) => {
           const nextResizeGeneration = writableSessionGeneration(session, hasTerminalWriteAccess());
           if (nextResizeGeneration !== resizeGeneration) {
             resizeGeneration = nextResizeGeneration;
+            terminal.input.readOnly = nextResizeGeneration === null;
             // The first fit can precede authorization/attach; replay the grid for each writable session, including
             // reconnects.
             if (nextResizeGeneration !== null) terminal.resendSize();
@@ -1306,7 +1277,7 @@ function TerminalSessionViewport({
       });
       themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "style"],
+        attributeFilter: ["class", "style", "data-theme-id", "data-solid-surfaces"],
       });
       setupCleanups.push(() => themeObserver.disconnect());
 
@@ -1512,10 +1483,17 @@ interface ThreadTerminalDrawerProps {
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
 }
 
-function FloatingTerminalToolbar({ children }: { children: ReactNode }) {
+function TerminalToolbar({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="pointer-events-none absolute right-2 top-2 z-20">
-      <div className="pointer-events-auto inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background shadow-xs">
+    <div
+      data-terminal-toolbar=""
+      className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 ps-3 pe-2"
+    >
+      <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+        <TerminalSquare className="size-4 shrink-0" />
+        <span className="truncate">{title}</span>
+      </span>
+      <div className="relative z-30 inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-border/70 bg-background/75 p-0.5 shadow-xs">
         {children}
       </div>
     </div>
@@ -1544,7 +1522,11 @@ function TerminalActionButton({
         render={
           <button
             type="button"
-            className={cn(className, disabled && "opacity-64 cursor-not-allowed")}
+            className={cn(
+              "inline-flex size-6 items-center justify-center rounded-lg",
+              className,
+              disabled && "opacity-64 cursor-not-allowed",
+            )}
             onClick={disabled ? undefined : onClick}
             aria-label={label}
             aria-disabled={disabled}
@@ -1690,11 +1672,11 @@ function TerminalSidebarGroup({
       : SquareSplitHorizontal;
 
   return (
-    <div className="pb-0.5">
+    <div className="pb-0.5 @max-[36rem]/terminal:flex @max-[36rem]/terminal:shrink-0 @max-[36rem]/terminal:items-center @max-[36rem]/terminal:pb-0">
       {showHeader && (
         <button
           type="button"
-          className={`flex h-[22px] w-full cursor-pointer items-center gap-1 rounded px-1.5 text-2xs ${
+          className={`flex h-[22px] w-full cursor-pointer items-center gap-1 rounded px-1.5 text-2xs @max-[36rem]/terminal:w-auto @max-[36rem]/terminal:[&>span]:sr-only ${
             isGroupActive
               ? "bg-accent/50 text-foreground"
               : "text-muted-foreground hover:bg-accent/40 hover:text-foreground"
@@ -1707,7 +1689,7 @@ function TerminalSidebarGroup({
         </button>
       )}
 
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col gap-0.5 @max-[36rem]/terminal:flex-row">
         {terminalGroup.terminalIds.map((terminalId) => {
           const isActive = terminalId === activeTerminalId;
           const terminalLabel = terminalLabelById.get(terminalId) ?? gt`Terminal`;
@@ -1718,11 +1700,12 @@ function TerminalSidebarGroup({
           return (
             <div
               key={terminalId}
+              data-terminal-session={isActive ? "active" : "inactive"}
               onClick={(event) => {
                 if (event.target === event.currentTarget) onActiveTerminalChange(terminalId);
               }}
               className={cn(
-                "group/tab flex h-6 w-full cursor-pointer items-center gap-0.5 rounded-md pl-1.5 text-xs",
+                "group/tab flex h-6 w-full cursor-pointer items-center gap-0.5 rounded-md pl-1.5 text-xs @max-[36rem]/terminal:w-auto @max-[36rem]/terminal:max-w-36",
                 isActive
                   ? "bg-accent text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
@@ -1963,11 +1946,7 @@ export default function ThreadTerminalDrawer({
     : gt`Close Terminal`;
   const hideTerminalButton = onHideTerminal && (
     <TerminalActionButton
-      className={
-        hasTerminalSidebar
-          ? "inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-          : "p-1 text-foreground/90 transition-colors hover:bg-accent"
-      }
+      className="p-1 text-foreground/90 transition-colors hover:bg-accent"
       onClick={onHideTerminal}
       label={
         toggleShortcutLabel
@@ -2121,7 +2100,7 @@ export default function ThreadTerminalDrawer({
       >
         {resizeHandle}
         {hideTerminalButton && (
-          <FloatingTerminalToolbar>{hideTerminalButton}</FloatingTerminalToolbar>
+          <TerminalToolbar title={gt`Terminal`}>{hideTerminalButton}</TerminalToolbar>
         )}
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 py-6 text-center text-sm text-muted-foreground">
           <p>
@@ -2151,64 +2130,59 @@ export default function ThreadTerminalDrawer({
     >
       {resizeHandle}
 
-      {!hasTerminalSidebar && (
-        <FloatingTerminalToolbar>
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className={`p-1 text-foreground/90 transition-colors ${
-              hasReachedSplitLimit
-                ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                : "hover:bg-accent"
-            }`}
-            onClick={onSplitTerminalAction}
-            label={splitTerminalActionLabel}
-          >
-            <SquareSplitHorizontal className="size-3.25" />
-          </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className={`p-1 text-foreground/90 transition-colors ${
-              hasReachedSplitLimit
-                ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                : "hover:bg-accent"
-            }`}
-            onClick={onSplitTerminalVerticalAction}
-            label={splitTerminalVerticalActionLabel}
-          >
-            <SquareSplitVertical className="size-3.25" />
-          </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
-            onClick={onNewTerminalAction}
-            label={newTerminalActionLabel}
-          >
-            <Plus className="size-3.25" />
-          </TerminalActionButton>
-          <div className="h-4 w-px bg-border/80" />
-          <TerminalActionButton
-            disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
-            onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
-            label={closeTerminalActionLabel}
-          >
-            <Trash2 className="size-3.25" />
-          </TerminalActionButton>
-          {hideTerminalButton && <div className="h-4 w-px bg-border/80" />}
-          {hideTerminalButton}
-        </FloatingTerminalToolbar>
-      )}
+      <TerminalToolbar title={terminalLabelById.get(resolvedActiveTerminalId) ?? gt`Terminal`}>
+        <TerminalActionButton
+          disabled={!canOperateTerminal}
+          className={`p-1 text-foreground/90 transition-colors ${
+            hasReachedSplitLimit
+              ? "cursor-not-allowed opacity-64 hover:bg-transparent"
+              : "hover:bg-accent"
+          }`}
+          onClick={onSplitTerminalAction}
+          label={splitTerminalActionLabel}
+        >
+          <SquareSplitHorizontal className="size-3.25" />
+        </TerminalActionButton>
+        <TerminalActionButton
+          disabled={!canOperateTerminal}
+          className={`p-1 text-foreground/90 transition-colors ${
+            hasReachedSplitLimit
+              ? "cursor-not-allowed opacity-64 hover:bg-transparent"
+              : "hover:bg-accent"
+          }`}
+          onClick={onSplitTerminalVerticalAction}
+          label={splitTerminalVerticalActionLabel}
+        >
+          <SquareSplitVertical className="size-3.25" />
+        </TerminalActionButton>
+        <TerminalActionButton
+          disabled={!canOperateTerminal}
+          className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+          onClick={onNewTerminalAction}
+          label={newTerminalActionLabel}
+        >
+          <Plus className="size-3.25" />
+        </TerminalActionButton>
+        <TerminalActionButton
+          disabled={!canOperateTerminal}
+          className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+          onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
+          label={closeTerminalActionLabel}
+        >
+          <Trash2 className="size-3.25" />
+        </TerminalActionButton>
+        {hideTerminalButton}
+      </TerminalToolbar>
 
-      <div className="min-h-0 w-full flex-1">
+      <div data-terminal-viewport="" className="@container/terminal min-h-0 w-full flex-1">
         <div
+          data-terminal-panes=""
           className={cn(
-            "flex h-full min-h-0 bg-(--terminal-background)",
+            "flex h-full min-h-0 bg-(--terminal-background) @max-[36rem]/terminal:flex-col",
             hasTerminalSidebar && "gap-1.5",
           )}
         >
-          <div className="min-w-0 flex-1">
+          <div data-terminal-output="" className="min-h-0 min-w-0 flex-1">
             <TerminalSplitPanes
               terminalIds={visibleTerminalIds}
               splitDirection={splitDirection}
@@ -2227,55 +2201,11 @@ export default function ThreadTerminalDrawer({
           </div>
 
           {hasTerminalSidebar && (
-            <aside className="flex w-36 min-w-36 flex-col border border-border/70 bg-muted/10">
-              <div className="flex h-[22px] items-stretch justify-end border-b border-border/70">
-                {/* Sits above the taller touch resize handle so its buttons keep their taps. */}
-                <div className="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className={`inline-flex h-full items-center px-1 text-foreground/90 transition-colors ${
-                      hasReachedSplitLimit
-                        ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                        : "hover:bg-accent/70"
-                    }`}
-                    onClick={onSplitTerminalAction}
-                    label={splitTerminalActionLabel}
-                  >
-                    <SquareSplitHorizontal className="size-3.25" />
-                  </TerminalActionButton>
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className={`inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors ${
-                      hasReachedSplitLimit
-                        ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                        : "hover:bg-accent/70"
-                    }`}
-                    onClick={onSplitTerminalVerticalAction}
-                    label={splitTerminalVerticalActionLabel}
-                  >
-                    <SquareSplitVertical className="size-3.25" />
-                  </TerminalActionButton>
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-                    onClick={onNewTerminalAction}
-                    label={newTerminalActionLabel}
-                  >
-                    <Plus className="size-3.25" />
-                  </TerminalActionButton>
-                  <TerminalActionButton
-                    disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-                    onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
-                    label={closeTerminalActionLabel}
-                  >
-                    <Trash2 className="size-3.25" />
-                  </TerminalActionButton>
-                  {hideTerminalButton}
-                </div>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
+            <aside
+              data-terminal-sessions=""
+              className="flex w-36 min-w-36 flex-col rounded-xl border border-border/70 bg-muted/10 @max-[36rem]/terminal:order-first @max-[36rem]/terminal:w-full @max-[36rem]/terminal:min-w-0 @max-[36rem]/terminal:shrink-0 @max-[36rem]/terminal:overflow-hidden"
+            >
+              <div className="min-h-0 flex-1 overflow-y-auto px-1 py-1 @max-[36rem]/terminal:flex @max-[36rem]/terminal:gap-2 @max-[36rem]/terminal:overflow-x-auto @max-[36rem]/terminal:overflow-y-hidden @max-[36rem]/terminal:py-0.5">
                 {resolvedTerminalGroups.map((terminalGroup) => (
                   <TerminalSidebarGroup
                     key={terminalGroup.id}

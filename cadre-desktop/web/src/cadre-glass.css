@@ -1,0 +1,295 @@
+/* A palette changes paint only. The same frame is used during preview and after saving. */
+@media screen {
+  html {
+    --cadre-mist: var(--app-theme-canvas, light-dark(#f4f7fb, #161922));
+    --cadre-ice: light-dark(#cce1fa, #273851);
+    --cadre-iris: light-dark(#e4dcf6, #302c46);
+    --cadre-sea: light-dark(#d8f0f1, #18303a);
+    --cadre-sand: light-dark(#f9e9e1, #2d242f);
+    &[data-theme-id] {
+      --cadre-ice: color-mix(in oklab, var(--ring) 14%, var(--cadre-mist));
+      --cadre-iris: color-mix(in oklab, var(--message-action) 12%, var(--cadre-mist));
+      --cadre-sea: color-mix(in oklab, var(--accent) 55%, var(--cadre-mist));
+      --cadre-sand: color-mix(in oklab, var(--sidebar) 60%, var(--cadre-mist));
+    }
+    --cadre-wash:
+      radial-gradient(ellipse 52% 65% at 10% 4%, var(--cadre-ice), transparent 91%),
+      radial-gradient(ellipse 51% 49% at 82% -5%, var(--cadre-iris), transparent 98%),
+      radial-gradient(ellipse 49% 58% at 98% 103%, var(--cadre-sea), transparent 95%),
+      radial-gradient(ellipse 40% 44% at 16% 104%, var(--cadre-sand), transparent 93%);
+    --cadre-glass: var(--app-theme-surface, light-dark(#fff, #242934));
+    --cadre-opacity: calc(var(--glass-opacity) * 0.76);
+    --cadre-frost: color-mix(in srgb, var(--cadre-glass) var(--cadre-opacity), transparent);
+    --cadre-sidebar: color-mix(
+      in srgb,
+      var(--app-theme-sidebar, var(--cadre-glass)) var(--cadre-opacity),
+      transparent
+    );
+    --cadre-raised: color-mix(
+      in srgb,
+      var(--app-theme-surface-raised, var(--cadre-glass)) max(76%, var(--glass-opacity)),
+      transparent
+    );
+    --cadre-rim: light-dark(rgb(255 255 255 / 92%), rgb(217 229 255 / 13%));
+    &[data-theme-id] {
+      --cadre-rim: color-mix(in srgb, var(--border) 62%, transparent);
+    }
+    --cadre-sheen: linear-gradient(128deg, light-dark(#ffffff38, #ffffff06), transparent 52%);
+    --cadre-edge: inset 0 0 0 1px var(--cadre-rim);
+    --cadre-shadow: 0 4px 16px light-dark(#2739570a, #04081220);
+    --cadre-float:
+      0 9px 32px light-dark(#2c3c5814, #05071438), 0 2px 7px light-dark(#2c3c5807, #00000012);
+    --glass-blur: 20px;
+    --glass-saturation: 1.24;
+    &:not([data-theme-id]) {
+      --sidebar-row-active: var(--cadre-raised);
+      --sidebar-row-selected: var(--cadre-raised);
+      --sidebar-row-hover: light-dark(#ffffff81, #ffffff10);
+      --muted-foreground: light-dark(#596479, #b2bccd);
+      --sidebar-muted-foreground: var(--muted-foreground);
+    }
+    &[data-solid-surfaces] {
+      --cadre-opacity: 100%;
+    }
+    & #root {
+      background-color: var(--cadre-mist);
+      background-image: var(--cadre-wash);
+    }
+
+    & [data-slot="sidebar-inset"],
+    & [data-chat-workspace],
+    & [data-chat-workspace] :is([data-chat-header], [data-workspace-area="conversation"]),
+    & [data-slot="sidebar-container"][data-app-sidebar] > [data-slot="sidebar-inner"] {
+      background: transparent;
+    }
+
+    /* The frame is painted inside the existing drag and resize hit targets. */
+    & [data-slot="sidebar-container"][data-app-sidebar] {
+      border-inline: 0;
+      padding-inline: 8px 3px;
+      padding-bottom: 8px;
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 8px 3px 8px 8px;
+        z-index: -1;
+        border-radius: 20px;
+        background: var(--cadre-sheen), var(--cadre-sidebar);
+        box-shadow: var(--cadre-edge), var(--cadre-shadow);
+        pointer-events: none;
+      }
+    }
+    &
+      [data-app-sidebar]
+      :is(
+        [aria-current="page"]:not([data-sidebar-account] > a),
+        [data-sidebar="menu-button"][data-active="true"],
+        [data-usage-section][aria-pressed="true"],
+        .bg-sidebar-row-active
+      ) {
+      background-color: var(--app-theme-sidebar-row-active, var(--cadre-raised));
+      box-shadow:
+        var(--cadre-edge),
+        0 2px 7px #23324a09;
+    }
+    & [data-slot="composer-shell"] {
+      --chat-composer-glass-surface: var(--app-theme-surface-raised, var(--cadre-glass));
+      --chat-composer-outline: var(--cadre-rim);
+    }
+    & [data-workspace-area="panel"] {
+      background: var(--cadre-sheen), var(--cadre-frost);
+      border-color: var(--cadre-rim);
+    }
+    & [data-slot="composer-host"] {
+      border-radius: 1.375rem;
+      box-shadow: var(--cadre-edge), var(--cadre-float);
+    }
+    & [data-slot="composer-shell"]::before,
+    & [data-slot="composer-host"]::before,
+    & [data-chat-composer-main-surface],
+    & [data-chat-composer-surface] {
+      border-radius: 1.375rem;
+    }
+    /* The host already paints the frosted layer with the branch row attached. */
+    & [data-slot="composer-shell"][data-context-row]::before,
+    & [data-slot="composer-context-strip"] {
+      background: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    & [data-user-message-bubble].bg-message {
+      background: var(--cadre-sheen), var(--app-theme-message-surface, var(--cadre-raised));
+      box-shadow: var(--cadre-edge), var(--cadre-shadow);
+      color: var(--app-theme-message-foreground, var(--foreground));
+    }
+    & [data-slot="settings-group"],
+    & [data-app-modal] :is(section, dl, div).bg-card.rounded-2xl,
+    & [data-cadre-panel] {
+      background: var(--cadre-sheen), var(--cadre-frost);
+      border-color: var(--cadre-rim);
+      border-radius: 1.125rem;
+      box-shadow: var(--cadre-edge), var(--cadre-shadow);
+    }
+    & [data-cadre-panel="welcome"] {
+      border-radius: 1.625rem;
+      box-shadow: var(--cadre-edge), var(--cadre-float);
+    }
+    & [data-cadre-panel="steps"] {
+      border-radius: 2rem;
+    }
+    & [data-slot="settings-group"] {
+      padding: 0.2rem clamp(0.875rem, 2vw, 1.375rem);
+      border-top: 0;
+    }
+    & [data-cadre-panel="tools"] {
+      padding: 1.125rem 1.25rem 0.5rem;
+    }
+    & [data-slot="settings-group"] > :first-child.border-t {
+      border-top-width: 0;
+    }
+    /* Only the outer settings group paints a surface. Inner rows keep their dividers. */
+    & [data-slot="settings-group"] [data-slot="settings-group"] {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+    & .cadre-menu {
+      --cadre-menu-surface: var(--app-theme-surface-overlay, var(--cadre-glass));
+      --cadre-menu-highlight: color-mix(in srgb, var(--foreground) 8%, transparent);
+      border-radius: 1rem;
+      border: 1px solid color-mix(in srgb, var(--foreground) 10%, var(--cadre-rim));
+      background:
+        var(--cadre-sheen),
+        color-mix(
+          in srgb,
+          var(--cadre-menu-surface) max(94%, var(--glass-opacity), var(--cadre-opacity)),
+          transparent
+        );
+      box-shadow: var(--cadre-float);
+      &::before {
+        border-radius: inherit;
+        box-shadow: none;
+      }
+      &
+        :is(
+          [data-slot="menu-item"],
+          [data-slot="menu-sub-trigger"],
+          [data-slot="menu-checkbox-item"],
+          [data-slot="menu-radio-item"],
+          [data-slot="select-item"],
+          [data-slot="combobox-item"],
+          [data-slot="autocomplete-item"]
+        ) {
+        border-radius: 0.625rem;
+        &:not([data-disabled], [data-variant="destructive"]):is(
+            [data-highlighted],
+            [data-popup-open]
+          ) {
+          background-color: var(--cadre-menu-highlight);
+          color: var(--foreground);
+        }
+      }
+      &
+        :is(
+          [data-slot="menu-label"],
+          [data-slot="select-group-label"],
+          [data-slot="autocomplete-group-label"]
+        ) {
+        color: var(--muted-foreground);
+        font-weight: 500;
+      }
+    }
+    & [data-slot="select-trigger"][data-variant="default"] {
+      border-radius: 0.6875rem;
+      border-color: color-mix(in srgb, var(--foreground) 14%, transparent);
+      background: var(--cadre-sheen), var(--cadre-raised);
+      &:not([data-disabled]):is(:hover, [data-popup-open]) {
+        border-color: color-mix(in srgb, var(--foreground) 30%, transparent);
+      }
+    }
+    & [data-cadre-panel="usage"] {
+      padding-inline: 1.25rem;
+    }
+    & [data-cadre-panel="tabs"] {
+      border-radius: 0.95rem;
+    }
+    & [data-thread-terminal-drawer] {
+      background: var(--cadre-sheen), var(--cadre-frost);
+      border: 1px solid var(--cadre-rim);
+      border-radius: 1rem;
+      box-shadow: var(--cadre-shadow);
+
+      &[data-terminal-owner="drawer"] {
+        margin: 0 0.625rem 0.625rem;
+      }
+      &[data-terminal-owner="right-panel"] {
+        margin: 0.25rem 0.5rem 0.5rem;
+      }
+    }
+    & [data-terminal-toolbar] {
+      border-bottom: 0;
+      & > div {
+        background: var(--cadre-raised);
+        border-color: var(--cadre-rim);
+      }
+    }
+    & [data-terminal-viewport] {
+      padding: 0 0.25rem 0.25rem;
+    }
+    & [data-terminal-panes],
+    & [data-terminal-sessions] {
+      background: transparent;
+      border: 0;
+    }
+    & [data-terminal-output] {
+      overflow: hidden;
+      background: var(--terminal-background);
+      border-radius: 0.75rem;
+      padding: 0.375rem;
+    }
+    & [data-terminal-session="active"] {
+      background: var(--cadre-raised);
+      box-shadow: var(--cadre-edge), var(--cadre-shadow);
+    }
+    & :is(.dialog-glass, .dropdown-glass, .surface-glass) {
+      --glass-blur: 24px;
+      --glass-saturation: 1.28;
+      border-color: var(--cadre-rim);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more) {
+  :root {
+    --glass-opacity: 100% !important;
+    --glass-backdrop-filter: none !important;
+    --cadre-opacity: 100%;
+    --cadre-wash: none;
+    --cadre-sheen: none;
+    --cadre-mist: var(--background);
+    --cadre-rim: var(--contrast-border);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-panel-animations="true"] {
+    --ease-out: cubic-bezier(0.22, 0.76, 0.26, 1);
+  }
+
+  [data-slot="sidebar-wrapper"][data-panel-animations="true"] [data-slot="sidebar-inset"] {
+    transition:
+      opacity min(var(--panel-animation-duration), 180ms) ease-out,
+      translate min(var(--panel-animation-duration), 200ms) ease-out;
+    @starting-style {
+      opacity: 0.72;
+      translate: 0 4px;
+    }
+  }
+
+  [data-page-enter] [data-slot="sidebar-inset"] {
+    opacity: 0.72;
+    translate: 0 4px;
+  }
+}

@@ -111,6 +111,9 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver)).toEqual([command]);
     expect(dedupeSlashMenuItems([skillItem, commandItem])).toEqual([commandItem]);
     expect(dedupeSlashMenuItems([skillItem])).toEqual([skillItem]);
+    const local = { type: "slash-command", command: "model" };
+    const native = { type: "provider-slash-command", command: { name: "model" } };
+    expect(dedupeSlashMenuItems([native, local, commandItem])).toEqual([local, commandItem]);
     expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver, false)).toEqual([]);
   });
 });

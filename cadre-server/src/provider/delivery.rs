@@ -47,14 +47,16 @@ pub(super) fn active(
         return Ok(None);
     };
     let id = required(input, "threadId")?;
-    let active: Option<String> = db
+    let active: Option<(String, bool)> = db
         .query_row(
-            "SELECT run_id FROM cadre_acp_active WHERE thread_id=?1",
+            "SELECT a.run_id, r.status IN ('starting','running')
+             FROM cadre_acp_active a JOIN orchestration_v2_projection_runs r USING(thread_id,run_id)
+             WHERE a.thread_id=?1",
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let Some(target) = active else {
+    let Some((target, steerable)) = active else {
         return Ok(None);
     };
     ensure!(
@@ -88,7 +90,10 @@ pub(super) fn active(
     let Some(sender) = pool.steering.get(&target) else {
         return Ok(Some(action));
     };
-    let eligible = !pool.approvals.contains_key(&target)
+    // A new approval or another redirect can arrive between the composer's check and commit.
+    // Keep the new message queued without answering a request the user has not seen.
+    let eligible = steerable
+        && !pool.approvals.contains_key(&target)
         && input["attachments"].as_array().is_some_and(Vec::is_empty)
         && input["freshContext"] != true
         && input.get("outputSchema").is_none()
@@ -96,23 +101,23 @@ pub(super) fn active(
             .as_str()
             .is_some_and(|text| !text.trim_start().starts_with(['/', '$']));
     if !eligible {
-        ensure!(intent != "steer", "Cannot steer this turn");
         return Ok(Some(action));
     }
-    let waiting: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM cadre_acp_queue WHERE thread_id=?1 AND run_id<>?2)",
-        [id, &key],
-        |r| r.get(0),
-    )?;
-    if intent == "auto" && waiting {
+    if turn::queue::pending(db, id)?
+        .iter()
+        .any(|run| run["id"] != key && (intent == "auto" || !run["steerWhenReadyRunId"].is_null()))
+    {
         return Ok(Some(action));
     }
+    let Ok(permit) = sender.clone().try_reserve_owned() else {
+        return Ok(Some(action));
+    };
     let request =
         json!({"type":"queued-message.promote-to-steer","targetRunId":target,"queuedRunId":key});
     let (events, content) = turn::queue::promote(db, id, &request, now)?;
     action.events.extend(events);
     if let Some(content) = content {
-        action.steer = Some((sender.clone().try_reserve_owned()?, key, content));
+        action.steer = Some((permit, key, content));
     }
     Ok(Some(action))
 }

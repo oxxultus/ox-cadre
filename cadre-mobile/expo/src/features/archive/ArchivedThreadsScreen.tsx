@@ -46,6 +46,7 @@ function ArchivedThreadsHeader(props: {
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly sortOrder: ArchivedThreadSortOrder;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly onEmptyArchive: (() => void) | null;
   readonly onRefresh: () => void;
   readonly onSearchQueryChange: (query: string) => void;
   readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
@@ -114,6 +115,16 @@ function ArchivedThreadsHeader(props: {
               title: gt`Refresh archived threads`,
               onPress: props.onRefresh,
             },
+            ...(props.onEmptyArchive
+              ? [
+                  {
+                    id: "empty-archive",
+                    title: gt`Empty archive`,
+                    destructive: true,
+                    onPress: props.onEmptyArchive,
+                  },
+                ]
+              : []),
           ],
         },
       ]}
@@ -299,6 +310,7 @@ export function ArchivedThreadsScreen(props: {
   readonly sortOrder: ArchivedThreadSortOrder;
   readonly onDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly onEmptyArchive: (() => void) | null;
   readonly onRefresh: () => void;
   readonly onSearchQueryChange: (query: string) => void;
   readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
@@ -417,6 +429,7 @@ export function ArchivedThreadsScreen(props: {
         environments={props.environments}
         searchQuery={props.searchQuery}
         onEnvironmentChange={props.onEnvironmentChange}
+        onEmptyArchive={props.onEmptyArchive}
         onRefresh={props.onRefresh}
         onSearchQueryChange={props.onSearchQueryChange}
         onSortOrderChange={props.onSortOrderChange}

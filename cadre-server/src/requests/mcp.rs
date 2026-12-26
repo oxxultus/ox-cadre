@@ -66,7 +66,7 @@ impl Session {
         self.0.send_replace(None);
     }
 }
-pub(super) fn tools(app: &App) -> Value {
+pub(crate) fn tools(app: &App) -> Value {
     catalog(
         app.requests.is_some(),
         app.settings.feedback_enabled(),

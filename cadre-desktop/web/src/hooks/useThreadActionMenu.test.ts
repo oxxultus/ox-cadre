@@ -52,6 +52,9 @@ vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
 }));
+vi.mock("../components/projectSettingsDialogStore", () => ({
+  showProjectSettings: () => recordEffect("project-settings"),
+}));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
 }));
@@ -150,7 +153,6 @@ vi.mock("./useThreadActions", () => ({
     Object.fromEntries(
       [
         "markThreadUnread",
-        "settleThread",
         "unsettleThread",
         "snoozeThread",
         "unsnoozeThread",
@@ -168,7 +170,7 @@ vi.mock("./useThreadActions", () => ({
     ),
 }));
 
-import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
+import { registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { useThreadActionMenu } from "./useThreadActionMenu";
 
 const target = {
@@ -194,40 +196,28 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
-    state.granted.add("secondary");
-    const choice = deferred<ThreadActionMenuId | null>();
-    state.show.mockReturnValue(choice.promise);
-    createMenu().openMenu(position);
-    state.granted.delete("secondary");
-    choice.resolve(action);
-    await state.completed.promise;
-    expect(state.effects).toEqual([]);
-  });
+  it.each(["delete", "archive"] as const)(
+    "%s rechecks after the native menu closes",
+    async (action) => {
+      state.granted.add("secondary");
+      const choice = deferred<ThreadActionMenuId | null>();
+      state.show.mockReturnValue(choice.promise);
+      createMenu().openMenu(position);
+      state.granted.delete("secondary");
+      choice.resolve(action);
+      await state.completed.promise;
+      expect(state.effects).toEqual([]);
+    },
+  );
 });
 
-describe("thread menu settle", () => {
-  it("settles through the sidebar so it can move to the next thread", async () => {
+describe("thread menu archive", () => {
+  it("keeps the thread when archiving is cancelled", async () => {
     state.granted.add("secondary");
-    const settled: unknown[] = [];
-    const unregister = registerSettleAndAdvance((threadRef) => {
-      settled.push(threadRef);
-      recordEffect("settle-and-advance");
-    });
-    state.show.mockResolvedValue("settle");
+    state.show.mockResolvedValue("archive");
     createMenu().openMenu(position);
     await state.completed.promise;
-    unregister();
-    expect(state.effects).toEqual(["settle-and-advance"]);
-    expect(settled).toEqual([target]);
-  });
-
-  it("settles in place when no sidebar is mounted", async () => {
-    state.granted.add("secondary");
-    state.show.mockResolvedValue("settle");
-    createMenu().openMenu(position);
-    await state.completed.promise;
-    expect(state.effects).toEqual(["settleThread"]);
+    expect(state.effects).toEqual(["confirm"]);
   });
 });
 

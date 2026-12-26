@@ -5,7 +5,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import type { MobileThemeVariables } from "../../lib/mobileTheme";
 
 export const THREAD_LIST_ROW_CONTENT_CLASS_NAME = "px-3 py-2.5";
-export const THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME = "pl-[37px] pr-3";
+export const THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME = "min-h-[52px] px-3 py-2";
 export const THREAD_LIST_SIDEBAR_FOLDER_ROW_CONTENT_CLASS_NAME = "pl-[30px] pr-3";
 export const THREAD_LIST_ROW_DIVIDERS = false;
 export const THREAD_LIST_SIDEBAR_ROW_STYLE = {

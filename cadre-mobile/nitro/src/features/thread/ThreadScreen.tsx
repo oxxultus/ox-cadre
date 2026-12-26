@@ -1310,160 +1310,162 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     >
       {shouldMountInspector ? <SplitInspector config={inspectorConfig} /> : null}
       {/* Native keyboard avoidance: the composer (last child) rides the keyboard, the list gains inset. */}
-      <KeyboardInset anchorsToEnd layout={{ flex: 1 }} style={{ background: theme.screen }}>
-        <NavigationBar
-          minimization="automatic"
-          title={{
-            text: header.title,
-            subtitle: header.subtitle,
-            ...(titleMenu ? { menu: titleMenu } : {}),
-          }}
-          {...(inspectorPreview !== undefined
-            ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
-            : {
-                menus: [
-                  {
-                    id: "git",
-                    title: gitMenu.title,
-                    icon: "point.topleft.down.curvedto.point.bottomright.up",
-                    items: [...gitMenu.items, ...threadMenuItems],
-                  },
-                  ...(terminalMenuItems.length === 0
-                    ? []
-                    : [
-                        {
-                          id: "terminal",
-                          title: m(msg("Terminal")),
-                          icon: "terminal",
-                          items: terminalMenuItems,
-                        },
-                      ]),
-                ],
-              })}
-          {...(headerActions.length === 0
-            ? {}
-            : {
-                actions: {
-                  items: headerActions,
-                  onSelect: (id) => {
-                    if (id === "back-to-agents") {
-                      inspectorPreview?.onBackToAgents?.();
-                    } else if (id === "maximize") {
-                      inspectorPreview?.onMaximize();
-                    } else if (id === "host-pressure" && hostPressure !== null) {
-                      showThreadHostPressureNote(hostPressure);
-                    } else if (id === "devices") {
-                      openDevicePreview();
-                    } else if (id === "browser") {
-                      openBrowserPreview();
-                    } else if (id === "git") {
-                      if (canUseInspector) toggleInspectorMode("git");
-                      else navigation.push("GitOverview", { environmentId, threadId });
-                    } else if (id === "terminal") {
-                      if (canUseInspectorColumn) toggleInspectorMode("terminal");
-                      else navigation.push("ThreadTerminal", { environmentId, threadId });
-                    } else if (id === "inspector") {
-                      toggleInspectorMode(activeInspectorMode);
-                    } else if (id === "files") {
-                      if (canUseInspector) toggleInspectorMode("files");
-                      else navigation.push("ThreadFiles", { environmentId, threadId });
-                    }
-                  },
-                },
-              })}
-        />
-        <ThreadTimelinePane
-          threadRef={threadRef}
-          projection={projection}
-          guestShare={guestShare}
-          shellPreparing={shell?.runtime?.status === "preparing"}
-          hasWorktree={shell?.worktreePath != null}
-          syncingMessages={syncingMessages}
-          latestRun={latestRun}
-          runlessWorkStartedAt={runlessWorkStartedAt}
-          activeWorkStartedAt={activeWorkStartedAt}
-          hasSubagents={hasSubagents}
-          cwd={cwd}
-          canQuoteBase={hasComposer && canOperate}
-          openAgents={openAgents}
-          contentSidesLeft={contentSides.left}
-          contentSidesRight={contentSides.right}
-        />
-        {inspectorPreview === undefined && serverBrowserEnabled ? (
-          <ThreadBrowserFloat
-            environmentId={environmentId}
-            threadId={threadId}
-            enabled={serverBrowserEnabled}
-            onOpen={openBrowserPreview}
-          />
-        ) : null}
-        {isProviderSubagent && shell ? (
-          <View
-            layout={{
-              position: "absolute",
-              left: contentSides.left + 12,
-              right: contentSides.right + 12,
-              bottom: bottomInset + 8,
-              gap: 6,
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
+        <KeyboardInset anchorsToEnd layout={{ flex: 1 }}>
+          <NavigationBar
+            minimization="automatic"
+            title={{
+              text: header.title,
+              subtitle: header.subtitle,
+              ...(titleMenu ? { menu: titleMenu } : {}),
             }}
-          >
-            <ThreadHandoffCard thread={shell} />
-            <ChildThreadApprovals threadRef={threadRef} />
-            <ProviderSubagentBar
-              provider={providerSubagentProvider}
-              modelLabel={
-                providerSubagentModel?.name ?? formatModelSlugName(shell.modelSelection.model)
-              }
-              effortLabel={formatModelSelectionEffort(
-                shell.modelSelection,
-                providerSubagentProvider?.models,
-              )}
-              status={providerSubagentStatus}
-              inspect={
-                providerSubagentProvider?.driver === "antigravity"
-                  ? { environmentId, threadId }
-                  : null
-              }
-              onOpenParent={
-                shell.lineage.parentThreadId === null
-                  ? null
-                  : () => {
-                      const parent = { environmentId, threadId: shell.lineage.parentThreadId! };
-                      const state = navigation.getState();
-                      if (
-                        inspectorPreview === undefined &&
-                        threadLinkStep(state.routes, state.index, parent) === "pop"
-                      ) {
-                        navigation.goBack();
-                        return;
+            {...(inspectorPreview !== undefined
+              ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
+              : {
+                  menus: [
+                    {
+                      id: "git",
+                      title: gitMenu.title,
+                      icon: "point.topleft.down.curvedto.point.bottomright.up",
+                      items: [...gitMenu.items, ...threadMenuItems],
+                    },
+                    ...(terminalMenuItems.length === 0
+                      ? []
+                      : [
+                          {
+                            id: "terminal",
+                            title: m(msg("Terminal")),
+                            icon: "terminal",
+                            items: terminalMenuItems,
+                          },
+                        ]),
+                  ],
+                })}
+            {...(headerActions.length === 0
+              ? {}
+              : {
+                  actions: {
+                    items: headerActions,
+                    onSelect: (id) => {
+                      if (id === "back-to-agents") {
+                        inspectorPreview?.onBackToAgents?.();
+                      } else if (id === "maximize") {
+                        inspectorPreview?.onMaximize();
+                      } else if (id === "host-pressure" && hostPressure !== null) {
+                        showThreadHostPressureNote(hostPressure);
+                      } else if (id === "devices") {
+                        openDevicePreview();
+                      } else if (id === "browser") {
+                        openBrowserPreview();
+                      } else if (id === "git") {
+                        if (canUseInspector) toggleInspectorMode("git");
+                        else navigation.push("GitOverview", { environmentId, threadId });
+                      } else if (id === "terminal") {
+                        if (canUseInspectorColumn) toggleInspectorMode("terminal");
+                        else navigation.push("ThreadTerminal", { environmentId, threadId });
+                      } else if (id === "inspector") {
+                        toggleInspectorMode(activeInspectorMode);
+                      } else if (id === "files") {
+                        if (canUseInspector) toggleInspectorMode("files");
+                        else navigation.push("ThreadFiles", { environmentId, threadId });
                       }
-                      navigation.push("Thread", { ...parent, title: "", subtitle: "" });
-                    }
-              }
-            />
-          </View>
-        ) : handoffClosesComposer && shell ? (
-          <View
-            layout={{
-              position: "absolute",
-              left: contentSides.left + 12,
-              right: contentSides.right + 12,
-              bottom: bottomInset + 8,
-              gap: 6,
-            }}
-          >
-            <ThreadHandoffCard thread={shell} />
-          </View>
-        ) : (
-          <Composer
-            threadRef={threadRef}
-            bottomInset={bottomInset}
-            workspaceMissing={missingWorkspace !== null}
-            run={composerRun}
-            accessory={composerAccessory}
+                    },
+                  },
+                })}
           />
-        )}
-      </KeyboardInset>
+          <ThreadTimelinePane
+            threadRef={threadRef}
+            projection={projection}
+            guestShare={guestShare}
+            shellPreparing={shell?.runtime?.status === "preparing"}
+            hasWorktree={shell?.worktreePath != null}
+            syncingMessages={syncingMessages}
+            latestRun={latestRun}
+            runlessWorkStartedAt={runlessWorkStartedAt}
+            activeWorkStartedAt={activeWorkStartedAt}
+            hasSubagents={hasSubagents}
+            cwd={cwd}
+            canQuoteBase={hasComposer && canOperate}
+            openAgents={openAgents}
+            contentSidesLeft={contentSides.left}
+            contentSidesRight={contentSides.right}
+          />
+          {inspectorPreview === undefined && serverBrowserEnabled ? (
+            <ThreadBrowserFloat
+              environmentId={environmentId}
+              threadId={threadId}
+              enabled={serverBrowserEnabled}
+              onOpen={openBrowserPreview}
+            />
+          ) : null}
+          {isProviderSubagent && shell ? (
+            <View
+              layout={{
+                position: "absolute",
+                left: contentSides.left + 12,
+                right: contentSides.right + 12,
+                bottom: bottomInset + 8,
+                gap: 6,
+              }}
+            >
+              <ThreadHandoffCard thread={shell} />
+              <ChildThreadApprovals threadRef={threadRef} />
+              <ProviderSubagentBar
+                provider={providerSubagentProvider}
+                modelLabel={
+                  providerSubagentModel?.name ?? formatModelSlugName(shell.modelSelection.model)
+                }
+                effortLabel={formatModelSelectionEffort(
+                  shell.modelSelection,
+                  providerSubagentProvider?.models,
+                )}
+                status={providerSubagentStatus}
+                inspect={
+                  providerSubagentProvider?.driver === "antigravity"
+                    ? { environmentId, threadId }
+                    : null
+                }
+                onOpenParent={
+                  shell.lineage.parentThreadId === null
+                    ? null
+                    : () => {
+                        const parent = { environmentId, threadId: shell.lineage.parentThreadId! };
+                        const state = navigation.getState();
+                        if (
+                          inspectorPreview === undefined &&
+                          threadLinkStep(state.routes, state.index, parent) === "pop"
+                        ) {
+                          navigation.goBack();
+                          return;
+                        }
+                        navigation.push("Thread", { ...parent, title: "", subtitle: "" });
+                      }
+                }
+              />
+            </View>
+          ) : handoffClosesComposer && shell ? (
+            <View
+              layout={{
+                position: "absolute",
+                left: contentSides.left + 12,
+                right: contentSides.right + 12,
+                bottom: bottomInset + 8,
+                gap: 6,
+              }}
+            >
+              <ThreadHandoffCard thread={shell} />
+            </View>
+          ) : (
+            <Composer
+              threadRef={threadRef}
+              bottomInset={bottomInset}
+              workspaceMissing={missingWorkspace !== null}
+              run={composerRun}
+              accessory={composerAccessory}
+            />
+          )}
+        </KeyboardInset>
+      </View>
     </ThreadInspectorPreviewContext.Provider>
   );
 }

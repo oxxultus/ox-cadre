@@ -1,3 +1,6 @@
+import { archiveDeletionTargets, emptyArchive } from "@t3tools/client-runtime/state/threads";
+import { useGT } from "gt-react-native";
+import * as Dialog from "../../components/ui/Dialog";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
@@ -75,8 +78,33 @@ export function ArchivedThreadsRouteScreen() {
   const refreshChangedEnvironment = (thread: { readonly environmentId: EnvironmentId }) => {
     refreshArchivedThreadsForEnvironment(thread.environmentId);
   };
-  const { unarchiveThread, confirmDeleteThread } =
+  const { unarchiveThread, confirmDeleteThread, deleteArchivedThread } =
     useArchivedThreadListActions(refreshChangedEnvironment);
+
+  const gt = useGT();
+  const [clearing, setClearing] = useState(false);
+  const targets = archiveDeletionTargets(groups);
+  const confirmEmpty = () => {
+    if (clearing || !targets.length) return;
+    Dialog.confirm({
+      title: gt`Empty archive` + " (" + targets.length + ")",
+      message: gt`Permanently delete these archived conversations and their terminal history?`,
+      confirmText: gt`Delete`,
+      destructive: true,
+      onConfirm: () => {
+        setClearing(true);
+        void emptyArchive(targets, deleteArchivedThread)
+          .then((failed) => {
+            if (failed)
+              Dialog.alert(gt`Some archived threads could not be deleted.` + " (" + failed + ")");
+          })
+          .finally(() => {
+            refresh();
+            setClearing(false);
+          });
+      },
+    });
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -90,6 +118,11 @@ export function ArchivedThreadsRouteScreen() {
       error={error}
       groups={groups}
       isLoading={isLoading}
+      onEmptyArchive={
+        !clearing && !isLoading && !error && !searchQuery.trim() && targets.length
+          ? confirmEmpty
+          : null
+      }
       onDeleteThread={confirmDeleteThread}
       onEnvironmentChange={setSelectedEnvironmentId}
       onRefresh={refresh}

@@ -310,7 +310,7 @@ describe("resolveReportedProviderEnabled", () => {
     ).toBe(false);
   });
 
-  it("still honors every off switch for a live legacy Grok", () => {
+  it("honors environment switches and ignores stale project flags for live legacy Grok", () => {
     const off = (instance: ServerSettings["providerInstances"][ProviderInstanceId]) =>
       resolveReportedProviderEnabled(
         { ...settings, providerInstances: { [instanceId]: instance } },
@@ -330,7 +330,7 @@ describe("resolveReportedProviderEnabled", () => {
         projectId,
         live,
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -338,7 +338,7 @@ describe("resolveProjectProviderInstanceEnabled", () => {
   const projectId = "project-a" as ProjectId;
   const instanceId = ProviderInstanceId.make("codex_work");
 
-  it("lets a project disable an instance the machine enabled", () => {
+  it("uses environment enablement even when a project stored the opposite", () => {
     const settings: ServerSettings = {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: {
@@ -348,7 +348,21 @@ describe("resolveProjectProviderInstanceEnabled", () => {
         [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
       },
     };
-    expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(true);
+    expect(
+      resolveProjectProviderInstanceEnabled(
+        {
+          providerInstances: {
+            [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+          },
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
+          },
+        },
+        projectId,
+        instanceId,
+      ),
+    ).toBe(false);
   });
 });
 

@@ -608,7 +608,11 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: false,
+      confirmThreadArchive: false,
+    });
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -618,13 +622,27 @@ describe("sidebar render isolation", () => {
     const keys = threads.map((thread) =>
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
     );
-    const settledThread = threads[1]!;
+    const archivedThread = threads[1]!;
+    const startDraft = vi.fn().mockResolvedValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: startDraft,
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    stack.defer(() => vi.mocked(useHandleNewThread).mockReset());
     const selection = useThreadSelectionStore.getState();
     selection.clearSelection();
     stack.defer(() => selection.clearSelection());
-    stack.defer(() => ThreadUndo.invalidate("settle", keys[1]!));
+    stack.defer(() => ThreadUndo.invalidate("archive", keys[1]!));
 
-    const settle = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    const archive = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
@@ -633,10 +651,10 @@ describe("sidebar render isolation", () => {
       new Set([activeProject.environmentId]),
     );
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
-    vi.mocked(useOrchestrationCommand).mockReturnValue(settle);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(archive);
     vi.mocked(readThreadShell).mockImplementation((ref) =>
-      ref.threadId === settledThread.id && settle.mock.calls.length > 0
-        ? { ...settledThread, settledOverride: "settled", settledAt: settledThread.createdAt }
+      ref.threadId === archivedThread.id && archive.mock.calls.length > 0
+        ? { ...archivedThread, archivedAt: archivedThread.createdAt }
         : (threads.find((thread) => thread.id === ref.threadId) ?? null),
     );
     stack.defer(() => {
@@ -696,12 +714,12 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle thread", exact: true }));
-    expect(settle).toHaveBeenCalledExactlyOnceWith({
-      environmentId: settledThread.environmentId,
-      input: { threadId: settledThread.id },
+    await userEvent.click(row(1).getByRole("button", { name: "Archive thread", exact: true }));
+    expect(archive).toHaveBeenCalledExactlyOnceWith({
+      environmentId: archivedThread.environmentId,
+      input: { threadId: archivedThread.id },
     });
-    await expect.element(row(2)).toHaveAttribute("aria-current", "page");
+    await vi.waitFor(() => expect(startDraft).toHaveBeenCalledOnce());
   });
 
   it("only re-renders the search results whose highlight changes", async () => {
@@ -766,9 +784,9 @@ describe("sidebar render isolation", () => {
   });
 });
 
-describe("sidebar settle sweep", () => {
-  // regression: #53960 dragging off the Settle button into the chat pane settled every row the cursor's y crossed
-  it("settles nothing when the press is released outside the sidebar", async () => {
+describe("sidebar archive sweep", () => {
+  // regression: #53960 dragging off the Archive button into the chat pane archived every row the cursor's y crossed
+  it("archives nothing when the press is released outside the sidebar", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -783,16 +801,16 @@ describe("sidebar settle sweep", () => {
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
     );
     stack.defer(() => {
-      for (const key of keys) ThreadUndo.invalidate("settle", key);
+      for (const key of keys) ThreadUndo.invalidate("archive", key);
     });
-    const settle = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    const archive = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
       new Set([activeProject.environmentId]),
     );
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
-    vi.mocked(useOrchestrationCommand).mockReturnValue(settle);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(archive);
     stack.defer(() => {
       vi.mocked(useProjects).mockReset();
       vi.mocked(useQuietThreadShells).mockReset();
@@ -810,7 +828,7 @@ describe("sidebar settle sweep", () => {
     const rowAt = (index: number) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[index]}"]`)!;
     await expect.element(page.elementLocator(rowAt(3))).toBeInTheDocument();
-    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Settle thread"]')!;
+    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Archive thread"]')!;
     const start = button.getBoundingClientRect();
     const outsideX = rowAt(0).getBoundingClientRect().right + 400;
     const pointer = (type: string, x: number, y: number, buttons: number) =>
@@ -833,7 +851,7 @@ describe("sidebar settle sweep", () => {
       document.dispatchEvent(pointer("pointerup", outsideX, below.y + 10, 0));
     });
 
-    expect(settle).not.toHaveBeenCalled();
+    expect(archive).not.toHaveBeenCalled();
   });
 });
 

@@ -1,15 +1,18 @@
 import { ProfileAvatar } from "../ProfileForm";
 import { useLocalProfile } from "../../hooks/useLocalProfile";
 import {
-  LaptopIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
+  WorkflowIcon,
+  BlocksIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
 } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -24,11 +27,7 @@ import {
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import {
-  useIssuesSupported,
-  usePullRequestsSupported,
-  usePrimaryEnvironment,
-} from "../../state/environments";
+import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { CadreWordmark } from "../CadreMark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -38,18 +37,12 @@ import {
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import {
-  SidebarFooter,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarTrigger,
-  useSidebarMobile,
-} from "../ui/sidebar";
+import { SidebarFooter, SidebarMenu, SidebarTrigger, useSidebarMobile } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -90,7 +83,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt`Toggle main sidebar`}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5 md:ms-[calc(var(--workspace-controls-left)+var(--workspace-titlebar-control-size))] md:me-16">
         {pillLabel ? (
           <div className="ml-1 flex h-7 items-center">
             <Badge data-environment-identification="pill" size="sm" variant="secondary">
@@ -122,7 +115,7 @@ export function SidebarBrandWidthProbe({
       className="pointer-events-none invisible fixed top-0 left-0 flex w-max border-r border-transparent pr-3"
       ref={observeWidth}
     >
-      <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
+      <div className="ml-[calc(var(--workspace-controls-left)+var(--workspace-titlebar-control-size))] flex gap-1">
         <CadreWordmark />
         {isElectron ? <div className="w-[var(--workspace-titlebar-control-size)]" /> : null}
       </div>
@@ -145,7 +138,7 @@ export function HistoryNavigationButton({
     keybindings,
     direction === "back" ? "navigation.back" : "navigation.forward",
   );
-  const Icon = direction === "back" ? ArrowLeftIcon : ArrowRightIcon;
+  const Icon = direction === "back" ? ChevronLeftIcon : ChevronRightIcon;
   return (
     <SharedTooltipTrigger
       render={
@@ -158,7 +151,7 @@ export function HistoryNavigationButton({
           disabled={!enabled}
           onClick={() => navigateHistory(direction)}
           size="icon-sm"
-          variant={onBackdrop ? "media-navigation" : "ghost"}
+          variant={onBackdrop ? "media-navigation" : "ghost-muted"}
         />
       }
       label={
@@ -169,7 +162,7 @@ export function HistoryNavigationButton({
       }
       side="bottom"
     >
-      <Icon className="size-3.5" />
+      <Icon className="size-4" />
     </SharedTooltipTrigger>
   );
 }
@@ -204,35 +197,41 @@ export function SidebarProfile() {
   };
   return (
     <div className="flex min-h-12 items-center gap-1">
-      <Link
-        to="/settings/profile"
-        onClick={close}
-        className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-sidebar-row-hover"
+      <div
+        data-sidebar-account=""
+        className="group/account relative flex min-w-0 flex-1 items-center rounded-xl bg-sidebar-row-hover/50 pe-1.5 transition-colors hover:bg-sidebar-row-hover has-[:focus-visible]:bg-sidebar-row-hover motion-reduce:transition-none"
       >
-        <span className="size-7 shrink-0">
-          <ProfileAvatar profile={profile} />
-        </span>
-        <span dir="auto" className="min-w-0 truncate">
-          {profile.name || profile.username || gt`My profile`}
-        </span>
-      </Link>
-      <SharedTooltipTrigger
-        label={gt`Settings`}
-        render={
-          <Link
-            to="/settings"
-            aria-label={gt`Settings`}
-            onClick={close}
-            className="relative grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground"
-          >
-            <SettingsIcon className="size-4" />
-            {hasMcpFailures ? (
-              <span className="absolute end-1 bottom-1 size-1.5 rounded-full bg-warning ring-1 ring-sidebar" />
-            ) : null}
-          </Link>
-        }
-      />
-      <SidebarMenu className="w-auto shrink-0 flex-row items-center">
+        <Link
+          to="/settings/profile"
+          onClick={close}
+          className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <span className="size-7 shrink-0">
+            <ProfileAvatar profile={profile} />
+          </span>
+          <span dir="auto" className="min-w-0 truncate">
+            {profile.name || profile.username || gt`My profile`}
+          </span>
+        </Link>
+        <SharedTooltipTrigger
+          label={gt`Settings`}
+          render={
+            <Link
+              to="/settings"
+              activeOptions={{ exact: true }}
+              aria-label={gt`Settings`}
+              onClick={close}
+              className="pointer-events-none grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground opacity-0 transition-[color,opacity] duration-150 outline-none group-hover/account:pointer-events-auto group-hover/account:opacity-100 group-has-[:focus-visible]/account:pointer-events-auto group-has-[:focus-visible]/account:opacity-100 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+            >
+              <SettingsIcon className="size-4" />
+            </Link>
+          }
+        />
+        {hasMcpFailures ? (
+          <span className="pointer-events-none absolute end-2.5 bottom-2.5 size-1.5 rounded-full bg-warning ring-1 ring-sidebar" />
+        ) : null}
+      </div>
+      <SidebarMenu className="w-auto shrink-0 flex-row items-center empty:hidden">
         <SidebarUpdatePill />
       </SidebarMenu>
     </div>
@@ -244,14 +243,15 @@ export function SidebarQuickLinks() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const supported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
-  const device = usePrimaryEnvironment();
-  const connected = device?.connection.phase === "connected";
   const [hidden] = useHiddenNavigationEntries();
+  const [expanded, setExpanded] = useLocalStorage("cadre.sidebar.moreTools", false, Schema.Boolean);
+  const showPullRequests = supported && !hidden.includes("pullRequests");
+  const showIssues = issuesSupported && !hidden.includes("issues");
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
   const rowClass =
-    "flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-sidebar-row-hover";
+    "flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-sidebar-row-hover aria-[current=page]:bg-sidebar-row-hover";
   return (
     <>
       {!hidden.includes("usage") ? (
@@ -260,26 +260,15 @@ export function SidebarQuickLinks() {
           {gt`Usage`}
         </Link>
       ) : null}
-      <Link
-        to="/settings/devices"
-        onClick={closeMobile}
-        className={rowClass}
-        aria-description={device?.label}
-      >
-        <LaptopIcon className="size-4" />
-        {gt`Devices`}
-        {device ? (
-          <span
-            aria-label={connected ? gt`Connected` : gt`Disconnected`}
-            role="img"
-            className={cn(
-              "ms-auto size-1.5 shrink-0 rounded-full",
-              connected ? "bg-success" : "bg-muted-foreground",
-            )}
-          />
-        ) : null}
+      <Link to="/extensions" onClick={closeMobile} className={rowClass}>
+        <BlocksIcon className="size-4" />
+        {gt`Tools`}
       </Link>
-      {supported && !hidden.includes("pullRequests") ? (
+      <Link to="/workflows" onClick={closeMobile} className={rowClass}>
+        <WorkflowIcon className="size-4" />
+        {gt`Workflows`}
+      </Link>
+      {expanded && showPullRequests ? (
         <Link
           to="/pull-requests"
           search={readPullRequestListPreferences()}
@@ -290,7 +279,7 @@ export function SidebarQuickLinks() {
           {gt`Pull requests`}
         </Link>
       ) : null}
-      {issuesSupported && !hidden.includes("issues") ? (
+      {expanded && showIssues ? (
         <Link
           to="/issues"
           search={readIssueListPreferences()}
@@ -301,38 +290,20 @@ export function SidebarQuickLinks() {
           {gt({ context: "sidebar link to the list of issues" })`Issues`}
         </Link>
       ) : null}
+      {(showPullRequests || showIssues) && (
+        <button
+          type="button"
+          className={cn(rowClass, "cursor-pointer")}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
+          {expanded ? gt`Collapse tools` : gt`More tools`}
+        </button>
+      )}
     </>
   );
 }
-
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
-  const navigateToMainApp = useNavigateToMainApp();
-  const { isMobile, setOpenMobile } = useSidebarMobile();
-  const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
-  });
-  const handleBackClick = () => {
-    if (isMobile) setOpenMobile(false);
-    void navigateToMainApp();
-  };
-
-  return (
-    <SidebarMenu className="flex-row items-center empty:hidden">
-      {isOnUtilityPage ? (
-        <SidebarMenuItem className="min-w-0 flex-1">
-          <SidebarMenuButton onClick={handleBackClick}>
-            <ArrowLeftIcon />
-            <span>
-              <T>Back</T>
-            </span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ) : null}
-      <SidebarThreadUndoNotice />
-      <SidebarHostPressureWarning />
-    </SidebarMenu>
-  );
-});
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
@@ -347,7 +318,10 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       </div>
       <div className={cn(isElectron && "drag-region")}>
         <div className="flex flex-col gap-1 [-webkit-app-region:no-drag]">
-          <SidebarUtilityMenu />
+          <SidebarMenu className="flex-row items-center empty:hidden">
+            <SidebarThreadUndoNotice />
+            <SidebarHostPressureWarning />
+          </SidebarMenu>
           <SidebarProfile />
         </div>
       </div>

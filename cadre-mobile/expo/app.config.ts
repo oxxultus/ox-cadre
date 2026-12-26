@@ -40,8 +40,8 @@ const assets = {
   appIcon: icon,
   iosIcon: icon,
   androidAdaptiveForeground: "./assets/android-icon-foreground.png",
-  androidAdaptiveBackgroundColor: "#15171b",
-  androidAdaptiveBackgroundImage: undefined,
+  androidAdaptiveBackgroundColor: "#e2effe",
+  androidAdaptiveBackgroundImage: "./assets/android-icon-background.png",
   androidMonochromeIcon: "./assets/android-icon-mark.png",
   androidNotificationIcon: "./assets/android-notification-icon.png",
   androidNotificationColor: "#ffffff",
@@ -425,12 +425,13 @@ const config: ExpoConfig = {
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#ffffff",
+        backgroundColor: "#f4f7fb",
+        image: "./assets/splash/cadre-light.png",
+        imageWidth: 84,
         dark: {
-          backgroundColor: "#0a0a0a",
+          backgroundColor: "#161922",
+          image: "./assets/splash/cadre-dark.png",
         },
-        image: icon,
-        imageWidth: 112,
       },
     ],
     [

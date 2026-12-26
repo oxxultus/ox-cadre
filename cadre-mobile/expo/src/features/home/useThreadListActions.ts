@@ -5,6 +5,7 @@ import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/threa
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import type { ArchivedDeletion } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -710,7 +711,7 @@ export function useThreadListActions(): {
   const setThreadAutoSettle = async (thread: EnvironmentThreadShell, enabled: boolean) => {
     if (!environmentSupportsAutoSettleOptOut(thread.environmentId)) {
       Dialog.alert(
-        m(msg("Could not update auto-settle")),
+        m(msg("Could not update auto-archive")),
         m(
           msg(
             "This environment's server does not support turning auto-settle off per thread yet. Update the server to use it.",
@@ -727,10 +728,10 @@ export function useThreadListActions(): {
     if (result._tag === "Failure") {
       const error = Cause.squash(result.cause);
       Dialog.alert(
-        m(msg("Could not update auto-settle")),
+        m(msg("Could not update auto-archive")),
         error instanceof Error && errorDisplayMessage(error, m) !== null
           ? (errorDisplayMessage(error, m) ?? error.message)
-          : m(msg("The auto-settle setting could not be changed.")),
+          : m(msg("The auto-archive setting could not be changed.")),
       );
       return false;
     }
@@ -1791,6 +1792,7 @@ export function useThreadListActions(): {
 export function useArchivedThreadListActions(
   onCompleted: (thread: EnvironmentThreadShell) => void,
 ): {
+  readonly deleteArchivedThread: (target: ArchivedDeletion) => Promise<boolean>;
   readonly unarchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
 } {
@@ -1805,5 +1807,19 @@ export function useArchivedThreadListActions(
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
     confirmThreadDeletion(m, executeAction, thread);
 
-  return { unarchiveThread, confirmDeleteThread };
+  const deleteMutation = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
+  const deleteArchivedThread = async ({
+    environmentId,
+    threadId,
+    expectedArchivedAt,
+  }: ArchivedDeletion) => {
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+    const result = await deleteMutation({ environmentId, input: { threadId, expectedArchivedAt } });
+    if (result._tag !== "Success") return false;
+    const key = scopedThreadKey(environmentId, threadId);
+    for (const kind of ["settle", "snooze", "pin", "archive"]) ThreadUndo.invalidate(kind, key);
+    clearComposerDraft(key);
+    return true;
+  };
+  return { unarchiveThread, confirmDeleteThread, deleteArchivedThread };
 }

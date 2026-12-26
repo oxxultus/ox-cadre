@@ -9,7 +9,9 @@ import {
   invalidateCustomThemes,
   canonicalThemePreference,
   isKnownThemePreference,
+  getThemeDefinition,
   getThemePreferenceMode,
+  singleAppearanceOf,
   getThemePreviewAppearance,
   parseThemeHalves,
   resolveDesktopTheme,
@@ -572,6 +574,19 @@ export function setTheme(next: Theme): boolean {
 export function setAppearanceMode(nextAppearanceMode: ThemePreferenceMode): boolean {
   if (typeof window === "undefined") return false;
   try {
+    // Older editors stored one palette as the whole theme, pinning both modes to it.
+    const base = getThemeDefinition(getStored());
+    const half = base && singleAppearanceOf(base);
+    if (base && half && nextAppearanceMode !== half) {
+      const overrides = readStoredThemeHalvesRaw();
+      if (!overrides[half]) {
+        window.localStorage.setItem(
+          THEME_HALVES_STORAGE_KEY,
+          JSON.stringify({ ...overrides, [half]: base.id }),
+        );
+      }
+      writeThemePreference(nextAppearanceMode);
+    }
     writeAppearanceModePreference(nextAppearanceMode);
   } catch (cause) {
     const error = isThemeStorageError(cause)

@@ -349,7 +349,16 @@ export function getCloneDestinationPath(
 }
 
 export function getNewProjectPathPreview(newProjectsRoot: string, name: string): string {
-  return getCloneDestinationPath(newProjectsRoot, newProjectFolderName(name));
+  // Match the server's Unicode project slug, including non-Latin names.
+  const slug = name
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join("-")
+    .toLowerCase();
+  return getCloneDestinationPath(
+    newProjectsRoot,
+    slug ? Array.from(slug).slice(0, 48).join("") : newProjectFolderName(name),
+  );
 }
 
 export interface NewProjectPublishTarget {

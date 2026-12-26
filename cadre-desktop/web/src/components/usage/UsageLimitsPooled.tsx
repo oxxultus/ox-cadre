@@ -818,7 +818,7 @@ function PoolSection({
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
-    <section className="flex flex-col">
+    <section data-cadre-panel="usage" className="flex flex-col">
       <div className="flex items-center gap-1 py-4">
         <h2 className="flex items-center gap-2 font-medium text-foreground">
           <ProviderInstanceIcon

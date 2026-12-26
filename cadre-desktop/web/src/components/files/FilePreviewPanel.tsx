@@ -1977,7 +1977,7 @@ function FilePreviewPanelContent({
   const keptDocuments = attachment === undefined ? (keptDocumentPaths ?? []) : [];
   const showsKeptDocument = previewPath !== null && keptDocuments.includes(previewPath);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea

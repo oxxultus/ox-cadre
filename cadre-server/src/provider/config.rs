@@ -105,8 +105,7 @@ impl Options {
         {
             if self.manage_providers {
                 // Welcome edits discovered instances. Only operator-supplied entries stay fixed.
-                defaults["localCodex"] =
-                    json!({"driver":"codex","enabled":true,"config":{"setupMode":"existing"}});
+                defaults["localCodex"] = json!({"driver":"codex","displayName":"Codex","enabled":true,"config":{"setupMode":"existing"}});
             } else {
                 entries.push(Entry {
                     driver: Driver::Codex,
@@ -282,15 +281,7 @@ impl Entry {
             Driver::ClaudeAgent => format!("claude-{key:x}"),
             Driver::AcpRegistry => format!("acp-{key:x}"),
         });
-        let mut setup = setup::State::new(
-            &directory,
-            self.auth || self.driver == Driver::ClaudeAgent,
-            if self.driver == Driver::ClaudeAgent {
-                &[]
-            } else {
-                &models
-            },
-        )?;
+        let mut setup = setup::State::new(&directory, self.driver, self.auth, &models)?;
         if self.chatgpt {
             setup.load_profiles(&directory)?;
         }

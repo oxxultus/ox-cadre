@@ -210,11 +210,7 @@ export function resolveThreadListSwipeActions(input: {
   if (input.snoozed === true) {
     return { primary: "unsnooze", secondary: null };
   }
-  const primary = input.settlementSupported
-    ? input.variant === "slim"
-      ? "unsettle"
-      : "settle"
-    : "archive";
+  const primary = input.settlementSupported && input.variant === "slim" ? "unsettle" : "archive";
   return {
     primary,
     secondary: input.snoozeSupported && input.snoozable ? "snooze" : null,
@@ -551,7 +547,7 @@ function buildProjectFolderSections(input: {
     const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
     const tail = threads.slice(previewCount);
     const isSelected = (thread: EnvironmentThreadShell) =>
-      `${thread.environmentId}:${thread.id}` === input.selectedThreadKey;
+      !collapsed && `${thread.environmentId}:${thread.id}` === input.selectedThreadKey;
     const hidden = tail.filter((thread) => !isSelected(thread));
     const listsAll = showAll || hidden.length === 0;
     const shown = listsAll

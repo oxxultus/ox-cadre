@@ -1,4 +1,4 @@
-//! Server-owned folders live beside the preview DB. Only individual project roots are checkouts.
+//! Server-owned folders are siblings of the private data directory. Only individual project roots are checkouts.
 use super::*;
 use crate::{
     App, auth,
@@ -42,7 +42,9 @@ fn managed_dir(root: &Path) -> Result<()> {
 pub(crate) fn scratch(db: &Connection) -> Result<PathBuf> {
     Ok(Path::new(db.path().context("Missing database")?)
         .parent()
-        .context("Missing home")?
+        .context("Missing data directory")?
+        .parent()
+        .context("Missing Cadre home")?
         .join("scratch"))
 }
 
@@ -70,7 +72,25 @@ pub(crate) fn ensure_scratch(app: &App) -> Result<Value> {
     Ok(json!({"projectId":id}))
 }
 
-pub(crate) fn thread_folder(db: &Connection, root: &str, now: &str) -> Result<Option<PathBuf>> {
+fn draft_path(root: &Path, id: &str) -> Option<PathBuf> {
+    let uuid = Uuid::parse_str(id).ok()?;
+    (uuid.get_version_num() == 4 && id == uuid.to_string())
+        .then(|| root.join(format!("draft-{id}")))
+}
+
+pub(crate) fn draft_terminal(root: &Path, id: &str) -> Result<PathBuf> {
+    outside_repository(root)?;
+    let folder = draft_path(root, id).context("Invalid draft id")?;
+    managed_dir(&folder)?;
+    Ok(folder)
+}
+
+pub(crate) fn thread_folder(
+    db: &Connection,
+    root: &str,
+    now: &str,
+    id: &str,
+) -> Result<Option<PathBuf>> {
     let scratch = scratch(db)?;
     if Path::new(root) != scratch {
         return Ok(None);
@@ -80,6 +100,15 @@ pub(crate) fn thread_folder(db: &Connection, root: &str, now: &str) -> Result<Op
         scratch.is_dir() && scratch.canonicalize()? == scratch,
         "Invalid scratch root"
     );
+    if let Some(folder) = draft_path(&scratch, id)
+        && folder.try_exists()?
+    {
+        ensure!(
+            folder.is_dir() && folder.canonicalize()? == folder,
+            "Invalid draft folder"
+        );
+        return Ok(Some(folder));
+    }
     Ok(Some(scratch.join(format!(
         "{}-{}",
         &now[..10],
@@ -137,6 +166,7 @@ fn promote(
     agent: Option<(&crate::provider::Provider, &str)>,
 ) -> Result<Value> {
     let root = Path::new(required(&app.config, "scratchWorkspaceRoot")?);
+    let mut created = false;
     let mut project_id = Uuid::new_v4().to_string();
     let folder = {
         let db = app.store.connection()?;
@@ -167,12 +197,16 @@ fn promote(
         } else {
             let request=json!({"type":"project.create","projectId":project_id,"commandId":format!("promote:{project_id}"),
                 "workspaceRoot":folder,"title":thread["title"]});
+            created=true;
             Some(record(tx,&request,&request,now)?)
         };
         let mut event=relocate(tx,agent,&mut thread,now,&project_id,None,required(&current,"workspaceRoot")?)?;
         event.project=project;
         Ok(vec![event])
     })?;
+    if created && let Some(initialize) = &app.store.on_project_created {
+        initialize(&project_id, &folder);
+    }
     Ok(json!({"projectId":project_id}))
 }
 
@@ -318,9 +352,29 @@ fn write_new(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
-fn scaffold(root: &Path, name: &str) -> Result<tempfile::TempDir> {
+fn scaffold(
+    home: &Path,
+    default_root: &Path,
+    selected: Option<&Path>,
+    name: &str,
+) -> Result<tempfile::TempDir> {
+    let custom;
+    let root = if let Some(parent) = selected {
+        ensure!(
+            parent.is_absolute() && parent.is_dir(),
+            "Project folder unavailable"
+        );
+        custom = parent.canonicalize()?;
+        ensure!(
+            custom == default_root || (!custom.starts_with(home) && !home.starts_with(&custom)),
+            "Reserved project folder"
+        );
+        &custom
+    } else {
+        managed_dir(default_root)?;
+        default_root
+    };
     outside_repository(root)?;
-    managed_dir(root)?;
     ensure!(
         name.encode_utf16().count() <= 200 && !name.chars().any(char::is_control),
         "Invalid name"
@@ -333,9 +387,17 @@ fn scaffold(root: &Path, name: &str) -> Result<tempfile::TempDir> {
         .to_lowercase();
     let slug = slug.chars().take(48).collect::<String>();
     let slug = if slug.is_empty() { "project" } else { &slug };
-    let dir = tempfile::Builder::new()
-        .prefix(&format!("{slug}-"))
-        .tempdir_in(root)?;
+    // Claim the displayed name exclusively. A collision must never reuse a user's checkout.
+    let dir = match tempfile::Builder::new()
+        .prefix(slug)
+        .rand_bytes(0)
+        .tempdir_in(root)
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => tempfile::Builder::new()
+            .prefix(&format!("{slug}-"))
+            .tempdir_in(root)?,
+        result => result?,
+    };
     let initials = name
         .split(|c: char| !c.is_alphanumeric())
         .filter_map(|w| w.chars().next())
@@ -367,8 +429,15 @@ async fn create(app: &App, input: Value) -> Result<Value> {
     let git = app.git.as_ref().context("Git disabled")?;
     let root = PathBuf::from(required(&app.config, "newProjectsRoot")?);
     let name = required(&input, "name")?.to_owned();
-    let folder =
-        tokio::task::spawn_blocking(move || scaffold(&root, required(&input, "name")?)).await??;
+    let home = PathBuf::from(required(&app.config, "cwd")?);
+    let folder = tokio::task::spawn_blocking(move || {
+        let selected = input
+            .get("parentDirectory")
+            .map(|_| required(&input, "parentDirectory").map(Path::new))
+            .transpose()?;
+        scaffold(&home, &root, selected, required(&input, "name")?)
+    })
+    .await??;
     let cwd = folder.path();
     for args in [
         &["init", "--initial-branch=main", "--template="][..],
@@ -438,6 +507,11 @@ pub(crate) async fn call(
         Some(auth::GIT_WRITE)
     } else if tag == "projects.createNew" && !access.file_write {
         Some(auth::FILE_WRITE)
+    } else if tag == "projects.createNew"
+        && input.get("parentDirectory").is_some()
+        && !access.settings_write
+    {
+        Some(auth::SETTINGS_WRITE)
     } else {
         None
     };
@@ -477,4 +551,35 @@ pub(crate) async fn call(
         .map_err(|_| failure())?
     };
     result.map_err(|_| failure())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_destinations_never_replace_files_or_fall_back_to_another_disk() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let home = base.join(".cadre");
+        let data = home.join("data");
+        fs::create_dir_all(&data)?;
+        let default = home.join("projects");
+        let external = base.join("External Drive");
+        assert!(scaffold(&home, &default, Some(&external), "Test").is_err());
+        assert!(!external.exists() && !default.exists());
+        assert!(scaffold(&home, &default, Some(&data), "Test").is_err());
+        assert!(scaffold(&home, &default, Some(&home), "Test").is_err());
+        fs::create_dir(&external)?;
+        let original = scaffold(&home, &default, Some(&external), "Test")?;
+        assert_eq!(original.path(), external.join("test"));
+        let duplicate = scaffold(&home, &default, Some(&external), "Test")?;
+        assert_ne!(original.path(), duplicate.path());
+        assert_eq!(duplicate.path().parent(), Some(external.as_path()));
+        drop(duplicate);
+        assert!(original.path().join("README.md").exists());
+        let normal = scaffold(&home, &default, None, "Test")?;
+        assert_eq!(normal.path(), default.join("test"));
+        Ok(())
+    }
 }

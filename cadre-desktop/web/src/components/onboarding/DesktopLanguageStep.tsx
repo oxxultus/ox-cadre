@@ -1,11 +1,9 @@
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
-import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { ArrowRightIcon, LanguagesIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import {
   persistClientSettingsUpdate,
   useClientSettings,
@@ -19,6 +17,8 @@ import { LanguageSelect } from "../LanguageSelect";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 
+const LANGUAGE_STEP_KEY = "cadre:desktop-language-selected:v1";
+
 export function DesktopLanguageStep({ children }: { readonly children: ReactNode }) {
   const setup = useLocation({
     select: ({ pathname, searchStr }) =>
@@ -26,39 +26,41 @@ export function DesktopLanguageStep({ children }: { readonly children: ReactNode
   });
   const hydration = useClientSettingsHydrationStatus();
   const complete = useClientSettings((settings) => settings.onboardingCompletedAt !== null);
-  const [chosen, setChosen] = useLocalStorage(
-    "cadre:desktop-language-selected:v1",
-    false,
-    Schema.Boolean,
-  );
+  const navigate = useNavigate();
   const [showProfile, setShowProfile] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmed, setConfirmed] = useState(() => {
+    try {
+      return sessionStorage.getItem(LANGUAGE_STEP_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
 
-  if (
-    !setup ||
-    complete ||
-    chosen ||
-    confirmed ||
-    hydration === "failed" ||
-    hydration === "retrying"
-  ) {
+  if (!setup || complete || confirmed || hydration === "failed" || hydration === "retrying") {
     return children;
   }
   if (hydration !== "ready") return null;
   if (!showProfile) return <LanguagePage onContinue={() => setShowProfile(true)} />;
   return (
-    <main className="flex h-dvh min-h-0 flex-col bg-background">
+    <main data-cadre-onboarding="" className="flex h-dvh min-h-0 flex-col">
       <WorkspacePageHeader electron />
       <SetupSteps step={2} />
       <div className="flex min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both px-6 pt-3 pb-12">
-        <div className="m-auto grid w-full max-w-md gap-3">
+        <div data-cadre-panel="welcome" className="m-auto grid w-full max-w-lg gap-3 p-6 sm:p-8">
           <h1 className="text-center text-3xl font-semibold tracking-tight">
             <T>Create your profile</T>
           </h1>
           <ProfileForm
             onContinue={() => {
-              setChosen(true);
-              setConfirmed(true);
+              // A returning user can rerun setup with existing projects, which the home gate skips.
+              void navigate({ to: "/welcome", replace: true }).then(() => {
+                setConfirmed(true);
+                try {
+                  sessionStorage.setItem(LANGUAGE_STEP_KEY, "true");
+                } catch {
+                  // The current window can still advance if storage is unavailable.
+                }
+              });
             }}
           />
         </div>
@@ -69,7 +71,8 @@ export function DesktopLanguageStep({ children }: { readonly children: ReactNode
 
 function LanguagePage({ onContinue }: { readonly onContinue: () => void }) {
   const gt = useGT();
-  const [language, setLanguage] = useState(SYSTEM_LANGUAGE);
+  const savedLanguage = useClientSettings((settings) => settings.language);
+  const [language, setLanguage] = useState(savedLanguage ?? SYSTEM_LANGUAGE);
   const [status, setStatus] = useState<"idle" | "saving" | "error">("idle");
   const saving = status === "saving";
 
@@ -86,12 +89,13 @@ function LanguagePage({ onContinue }: { readonly onContinue: () => void }) {
   }
 
   return (
-    <main className="flex h-dvh min-h-0 w-full flex-col bg-background">
+    <main data-cadre-onboarding="" className="flex h-dvh min-h-0 w-full flex-col">
       <WorkspacePageHeader electron />
       <SetupSteps step={1} />
       <div className="flex min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both px-6 pt-3 pb-12">
         <form
-          className="m-auto w-full max-w-[25rem] pb-10"
+          data-cadre-panel="welcome"
+          className="m-auto w-full max-w-[29rem] p-6 sm:p-9"
           onSubmit={(event) => {
             event.preventDefault();
             void save();

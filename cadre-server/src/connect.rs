@@ -494,11 +494,11 @@ pub async fn run() -> Result<()> {
     let dir = args
         .home_dir
         .context("Specify --home-dir for an isolated profile")?
-        .join("rust-preview");
+        .join("data");
     fs::create_dir_all(&dir)?;
     ensure!(
         dir.symlink_metadata()?.is_dir(),
-        "Expected a dedicated preview directory"
+        "Expected a dedicated Cadre data directory"
     );
     let _lock = lock_profile(&dir)?;
     let file = dir.join("connect-account.json");

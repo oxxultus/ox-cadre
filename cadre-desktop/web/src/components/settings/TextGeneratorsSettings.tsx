@@ -237,7 +237,7 @@ export function TextGeneratorsSettings({
             <AlertDialogDescription>
               <T>
                 This deletes the API key stored on <Var>{environmentLabel}</Var>. Anything set to
-                use this generator falls back to the text generation model.
+                use this generator falls back to the chat title model.
               </T>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -265,7 +265,7 @@ const STEPS = [msg({ context: "wizard step" })`Connect`, msg("Use it")] as const
 
 /** Text tasks a generator can write, in the order the settings pages show them. */
 const TASKS = [
-  { key: "textGenerationModelSelection", label: msg("Thread titles and other generated text") },
+  { key: "textGenerationModelSelection", label: msg("Chat title model") },
   {
     key: "sourceControlWriterModelSelection",
     label: msg("Commit messages, pull requests, and branch names"),
@@ -584,7 +584,7 @@ function TextGenerationTaskPicker({
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const own = settings[settingKey];
-  // Source control and voice follow the text generation model until they get their own.
+  // Source control and voice follow the chat title model until they get their own.
   const selection = own ?? settings.textGenerationModelSelection;
   const targets = useTextGenerationTargets({
     environmentId,
@@ -628,7 +628,7 @@ function TextGenerationTaskPicker({
           </span>
         ) : own === null ? (
           <span className="text-xs text-muted-foreground">
-            <T>Follows the text generation model</T>
+            <T>Follows the chat title model</T>
           </span>
         ) : null}
       </div>

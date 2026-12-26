@@ -131,7 +131,7 @@ export function PullRequestEditScreen() {
         ? m(msg("Edit description"))
         : m(msg("Edit comment"));
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{ text: title, subtitle: `#${params.number} · ${params.repository}` }}
       />

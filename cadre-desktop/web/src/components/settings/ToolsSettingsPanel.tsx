@@ -20,7 +20,14 @@ import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  BuildingIcon,
+  CheckIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -51,6 +58,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
+import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
@@ -101,7 +109,7 @@ const SUBGRID_ROW =
  */
 export function ToolsSettingsPanel() {
   const gt = useGT();
-  const { environment } = useSettingsScope();
+  const { environment, scope, groups } = useSettingsScope();
   if (environment === null) {
     return (
       <SettingsPageContainer>
@@ -111,26 +119,41 @@ export function ToolsSettingsPanel() {
       </SettingsPageContainer>
     );
   }
+  const projectScoped = scope.kind === "project" || scope.kind === "checkout";
+  const projects = projectScoped
+    ? scope.members.filter((member) => member.environmentId === environment.environmentId)
+    : null;
   return (
-    <ToolsSections key={environment.environmentId} environmentId={environment.environmentId} />
+    <SettingsPageContainer>
+      <ToolsSections
+        key={environment.environmentId}
+        environmentId={environment.environmentId}
+        projects={projects}
+        groups={groups}
+      />
+    </SettingsPageContainer>
   );
 }
 
-function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function ToolsSections({
+  environmentId,
+  projects: selection,
+  groups,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projects: readonly { id: ProjectId; workspaceRoot: string }[] | null;
+  readonly groups: ReturnType<typeof useSettingsScope>["groups"];
+}) {
   const gt = useGT();
   const m = useMessages();
-  const { scope, groups } = useSettingsScope();
+  const projectScoped = selection !== null;
+  const projects = selection ?? [];
   const navigate = useNavigate();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   // Changing servers and reading other agents' configs both need the providers permission.
   const canManage = useAtomValue(
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
   );
-  const projectScoped = scope.kind === "project" || scope.kind === "checkout";
-  // The selected project on this environment: one entry, or one per checkout it has here.
-  const projects = projectScoped
-    ? scope.members.filter((member) => member.environmentId === environmentId)
-    : [];
   const failures = mcpFailuresInScope(
     useAtomValue(mcpFailuresByEnvironmentAtom),
     environmentId,
@@ -182,7 +205,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     : undefined;
 
   return (
-    <SettingsPageContainer>
+    <>
       {canManage && settings && failures.length > 0 ? (
         <SettingsSection id="mcp-failures" title={gt`Needs attention`}>
           {failures.map((failure) => {
@@ -378,7 +401,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         </FoldedSettingsSection>
       ) : null}
       {servers.dialog}
-    </SettingsPageContainer>
+    </>
   );
 }
 
@@ -416,6 +439,22 @@ function ServerStartup({
   );
 }
 
+function McpLoadingRow({ children }: { children: ReactNode }) {
+  return (
+    <SettingsRow
+      role="status"
+      aria-busy="true"
+      title={
+        <>
+          <span className="sr-only">{children}</span>
+          <Skeleton className="h-3.5 w-36 max-w-full" />
+        </>
+      }
+      description={<Skeleton className="h-3 w-60 max-w-full" />}
+      control={<Skeleton className="h-7 w-16" />}
+    />
+  );
+}
 function McpServerRows({
   environmentId,
   project,
@@ -484,17 +523,9 @@ function McpServerRows({
       <>
         {notice}
         {query.error === null ? (
-          <SettingsRow
-            title={
-              <span className="inline-flex items-center gap-2">
-                <Spinner size="sm" tone="muted" />
-                <T>Checking your MCP servers…</T>
-              </span>
-            }
-            role="status"
-            aria-live="polite"
-            aria-busy="true"
-          />
+          <McpLoadingRow>
+            <T>Checking your MCP servers…</T>
+          </McpLoadingRow>
         ) : (
           <SettingsRow
             title={<T>Couldn't check your MCP servers</T>}
@@ -1118,11 +1149,24 @@ function AgentMcpServerRows({
       title={gt`Found in your agents`}
       description={
         <T>
-          Servers from your agents' own configs. Adding one copies it to Cadre without changing
-          their files.
+          Review and add servers from Codex and Claude Code. Original files stay unchanged. Re-enter
+          credentials in Cadre.
         </T>
       }
-      headerAction={filter}
+      headerAction={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {filter}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt`Refresh`}
+            disabled={query.isPending}
+            onClick={() => query.refresh()}
+          >
+            <RefreshCwIcon />
+          </Button>
+        </div>
+      }
     >
       {children}
     </SettingsSection>
@@ -1130,17 +1174,9 @@ function AgentMcpServerRows({
   if (query.data === null) {
     return section(
       query.error === null ? (
-        <SettingsRow
-          title={
-            <span className="inline-flex items-center gap-2">
-              <Spinner size="sm" tone="muted" />
-              <T>Reading your agents' configs…</T>
-            </span>
-          }
-          role="status"
-          aria-live="polite"
-          aria-busy="true"
-        />
+        <McpLoadingRow>
+          <T>Reading your agents' configs…</T>
+        </McpLoadingRow>
       ) : (
         <SettingsRow
           title={<T>Couldn't read your agents' configs</T>}
@@ -1165,7 +1201,7 @@ function AgentMcpServerRows({
       <SettingsRow
         title={<T>No MCP servers found</T>}
         description={
-          <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
+          <T>No supported servers found in Codex or Claude Code settings on this host.</T>
         }
       />,
     );
@@ -1225,7 +1261,9 @@ function AgentMcpServerRows({
           const added = isAgentMcpServerInT3(server, configs);
           const unsupported = server.transport === undefined;
           const off = isAgentMcpServerOff(ownSettings, server.name);
-          const quiet = added || unsupported || off;
+          const disabledAtSource =
+            server.sources.length > 0 && server.sources.every((source) => source.disabled);
+          const quiet = added || unsupported || off || disabledAtSource;
           const compactSources = formatAgentSourcesCompact(server.sources);
           const detailSources = formatAgentSourcesDetail(server.sources);
           const summary =
@@ -1280,7 +1318,10 @@ function AgentMcpServerRows({
                   className="whitespace-pre-line"
                 >
                   <AgentIcons sources={server.sources} dimmed={quiet} />
-                  <span className="truncate">{compactSources}</span>
+                  <span className="truncate">
+                    {compactSources}
+                    {disabledAtSource && <> · {gt`Disabled at source`}</>}
+                  </span>
                 </SharedTooltipTrigger>
               </div>
 

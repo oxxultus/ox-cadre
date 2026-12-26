@@ -18,12 +18,20 @@ pub(crate) async fn record(app: &App, job: &Arc<Job>, usage: Usage) {
     let app = app.clone();
     let job = job.clone();
     let at = Utc::now().timestamp_millis();
-    let result=tokio::task::spawn_blocking(move ||->Result<()>{
-        app.store.connection()?.execute(
-            "INSERT INTO cadre_codex_usage(thread_id,run_id,total,at_ms,model,input,cached,output,reasoning)
-             SELECT thread_id,run_id,?3,?4,?5,?6,?7,?8,?9 FROM cadre_acp_active
-             WHERE thread_id=?1 AND run_id=?2 ON CONFLICT(run_id,total) DO NOTHING",
-            params![job.thread,job.run,usage.total,at,usage.model,usage.input,usage.cached,usage.output,usage.reasoning])?;
+    let result = tokio::task::spawn_blocking(move || -> Result<()> {
+        app.store.commit_thread(&job.thread, None, |db, now| {
+            let inserted = db.execute(
+                "INSERT INTO cadre_codex_usage(thread_id,run_id,total,at_ms,model,input,cached,output,reasoning)
+                 SELECT thread_id,run_id,?3,?4,?5,?6,?7,?8,?9 FROM cadre_acp_active
+                 WHERE thread_id=?1 AND run_id=?2 ON CONFLICT(run_id,total) DO NOTHING",
+                params![job.thread, job.run, usage.total, at, usage.model, usage.input,
+                    usage.cached, usage.output, usage.reasoning],
+            )?;
+            if inserted == 0 {
+                return Ok(vec![]);
+            }
+            crate::turn::attempt::usage(db, &job, now, &usage)
+        })?;
         Ok(())
     }).await;
     if !matches!(result, Ok(Ok(()))) {
@@ -32,18 +40,23 @@ pub(crate) async fn record(app: &App, job: &Arc<Job>, usage: Usage) {
 }
 
 pub(crate) async fn record_generation(app: &App, id: &str, usage: Usage) {
+    record_background(app, id, id, usage).await;
+}
+
+pub(crate) async fn record_background(app: &App, thread: &str, id: &str, usage: Usage) {
     let app = app.clone();
     let id = id.to_owned();
+    let thread = thread.to_owned();
     let at = Utc::now().timestamp_millis();
     let result=tokio::task::spawn_blocking(move||->Result<()>{
         app.store.connection()?.execute(
             "INSERT INTO cadre_codex_usage(thread_id,run_id,total,at_ms,model,input,cached,output,reasoning)
-             VALUES(?1,?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(run_id,total) DO NOTHING",
-            params![id,usage.total,at,usage.model,usage.input,usage.cached,usage.output,usage.reasoning])?;
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(run_id,total) DO NOTHING",
+            params![thread,id,usage.total,at,usage.model,usage.input,usage.cached,usage.output,usage.reasoning])?;
         Ok(())
     }).await;
     if !matches!(result, Ok(Ok(()))) {
-        eprintln!("Could not record review token usage.")
+        eprintln!("Could not record background token usage.")
     }
 }
 

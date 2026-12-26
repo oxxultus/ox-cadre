@@ -9,14 +9,14 @@ use std::{
     version,
     name = "cadre",
     about = "Cadre server. Use cadre connect --help for account commands.",
-    after_help = "Commands: serve, dev, doctor, pair, auth pairing create, auth session issue, project add, thread start/send/show, connect, migrate-dev-db. Use cadre <command> --help for options."
+    after_help = "Commands: serve, dev, doctor, pair, auth pairing create, auth session issue, project add, thread start/send/show, workflow list/start/show/cancel/resume, connect, migrate-dev-db. Use cadre <command> --help for options."
 )]
 struct Args {
     #[command(flatten)]
     provider: provider::Options,
     #[command(flatten)]
     git: git::Options,
-    /// Dedicated Cadre home. Only the rust-preview subdirectory is used.
+    /// Cadre home. Private runtime state is stored in the data subdirectory.
     #[arg(long, env = "CADRE_RUST_HOME", hide_env_values = true)]
     home_dir: PathBuf,
     /// Import an offline statev2.sqlite backup into an empty profile and exit.
@@ -208,7 +208,7 @@ pub(super) async fn run() -> Result<()> {
     let mut launch = match first.as_deref().and_then(|s| s.to_str()) {
         Some("dev") => Some(cli::launch(true)?),
         Some("serve" | "start") => Some(cli::launch(false)?),
-        Some("auth" | "pair" | "doctor" | "thread" | "project") => return cli::request().await,
+        Some("auth" | "pair" | "doctor" | "thread" | "project" | "workflow") => return cli::request().await,
         Some("__ssh-helper") => return cli::ssh_helper().await,
         Some("migrate-dev-db") => return cli::import(),
         _ => None,
@@ -217,13 +217,14 @@ pub(super) async fn run() -> Result<()> {
         Some(l) => Args::parse_from(std::mem::take(&mut l.args)),
         None => Args::parse(),
     };
-    let dir = args.home_dir.join("rust-preview");
+    let dir = args.home_dir.join("data");
     fs::create_dir_all(&dir)?;
     ensure!(
         dir.symlink_metadata()?.is_dir(),
-        "Expected a dedicated preview directory"
+        "Expected a dedicated Cadre data directory"
     );
     let dir = dir.canonicalize()?;
+    let home = dir.parent().context("Missing Cadre home")?;
     let lock = fs::File::options()
         .create(true)
         .append(true)
@@ -262,7 +263,7 @@ pub(super) async fn run() -> Result<()> {
         args.relay_client.as_ref().is_none_or(|p| p.is_absolute()),
         "--relay-client requires an absolute path"
     );
-    let store = if args.editable {
+    let mut store = if args.editable {
         store::Store::editable(&dir)
     } else {
         store::Store::open(&dir)
@@ -272,7 +273,7 @@ pub(super) async fn run() -> Result<()> {
         .terminal_shell
         .map(terminal::Manager::new)
         .transpose()?;
-    let git = args.git.build(&dir)?;
+    let git = args.git.build(home)?;
     let mut settings = settings::Settings::open(
         &dir,
         git.as_ref().and_then(|g| g.sign_in.clone()),
@@ -280,9 +281,15 @@ pub(super) async fn run() -> Result<()> {
     )?;
     settings.turn_tools = args.agent_requests && args.editable;
     let settings = Arc::new(settings);
-    let providers = args
-        .provider
-        .build(&dir, settings.clone(), args.onepassword_cli.clone())?;
+    let profiles = home.join("providers");
+    fs::create_dir_all(&profiles)?;
+    ensure!(
+        profiles.symlink_metadata()?.is_dir(),
+        "Invalid providers directory"
+    );
+    let providers =
+        args.provider
+            .build(&profiles, settings.clone(), args.onepassword_cli.clone())?;
     store.recover_turns()?;
     let mut config = config(&dir, args.editable)?;
     if args.editable && cfg!(any(unix, windows)) {
@@ -295,9 +302,11 @@ pub(super) async fn run() -> Result<()> {
     }
     let preview = preview::Registry::new(
         args.bootstrap_stdin
-            .then(|| args.home_dir.join("userdata/client-settings.json")),
+            .then(|| home.join("config/client-settings.json")),
     );
     let caps = &mut config["environment"]["capabilities"];
+    // Workspace skills are returned by refreshProviders, never broadcast in the global config.
+    caps["providerWorkspaceSnapshotsOnDemand"] = json!(true);
     if args.editable {
         caps["voiceTranscription"] = json!(speech::available());
         caps["cloudVoiceTranscription"] = json!(true);
@@ -359,7 +368,7 @@ pub(super) async fn run() -> Result<()> {
     let file_write = args.file_write && cfg!(any(unix, windows));
     project::managed::configure(
         &mut config,
-        &dir,
+        home,
         args.editable,
         file_write && git.as_ref().is_some_and(|g| g.write),
     );
@@ -382,7 +391,34 @@ pub(super) async fn run() -> Result<()> {
             "Expected a trusted absolute 1Password CLI path"
         );
     }
+    let providers = Arc::new(providers);
+    let reserved = crate::provider::mcp::sharing::reservations(providers.clone(), settings.clone());
+    let extensions = Arc::new(crate::extensions::Manager::open(home, reserved)?);
+    if args.editable {
+        let manager = extensions.clone();
+        let providers = providers.clone();
+        let settings = settings.clone();
+        let scratch = home.join("scratch");
+        store.on_project_created = Some(Box::new(move |id, root| {
+            if root == scratch {
+                return;
+            }
+            // Reserve reviewed MCP names before assigning plugin components.
+            if let Err(error) = settings
+                .agent_servers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .initialize_project(id)
+            {
+                eprintln!("Could not apply project MCP defaults: {error}");
+            }
+            if let Err(error) = manager.initialize_project(id, root, &providers.snapshot()) {
+                eprintln!("Could not apply project extension defaults: {error}");
+            }
+        }));
+    }
     let app = Arc::new(Server {
+        extensions,
         cli_key: auth::random_token(),
         dev_origin: launch.as_ref().and_then(|l| l.dev_origin.clone()),
         direct: Default::default(),
@@ -416,12 +452,12 @@ pub(super) async fn run() -> Result<()> {
             args.device_ssh,
             args.expo_state,
         )?,
-        assets: assets::Assets::new(&dir, args.editable)?,
+        assets: assets::Assets::new(home, args.editable)?,
         pr_refreshes: Default::default(),
         clones: Default::default(),
         setup: Default::default(),
-        installer: provider::install::Installer::new(&dir),
-        registry: provider::registry::Registry::new(&dir),
+        installer: provider::install::Installer::new(&profiles),
+        registry: provider::registry::Registry::new(&profiles),
         relay: args
             .manage_relay_client
             .then(|| relay::Client::new(&dir, args.relay_client)),
@@ -433,6 +469,7 @@ pub(super) async fn run() -> Result<()> {
         tunnel: preview::tunnel::Tunnel::new(port, args.device_hub_port),
         commands: Default::default(),
         widgets: tokio::sync::broadcast::channel(8).0,
+        workflows: workflows::Engine::new(),
         scheduled: scheduled::Scheduler::new(origin.clone()),
         diagnostics: diagnostics::Diagnostics::new(dir.clone()),
         settings,
@@ -509,6 +546,7 @@ pub(super) async fn run() -> Result<()> {
     }
     crate::turn::delegation::remote::resume(&app)?;
     scheduled::start(&app);
+    workflows::start(&app);
     git::watch::start(&app);
     crate::command::maintenance::start(&app);
     let server = Arc::downgrade(&app);

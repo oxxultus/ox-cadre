@@ -1,3 +1,4 @@
+import { CadreMark } from "../../ui/CadreMark.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -508,144 +509,152 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;
   return (
-    <KeyboardInset
-      contentRise={HERO_RISE}
-      layout={{ flex: 1 }}
-      style={{ background: theme.screen }}
-    >
-      <NavigationBar
-        {...(project !== null && canReadFiles && project.workspaceRoot !== ""
-          ? {
-              actions: {
-                items: [{ id: "files", title: m(msg("Open files")), systemImage: "folder" }],
-                onSelect: openFiles,
-              },
-            }
-          : {})}
-        {...(gitMenu === null ? {} : { menus: [gitMenu] })}
-        androidMenuButtons
-        // Android lists Open files first; so does the menu the Duo's rail folds both into.
-        menusFirst={Platform.OS === "ios" && !posture.startsWith("duo")}
-      />
-      <View
-        layout={{
-          flex: 1,
-          alignItems: "center",
-          paddingLeft: insets.left + 24,
-          paddingRight: insets.right + 24,
-          paddingTop: insets.top + 18,
-          // The native inset raises this as the composer and keyboard cover the screen.
-          paddingBottom: 24,
-        }}
-      >
-        <View layout={{ flexGrow: 1 }} />
-        {target === null ? (
-          <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-            {m(msg("Connect an environment in Settings to start a thread."))}
-          </Text>
-        ) : project === null ? (
-          projects.length > 0 ? (
-            <View layout={{ alignItems: "center", gap: 16 }}>
-              <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-                {m(msg("Choose a project to start a new thread."))}
-              </Text>
-              <View layout={{ flexDirection: "row", gap: 10 }}>
-                <Button
-                  label={m(msg("Choose project"))}
-                  icon="folder"
-                  tone="primary"
-                  onPress={chooseProject}
-                />
-                {scratchOffered ? (
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
+      <KeyboardInset contentRise={HERO_RISE} layout={{ flex: 1 }}>
+        <NavigationBar
+          {...(project !== null && canReadFiles && project.workspaceRoot !== ""
+            ? {
+                actions: {
+                  items: [{ id: "files", title: m(msg("Open files")), systemImage: "folder" }],
+                  onSelect: openFiles,
+                },
+              }
+            : {})}
+          {...(gitMenu === null ? {} : { menus: [gitMenu] })}
+          androidMenuButtons
+          // Android lists Open files first; so does the menu the Duo's rail folds both into.
+          menusFirst={Platform.OS === "ios" && !posture.startsWith("duo")}
+        />
+        <View
+          layout={{
+            flex: 1,
+            alignItems: "center",
+            paddingLeft: insets.left + 24,
+            paddingRight: insets.right + 24,
+            paddingTop: insets.top + 18,
+            // The native inset raises this as the composer and keyboard cover the screen.
+            paddingBottom: 24,
+          }}
+        >
+          <View layout={{ flexGrow: 1 }} />
+          {!focused && !editing && (
+            <View layout={{ marginBottom: 20 }}>
+              <CadreMark height={40} />
+            </View>
+          )}
+          {target === null ? (
+            <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
+              {m(msg("Connect an environment in Settings to start a thread."))}
+            </Text>
+          ) : project === null ? (
+            projects.length > 0 ? (
+              <View layout={{ alignItems: "center", gap: 16 }}>
+                <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
+                  {m(msg("Choose a project to start a new thread."))}
+                </Text>
+                <View layout={{ flexDirection: "row", gap: 10 }}>
                   <Button
-                    label={openingScratch ? m(msg("Starting…")) : m(msg("No project"))}
-                    icon="text.bubble"
-                    tone="secondary"
-                    disabled={!scratchReady || openingScratch}
-                    onPress={() => void selectScratch()}
+                    label={m(msg("Choose project"))}
+                    icon="folder"
+                    tone="primary"
+                    onPress={chooseProject}
                   />
-                ) : null}
+                  {scratchOffered ? (
+                    <Button
+                      label={openingScratch ? m(msg("Starting…")) : m(msg("No project"))}
+                      icon="text.bubble"
+                      tone="secondary"
+                      disabled={!scratchReady || openingScratch}
+                      onPress={() => void selectScratch()}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            ) : (
+              <View layout={{ alignItems: "center", gap: 16 }}>
+                <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
+                  {m(msg`${{ environment: target.label }} has no projects yet.`)}
+                </Text>
+                <View layout={{ flexDirection: "row", gap: 10 }}>
+                  <Button
+                    label={m(msg("Add project"))}
+                    icon="plus"
+                    tone="primary"
+                    onPress={addProject}
+                  />
+                  {scratchOffered ? (
+                    <Button
+                      label={openingScratch ? m(msg("Starting…")) : m(msg("No project"))}
+                      icon="text.bubble"
+                      tone="secondary"
+                      disabled={!scratchReady || openingScratch}
+                      onPress={() => void selectScratch()}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            )
+          ) : editing ? null : isScratchDraft ? (
+            <View layout={{ alignItems: "center", gap: 8 }}>
+              <Text {...headingText}>{m(msg("What should we work on?"))}</Text>
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <InlineControl
+                  icon="folder"
+                  label={m(msg("No project"))}
+                  onPress={chooseProject}
+                  chevron
+                />
+                {environmentControl}
               </View>
             </View>
           ) : (
-            <View layout={{ alignItems: "center", gap: 16 }}>
-              <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-                {m(msg`${{ environment: target.label }} has no projects yet.`)}
-              </Text>
-              <View layout={{ flexDirection: "row", gap: 10 }}>
-                <Button
-                  label={m(msg("Add project"))}
-                  icon="plus"
-                  tone="primary"
-                  onPress={addProject}
-                />
-                {scratchOffered ? (
-                  <Button
-                    label={openingScratch ? m(msg("Starting…")) : m(msg("No project"))}
-                    icon="text.bubble"
-                    tone="secondary"
-                    disabled={!scratchReady || openingScratch}
-                    onPress={() => void selectScratch()}
-                  />
-                ) : null}
+            <View layout={{ alignItems: "center", gap: 24 }}>
+              <View layout={{ alignItems: "center", gap: 9 }}>
+                <Text {...headingText}>{headingFirstLine}</Text>
+                <View layout={{ flexDirection: "row", alignItems: "center" }}>
+                  <Text {...headingText}>{headingLead}</Text>
+                  <Pressable onPress={chooseProject} layout={{ maxWidth: 250, flexShrink: 1 }}>
+                    <Text
+                      {...headingText}
+                      numberOfLines={1}
+                      iosRenderer="label"
+                      ellipsizeMode="tail"
+                    >
+                      {projectLabel ?? project.title}
+                    </Text>
+                    <View layout={{ height: 1 }} style={{ background: theme.muted }} />
+                  </Pressable>
+                  <Text {...headingText}>{headingAfter}</Text>
+                </View>
               </View>
-            </View>
-          )
-        ) : editing ? null : isScratchDraft ? (
-          <View layout={{ alignItems: "center", gap: 8 }}>
-            <Text {...headingText}>{m(msg("What should we work on?"))}</Text>
-            <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <InlineControl
-                icon="folder"
-                label={m(msg("No project"))}
-                onPress={chooseProject}
-                chevron
-              />
               {environmentControl}
             </View>
-          </View>
-        ) : (
-          <View layout={{ alignItems: "center", gap: 24 }}>
-            <View layout={{ alignItems: "center", gap: 9 }}>
-              <Text {...headingText}>{headingFirstLine}</Text>
-              <View layout={{ flexDirection: "row", alignItems: "center" }}>
-                <Text {...headingText}>{headingLead}</Text>
-                <Pressable onPress={chooseProject} layout={{ maxWidth: 250, flexShrink: 1 }}>
-                  <Text {...headingText} numberOfLines={1} iosRenderer="label" ellipsizeMode="tail">
-                    {projectLabel ?? project.title}
-                  </Text>
-                  <View layout={{ height: 1 }} style={{ background: theme.muted }} />
-                </Pressable>
-                <Text {...headingText}>{headingAfter}</Text>
-              </View>
-            </View>
-            {environmentControl}
-          </View>
-        )}
-        <View layout={{ flexGrow: 2 }} />
-      </View>
-      {cloning && project !== null ? (
-        <View
-          layout={{
-            paddingLeft: insets.left + 12,
-            paddingRight: insets.right + 12,
-            paddingBottom: 8,
-          }}
-        >
-          <ProjectCloneBanner clone={clone} project={project} />
+          )}
+          <View layout={{ flexGrow: 2 }} />
         </View>
-      ) : null}
-      {threadRef === null || project === null ? null : (
-        <Composer
-          threadRef={threadRef}
-          bottomInset={bottomInset}
-          placeholder={m(msg("Ask anything"))}
-          accessory={accessory}
-          onFocusChange={setFocused}
-          onSend={send}
-        />
-      )}
-    </KeyboardInset>
+        {cloning && project !== null ? (
+          <View
+            layout={{
+              paddingLeft: insets.left + 12,
+              paddingRight: insets.right + 12,
+              paddingBottom: 8,
+            }}
+          >
+            <ProjectCloneBanner clone={clone} project={project} />
+          </View>
+        ) : null}
+        {threadRef === null || project === null ? null : (
+          <Composer
+            threadRef={threadRef}
+            bottomInset={bottomInset}
+            placeholder={m(msg("Ask anything"))}
+            accessory={accessory}
+            onFocusChange={setFocused}
+            onSend={send}
+          />
+        )}
+      </KeyboardInset>
+    </View>
   );
 }
 

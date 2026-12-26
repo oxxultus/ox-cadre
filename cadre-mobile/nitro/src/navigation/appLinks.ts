@@ -11,6 +11,8 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 export type AppLink =
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
+  | { readonly kind: "workflows" }
+  | { readonly kind: "workflow-run"; readonly environmentId: string; readonly runId: string }
   | { readonly kind: "new-chat"; readonly promptSearch?: string }
   | {
       readonly kind: "thread";
@@ -107,8 +109,6 @@ export type SettingsLinkScreen =
         | "ScheduledTask"
         | "ScheduledTaskBranch"
         | "ScheduledTaskThread"
-        | "McpServer"
-        | "McpServerVariable"
         | "Project"
         | "LicenseDetail"
         | "OverflowChats"
@@ -146,7 +146,6 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   worktrees: { name: "ServerSettings", page: "worktrees" },
   maintenance: { name: "ServerSettings", page: "maintenance" },
   "scheduled-tasks": { name: "ScheduledTasks" },
-  tools: { name: "Tools" },
   "home-widgets": { name: "HomeWidgets" },
   project: { name: "Projects" },
   about: { name: "About" },
@@ -218,6 +217,13 @@ export function parseAppLink(href: string, hostedOrigin = HOSTED_APP_URL): AppLi
       }
       const promptSearch = promptLinkSearchFromQuery(query);
       return promptSearch ? { kind: "new-chat", promptSearch } : { kind: "new-chat" };
+    }
+    case "workflows": {
+      if (segments.length === 1) return { kind: "workflows" };
+      const environmentId = decode(segments[1]);
+      const runId = decode(segments[2]);
+      if (!environmentId || !runId || segments.length !== 3) return null;
+      return { kind: "workflow-run", environmentId, runId };
     }
     case "threads": {
       const environmentId = decode(segments[1]);

@@ -420,13 +420,25 @@
         min-height: 100%;
         align-items: center;
         justify-content: center;
-        background: inherit;
-        color: inherit;
+        color-scheme: light;
+        --boot-canvas: light-dark(#f4f7fb, #161922);
+        --boot-tint: light-dark(#cce1fa, #273851);
+        --boot-glow: light-dark(#e4dcf6, #302c46);
+        background:
+          radial-gradient(ellipse 52% 65% at 10% 4%, var(--boot-tint), transparent 91%),
+          radial-gradient(ellipse 51% 49% at 82% -5%, var(--boot-glow), transparent 98%),
+          var(--boot-canvas);
+        color: var(--boot-foreground, inherit);
       }
 
-      html[data-theme-selected="true"] #boot-shell {
-        background: var(--boot-background);
-        color: var(--boot-foreground);
+      html.dark #boot-shell {
+        color-scheme: dark;
+      }
+
+      html[data-theme-id] #boot-shell {
+        --boot-canvas: var(--boot-background);
+        --boot-tint: color-mix(in oklab, var(--boot-accent) 14%, var(--boot-canvas));
+        --boot-glow: color-mix(in oklab, var(--boot-accent) 8%, var(--boot-canvas));
       }
 
       #boot-shell-card {
@@ -441,8 +453,8 @@
 
       #boot-shell-logo {
         width: 64px;
-        height: 64px;
-        object-fit: contain;
+        height: 40px;
+        fill: currentColor;
       }
 
       #boot-shell-progress {
@@ -741,7 +753,9 @@
     <div id="root">
       <div id="boot-shell">
         <div id="boot-shell-card" aria-label="Cadre splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Cadre" />
+          <svg id="boot-shell-logo" viewBox="0 0 64 40" role="img" aria-label="Cadre">
+            <path fill-rule="evenodd" d="__CADRE_FACE__ __CADRE_EYES__" />
+          </svg>
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">

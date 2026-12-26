@@ -6,15 +6,16 @@ import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
-import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
+import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { WorkspacePanel, WorkspacePanelClose } from "../components/WorkspacePanel";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
-import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
   SettingsScopeProvider,
   useSettingsScope,
 } from "../components/settings/SettingsScopeContext";
 import { useEnvironments } from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
+import { settingsScopeForPage } from "../components/settings/settingsScopeAxis";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
 import {
   SettingsLoadingNotice,
@@ -167,23 +168,20 @@ function SettingsContentLayout() {
   const [restoreSignal, setRestoreSignal] = useState(0);
 
   return (
-    <AppRouteModal label={gt`Settings`} fullScreen>
+    <WorkspacePanel label={gt`Settings`}>
       <div className="relative flex min-h-0 flex-1">
-        <SettingsSidebarNav pathname={navPathname} />
         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-3 ps-6 pe-3">
-            <div className="min-w-0 md:sr-only">
-              <SettingsBreadcrumb pathname={pathname} />
-            </div>
+          <WorkspacePageHeader electron>
+            <SettingsBreadcrumb pathname={navPathname} />
             <div className="ms-auto flex shrink-0 items-center gap-1">
               {pathname === "/settings/general" ? (
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
                 />
               ) : null}
-              <AppRouteModalClose />
+              <WorkspacePanelClose />
             </div>
-          </header>
+          </WorkspacePageHeader>
           <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
             <SettingsScopeBoundary pathname={pathname}>
               <Outlet />
@@ -191,9 +189,18 @@ function SettingsContentLayout() {
           </div>
         </div>
       </div>
-    </AppRouteModal>
+    </WorkspacePanel>
   );
 }
+
+const projectTargetByPage: Readonly<Record<string, string>> = {
+  "/settings/threads": "project-defaults",
+  "/settings/worktrees": "worktree-creation",
+  "/settings/source-control": "source-control-defaults",
+  "/settings/browser": "project-access",
+  "/settings/devices": "project-access",
+  "/settings/voice": "project-access",
+};
 
 function SettingsRouteLayout() {
   const rawSearch = Route.useSearch();
@@ -202,7 +209,7 @@ function SettingsRouteLayout() {
   const pathname = useRenderedSettingsPathname();
   return (
     <SettingsScopeProvider
-      search={rawSearch}
+      search={settingsScopeForPage(pathname, rawSearch)}
       singleEnvironment={
         pathname === "/settings/providers" ||
         pathname === "/settings/secrets" ||
@@ -214,13 +221,13 @@ function SettingsRouteLayout() {
         void navigate({
           // Read at call time: subscribing would hand every scope consumer a new context value on
           // each click. A pending navigation's target wins over the page still on screen.
-          to: router.state.location.pathname,
+          to: next.project ? "/settings/projects" : router.state.location.pathname,
           search: () => ({
             project: next.project,
             machine: next.machine,
             checkout: next.checkout,
           }),
-          hash: "",
+          hash: next.project ? (projectTargetByPage[pathname] ?? "") : "",
           resetScroll: false,
         });
       }}

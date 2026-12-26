@@ -24,7 +24,7 @@ fn code(jkt: &str) -> String {
 }
 impl Pending {
     pub(in crate::auth) fn describe(&self) -> Value {
-        let mut v = json!({"id":self.id,"subject":"cloud-connect","scopes":self.scopes,"permissions":self.scopes,"label":"T3 Connect",
+        let mut v = json!({"id":self.id,"subject":"cloud-connect","scopes":self.scopes,"permissions":self.scopes,"label":"Cadre Connect",
             "createdAt":self.credential.expires-TimeDelta::minutes(if self.approval{10}else{2}),"expiresAt":self.credential.expires});
         if self.approval {
             v["connectDeviceRequest"] = json!({"verificationCode":code(&self.jkt)});

@@ -1,3 +1,4 @@
+import { useCadreCanvas } from "./useCadreSurface";
 import type { ReactNode } from "react";
 import { Platform, View, type LayoutChangeEvent } from "react-native";
 
@@ -32,13 +33,13 @@ export function ScreenContent({
   readonly onLayout?: (event: LayoutChangeEvent) => void;
 }) {
   const { layout } = useAdaptiveWorkspaceLayout();
+  const canvas = useCadreCanvas(surface === "drawer");
   if (Platform.OS !== "android") {
-    return onLayout ? (
-      <View className="flex-1" onLayout={onLayout}>
+    if (fitToContents && !onLayout) return children;
+    return (
+      <View className="flex-1" style={canvas} onLayout={onLayout}>
         {children}
       </View>
-    ) : (
-      children
     );
   }
 
@@ -49,6 +50,7 @@ export function ScreenContent({
         collapsable={false}
         onLayout={onLayout}
         style={{
+          ...canvas,
           flexShrink: 1,
           flexGrow: fitToContents ? 0 : 1,
           flexBasis: fitToContents ? "auto" : 0,

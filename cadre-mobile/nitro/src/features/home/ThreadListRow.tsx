@@ -1,3 +1,8 @@
+import { PROJECT_ICON_COLORS } from "@t3tools/shared/mobileTheme";
+import {
+  threadColorOptions,
+  parseThreadColorAction,
+} from "@t3tools/client-runtime/thread-group-editor";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
@@ -51,11 +56,7 @@ import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   type SidebarRowLayout,
 } from "@t3tools/client-runtime/thread-row-layout";
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ThreadGroup,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
@@ -77,7 +78,7 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
-import { environmentThreadShells, warmThread } from "../../state/threads.ts";
+import { warmThread } from "../../state/threads.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -93,11 +94,6 @@ import {
   useThreadHostPressureNote,
 } from "../thread/ThreadHostPressureIcon.tsx";
 import * as Actions from "./threadListActions.ts";
-import {
-  addThreadToNewGroup,
-  joinThreadGroup,
-  removeThreadFromGroup,
-} from "./threadGroupActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
 import {
@@ -200,15 +196,12 @@ const SIDEBAR_SLIM_CONTAINER_LAYOUT = {
   paddingLeft: 10.5,
   paddingRight: 10.5,
 };
-const FOLDER_ROW_LAYOUT = {
+const FOLDER_ROW_LAYOUT = { ...SLIM_CONTAINER_LAYOUT, minHeight: 52 } as const;
+const SIDEBAR_FOLDER_ROW_LAYOUT = {
   ...SLIM_CONTAINER_LAYOUT,
   minHeight: 38,
   paddingTop: 6,
   paddingBottom: 6,
-  paddingLeft: 48,
-} as const;
-const SIDEBAR_FOLDER_ROW_LAYOUT = {
-  ...FOLDER_ROW_LAYOUT,
   paddingLeft: 38.5,
   paddingRight: 10.5,
 } as const;
@@ -338,11 +331,11 @@ function buildThemeRowStyles(theme: Theme) {
     status: theme.threadSelectedForeground,
   };
   return {
-    screenBg: { background: theme.screen },
+    screenBg: { background: theme.screenClear },
     selectedBg: { background: theme.splitSelection },
     dividerBg: { background: theme.borderSubtle },
     // A fill with a corner radius and no clipping, so a row costs no offscreen pass.
-    sidebarBg: { background: theme.drawer, cornerRadius: SIDEBAR_ROW_RADIUS },
+    sidebarBg: { background: theme.screenClear, cornerRadius: SIDEBAR_ROW_RADIUS },
     sidebarSelectedBg: { background: theme.threadSelected, cornerRadius: SIDEBAR_ROW_RADIUS },
     // The swipe view clips only while a swipe is open; this rounds that clip.
     sidebarSwipe: { cornerRadius: SIDEBAR_ROW_RADIUS },
@@ -1408,12 +1401,6 @@ function ThreadListRowView(props: ThreadRowData) {
       case "turn-into-project":
         void Actions.turnThreadIntoProject(thread);
         return;
-      case "group:new":
-        void addThreadToNewGroup(thread);
-        return;
-      case "group:remove":
-        removeThreadFromGroup(thread);
-        return;
       case "snooze": {
         const menu = resolveSnoozeMenu(resolveSwipeActions());
         if (!menu) return;
@@ -1434,12 +1421,9 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
     }
-    if (id.startsWith("group:join:")) {
-      const groupId = id.slice("group:join:".length);
-      const group = appAtomRegistry
-        .get(environmentThreadShells.listedThreadGroupsAtom)
-        .find((candidate) => candidate.id === groupId);
-      if (group) joinThreadGroup(thread, group);
+    const threadColor = parseThreadColorAction(id);
+    if (threadColor !== undefined) {
+      Actions.setThreadColor(thread, threadColor);
       return;
     }
     const selection = resolveThreadListSnoozeMenuSelection({
@@ -1483,10 +1467,6 @@ function ThreadListRowView(props: ThreadRowData) {
       offersLinkedEnvironments(config) &&
       thread.handoff?.state !== "departed" &&
       thread.handoff?.state !== "departing";
-    const canGroupThreads = canOperate && config?.environment.capabilities.threadGroups === true;
-    const threadGroups = canGroupThreads
-      ? appAtomRegistry.get(environmentThreadShells.listedThreadGroupsAtom)
-      : [];
     const snoozeEntries = showSnoozeMenu("menu", resolveSnoozeMenu(swipeActions));
     const menu = threadRowMenu({
       thread,
@@ -1506,8 +1486,6 @@ function ThreadListRowView(props: ThreadRowData) {
         thread.worktreePath !== null &&
         project?.isScratch === true &&
         config?.environment.capabilities.threadProjectFromScratch === true,
-      canGroupThreads,
-      threadGroups,
       resolve: m,
     });
     return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
@@ -1747,6 +1725,19 @@ function ThreadListRowView(props: ThreadRowData) {
         ) : (
           <>
             {selectionCheckbox}
+            {inFolder && !sidebarPane && !selectionMode ? (
+              <Icon
+                name="bubble.left"
+                size={16}
+                color={
+                  thread.threadColor
+                    ? PROJECT_ICON_COLORS[thread.threadColor]
+                    : folderCard?.entry === DONE_STATUS
+                      ? theme.online
+                      : tone.muted
+                }
+              />
+            ) : null}
             {inFolder || project === null || !showsSlimProjectIcon ? null : (
               <ProjectFavicon
                 environmentId={thread.environmentId}
@@ -1770,7 +1761,10 @@ function ThreadListRowView(props: ThreadRowData) {
               lineHeight={TITLE_LINE_HEIGHT}
               fontWeight={inFolder && !folderCard?.recede ? "medium" : "regular"}
               color={
-                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                tone.status ??
+                (inFolder && (!sidebarPane || !folderCard?.muteTitle)
+                  ? tone.foreground
+                  : tone.muted)
               }
               numberOfLines={1}
               iosRenderer="core-text"
@@ -1782,7 +1776,10 @@ function ThreadListRowView(props: ThreadRowData) {
             <HighlightedTitle
               parts={folderTitleParts}
               color={
-                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                tone.status ??
+                (inFolder && (!sidebarPane || !folderCard?.muteTitle)
+                  ? tone.foreground
+                  : tone.muted)
               }
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             />
@@ -1866,12 +1863,8 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.screenBg;
   const rowContent = (
     <>
-      {outline?.color ? (
-        <ThreadGroupTint
-          color={outline.color}
-          end={item.item.groupEnd === true}
-          inset={sidebarPane ? 0 : 8}
-        />
+      {thread.threadColor ? (
+        <ThreadGroupTint color={thread.threadColor} heading end inset={sidebarPane ? 0 : 8} />
       ) : null}
       {grouped ? (
         <ThreadGroupRail
@@ -1880,6 +1873,9 @@ function ThreadListRowView(props: ThreadRowData) {
           sidebarPane={sidebarPane}
           theme={theme}
         />
+      ) : null}
+      {inFolder && !sidebarPane ? (
+        <View layout={DIVIDER_LAYOUT} style={rowStyles.dividerBg} />
       ) : null}
       {bodyWithSelection}
       {((variant === "card" && !grouped) || item.item.groupEnd === true) &&
@@ -1995,8 +1991,6 @@ function threadRowMenu(input: {
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
   readonly canTurnIntoProject: boolean;
-  readonly canGroupThreads: boolean;
-  readonly threadGroups: ReadonlyArray<ThreadGroup>;
   readonly resolve: MessageResolver;
 }): MenuEntry[] {
   const { thread, context, resolve: m } = input;
@@ -2057,7 +2051,7 @@ function threadRowMenu(input: {
     ? [
         {
           id: "auto-settle",
-          title: m(msg("Auto-settle behavior")),
+          title: m(msg("Auto-archive behavior")),
           image: "timer",
           subactions: [
             {
@@ -2089,47 +2083,23 @@ function threadRowMenu(input: {
         ]
       : []),
   ];
-  const groupMenuItems: RowMenuAction[] = (() => {
-    if (!input.canGroupThreads) return [];
-    const joinable = input.threadGroups.filter((group) => group.id !== thread.group?.id);
-    const grouped = thread.group != null;
-    if (grouped && Platform.OS === "ios") {
-      return [
+  const colorMenuItems: RowMenuAction[] = context.canOperate
+    ? [
         {
-          id: "group-menu",
-          title: m(msg({ context: "submenu, a thread's group actions" })`Group`),
-          image: "list.bullet.indent",
-          subactions: [
-            ...joinable.map((group) => ({ id: `group:join:${group.id}`, title: group.name })),
-            { id: "group:new", title: m(msg("New group…")), image: "plus" },
-            { id: "group:remove", title: m(msg("Remove from group")), image: "minus" },
-          ],
+          id: "thread-color",
+          title: m(msg("Thread color")),
+          image: "paintpalette",
+          subactions: threadColorOptions(thread.threadColor).map(({ id, label, image }) => ({
+            id,
+            title: m(label),
+            image,
+          })),
         },
-      ];
-    }
-    const title = grouped
-      ? m(msg({ context: "submenu, moves a thread into another thread group" })`Move to group`)
-      : m(msg({ context: "submenu, adds a thread to a thread group" })`Add to group`);
-    return [
-      joinable.length === 0
-        ? { id: "group:new", title: `${title}…`, image: "list.bullet.indent" }
-        : {
-            id: "group-menu",
-            title,
-            image: "list.bullet.indent",
-            subactions: [
-              ...joinable.map((group) => ({ id: `group:join:${group.id}`, title: group.name })),
-              { id: "group:new", title: m(msg("New group…")), image: "plus" },
-            ],
-          },
-      ...(grouped
-        ? [{ id: "group:remove", title: m(msg("Remove from group")), image: "minus" }]
-        : []),
-    ];
-  })();
-  const groupsUnderMore = Platform.OS === "ios";
+      ]
+    : [];
+  const colorsUnderMore = Platform.OS === "ios";
   const organizeBase: RowMenuAction[] = [
-    ...(groupsUnderMore ? [] : groupMenuItems),
+    ...(colorsUnderMore ? [] : colorMenuItems),
     ...(input.canMoveWorkspace
       ? [
           {
@@ -2180,7 +2150,7 @@ function threadRowMenu(input: {
     { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
   ];
   const shared = {
-    secondary: groupsUnderMore ? [...secondaryMeta, ...groupMenuItems] : secondaryMeta,
+    secondary: colorsUnderMore ? [...secondaryMeta, ...colorMenuItems] : secondaryMeta,
     handOff,
     destructive: [DELETE],
   };
@@ -2233,18 +2203,9 @@ function threadRowMenu(input: {
     : [];
   const entries = layout({
     ...shared,
-    direct: [
-      {
-        id: "settle",
-        title: m(msg({ context: "verb, thread action" })`Settle`),
-        image: "checkmark",
-      },
-      ...snooze,
-      ...pin,
-      ...quickTail,
-    ],
+    direct: [ARCHIVE, ...snooze, ...pin, ...quickTail],
     organize: [...organizeBase, ...reorder],
-    trailing: trailingWithArchive,
+    trailing: [...copy, ...autoSettle],
   });
   // The snooze submenu lists the same choices as the swipe's.
   return entries.map((entry) =>

@@ -70,7 +70,11 @@ impl Provider {
                     && self.supports_interaction(required(&thread, "interactionMode")?),
                 "Invalid selection"
             );
-            let reasoning = command::reasoning(selection)?;
+            let options = command::model_options(selection)?;
+            ensure!(
+                self.driver == Driver::Codex || options.service_tier.is_none(),
+                "Unsupported service tier"
+            );
             let switching = thread["providerInstanceId"] != self.instance;
             if switching {
                 ensure!(
@@ -115,7 +119,9 @@ impl Provider {
                 let old = required(&thread["modelSelection"], "model")?;
                 if let Some(idle) = pool.idle.get(id) {
                     ensure!(
-                        idle.supports_load || (old == model && reasoning.is_some()),
+                        idle.supports_load
+                            || (old == model
+                                && (options.reasoning.is_some() || self.driver == Driver::Codex)),
                         "Agent cannot reload the session"
                     );
                 }

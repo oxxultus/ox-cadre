@@ -113,13 +113,13 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
-  "/settings/devices": msg("Devices"),
+  "/settings/devices": msg("Simulators"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
-  "/settings/connections": msg("Environments"),
-  "/settings/access": msg("Sharing & access"),
+  "/settings/connections": msg("Agent computers"),
+  "/settings/access": msg("Phone pairing & sharing"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -132,7 +132,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
-  "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
 
 type SettingsNavGroup = {
@@ -174,7 +173,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: ["/settings/access", "/settings/connections", "/settings/secrets"],
   },
   {
     heading: msg("More"),
@@ -624,7 +623,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Guest links"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+    searchTerms: [msg("beta share guest invite link teammate watch cadre connect tunnel")],
   },
   {
     id: "background-compaction-beta",
@@ -793,7 +792,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "auto-settle-inactive-threads",
-    title: msg("Auto-settle inactive threads"),
+    title: msg("Auto-archive inactive threads"),
     to: "/settings/threads",
     searchTerms: [msg("sidebar inactivity days no activity automatically")],
     requiresThreadAutoSettlement: true,
@@ -808,7 +807,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "auto-settle-merged-threads",
-    title: msg("Auto-settle merged threads"),
+    title: msg("Auto-archive merged threads"),
     to: "/settings/threads",
     searchTerms: [msg("pull request merge closed automatically sidebar")],
     requiresThreadAutoSettlement: true,
@@ -819,13 +818,13 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Keep threads with a PR"),
     to: "/settings/threads",
     targetId: "auto-settle-inactive-threads",
-    searchTerms: [msg("pull request inactivity auto-settle merge close sidebar")],
+    searchTerms: [msg("pull request inactivity auto-archive merge close sidebar")],
     requiresThreadAutoSettlement: true,
     scope: "project-defaults",
   },
   {
     id: "days-before-auto-settle",
-    title: msg("Days of inactivity before auto-settle"),
+    title: msg("Days of inactivity before auto-archive"),
     to: "/settings/threads",
     targetId: "auto-settle-inactive-threads",
     searchTerms: [msg("thread timeout activity sidebar")],
@@ -1093,14 +1092,25 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "text-generation-model",
-    title: msg("Text generation model"),
+    title: msg("Chat title model"),
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "prompt-suggestion-model",
+    title: msg("Next message suggestion model"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "tab complete autocomplete completion predict next prompt message claude codex ghost text",
+      ),
+    ],
+  },
+  {
     id: "prompt-suggestions",
-    title: msg("Suggest next prompt"),
+    title: msg("Suggest next message"),
     to: "/settings/threads",
     scope: "environment-defaults",
     searchTerms: [
@@ -1131,7 +1141,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "cli-command",
-    title: msg("t3 command"),
+    title: msg("Cadre terminal command"),
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
     desktopOnly: true,
@@ -1188,7 +1198,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     agentFeedbackOnly: true,
     searchTerms: [
-      msg("report bug problem t3 team send feedback agents tools automatic when i ask"),
+      msg("report bug problem cadre team send feedback agents tools automatic when i ask"),
     ],
   },
   {
@@ -1328,14 +1338,14 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "agent-device-access",
-    title: msg("Agents can use devices"),
+    title: msg("Allow agents to control test devices"),
     to: "/settings/devices",
     targetId: "devices",
     searchTerms: [msg("allow simulator emulator ios android drive tools sessions")],
   },
   {
     id: "device-hub",
-    title: msg("Use devices"),
+    title: msg("Use simulators"),
     to: "/settings/devices",
     targetId: "devices",
     searchTerms: [msg("device hub simulator emulator ios android install start version")],
@@ -1571,7 +1581,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "local-environment",
-    title: msg("Local environment"),
+    title: msg("Run on this computer"),
     to: "/settings/connections",
     searchTerms: [msg("turn off on disable enable local server agents remote only restart")],
     desktopOnly: true,
@@ -1580,15 +1590,17 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "network-access",
     title: msg("Network access"),
     to: "/settings/access",
-    targetId: "connections-environment",
-    searchTerms: [msg("expose backend remote pairing local machine interfaces host restart")],
+    targetId: "network-access",
+    searchTerms: [
+      msg("phone mobile QR Wi-Fi Tailscale pairing network access local sharing restart"),
+    ],
     localBackendManagementOnly: true,
   },
   {
     id: "tailscale-https",
     title: msg("Tailscale HTTPS"),
     to: "/settings/access",
-    targetId: "connections-environment",
+    targetId: "tailscale-https",
     searchTerms: [msg("serve magicdns endpoint remote secure network")],
     desktopOnly: true,
     localBackendManagementOnly: true,
@@ -1631,7 +1643,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [
-      msg("t3 connect devices approve deny trust revoke pairing code security account"),
+      msg("cadre connect devices approve deny trust revoke pairing code security account"),
     ],
     cloudOnly: true,
     managedTunnelOnly: true,
@@ -1642,7 +1654,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Hold webhooks while offline"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("webhook automations offline queue mailbox t3 connect")],
+    searchTerms: [msg("webhook automations offline queue mailbox cadre connect")],
     cloudOnly: true,
     managedTunnelOnly: true,
   },
@@ -1666,7 +1678,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "connections-environment",
-    title: msg("This machine"),
+    title: msg("Sharing & access"),
     to: "/settings/access",
     searchTerms: [
       msg(
@@ -1686,7 +1698,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved cadre connect")],
   },
   {
     id: "load-balancing",

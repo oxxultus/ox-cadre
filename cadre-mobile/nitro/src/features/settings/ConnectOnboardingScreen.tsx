@@ -43,7 +43,7 @@ export function ConnectOnboardingScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         itemStyle="standard"
         {...(account === null
@@ -69,11 +69,7 @@ export function ConnectOnboardingScreen() {
         {...(account === null ? {} : { refreshControl: { refreshing, onRefresh: refresh } })}
       >
         {account === null ? (
-          <View
-            key="signed-out"
-            layout={{ padding: 20 }}
-            style={{ background: theme.groupedCard, cornerRadius: 24 }}
-          >
+          <View key="signed-out" layout={{ padding: 20, borderWidth: 1 }} style={theme.panel}>
             <Text fontSize={14} color={theme.muted} numberOfLines={0}>
               {m(msg`Sign in to your Cadre account to set up ${{ product: "Cadre Connect" }}.`)}
             </Text>

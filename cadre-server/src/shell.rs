@@ -193,7 +193,7 @@ fn shell_thread(thread: &Value, row: &rusqlite::Row<'_>) -> Result<Value> {
         "pinOrderKey",
         "activeOrderKey",
         "activeOrderAt",
-        "group",
+        "threadColor",
         "lastVisitedAt",
     ] {
         if let Some(value) = thread.get(field) {

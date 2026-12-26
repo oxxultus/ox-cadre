@@ -178,7 +178,7 @@ struct Import {
     model_selection: Value,
     messages: Vec<Message>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    group: Option<Value>,
+    thread_color: Option<String>,
     #[serde(default)]
     runtime_mode: Option<String>,
     #[serde(default)]

@@ -28,10 +28,14 @@ pub(super) struct State {
     models: Vec<Model>,
     pub(super) custom_models: Vec<String>,
     reasoning: std::collections::HashMap<String, Value>,
+    fast_tiers: std::collections::HashMap<String, String>,
     methods: Option<Vec<AuthMethod>>,
     native_sessions: Option<Value>,
     configurable_providers: bool,
-    pub(super) workspace_skills: std::collections::VecDeque<(std::path::PathBuf, Vec<Value>)>,
+    commands: Vec<Value>,
+    workspace_commands: std::collections::VecDeque<(std::path::PathBuf, Vec<Value>)>,
+    workspace_scanned: bool,
+    workspace_rescanned_at: Option<String>,
     pub(super) authenticated: Option<bool>,
     pub(super) limits: Option<Value>,
     pub(super) registry_version: Option<String>,
@@ -53,7 +57,7 @@ pub(super) fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-fn cached_reasoning(value: &Value) -> Option<Value> {
+fn cached_reasoning(value: &Value, driver: Driver) -> Option<Value> {
     let valid = |v: &Value| {
         v.as_str().is_some_and(|s| {
             !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)
@@ -77,7 +81,17 @@ fn cached_reasoning(value: &Value) -> Option<Value> {
     {
         return None;
     }
-    Some(value.clone())
+    let mut descriptor = value.clone();
+    if driver == Driver::Codex {
+        // Older Codex catalogs cached the protocol ID as the display label.
+        for choice in descriptor["options"].as_array_mut()? {
+            if choice["label"] == choice["id"] {
+                choice["label"] =
+                    json!(cadre_codex::reasoning_effort_label(choice["id"].as_str()?));
+            }
+        }
+    }
+    Some(descriptor)
 }
 
 fn private_dir(path: &Path) -> Result<()> {
@@ -95,14 +109,14 @@ fn private_dir(path: &Path) -> Result<()> {
 }
 
 impl State {
-    pub(super) fn new(dir: &Path, isolated: bool, models: &[String]) -> Result<Self> {
+    pub(super) fn new(dir: &Path, driver: Driver, auth: bool, models: &[String]) -> Result<Self> {
         private_dir(dir)?;
         private_dir(&dir.join("work"))?;
         let mut state = Self {
             checked: now(),
             ..Self::default()
         };
-        if isolated {
+        if auth || driver == Driver::ClaudeAgent {
             private_dir(&dir.join("home"))?;
             let path = dir.join("epoch");
             if path.try_exists()? {
@@ -115,7 +129,7 @@ impl State {
                 state.rotate(dir)?;
             }
         }
-        if models.is_empty() {
+        if models.is_empty() || driver == Driver::ClaudeAgent {
             let path = dir.join("models.json");
             if path
                 .symlink_metadata()
@@ -126,7 +140,11 @@ impl State {
             {
                 state.models = cadre_acp::models(&cache);
                 for model in &state.models {
-                    if let Some(value) = cached_reasoning(&cache["reasoning"][&model.id]) {
+                    if let Some(id @ ("priority" | "fast")) = cache["fastTiers"][&model.id].as_str()
+                    {
+                        state.fast_tiers.insert(model.id.clone(), id.to_owned());
+                    }
+                    if let Some(value) = cached_reasoning(&cache["reasoning"][&model.id], driver) {
                         state.reasoning.insert(model.id.clone(), value);
                     }
                 }
@@ -142,12 +160,15 @@ impl State {
         file.write_all(epoch.as_bytes())?;
         file.as_file().sync_all()?;
         file.persist(dir.join("epoch"))?;
-        self.workspace_skills.clear();
+        self.commands.clear();
+        self.workspace_commands.clear();
+        self.workspace_scanned = false;
         self.epoch = epoch;
         self.authenticated = None;
         self.local_login = false;
         self.limits = None;
         self.reasoning.clear();
+        self.fast_tiers.clear();
         self.models.clear();
         Ok(())
     }
@@ -163,10 +184,11 @@ impl State {
             }
             Session::Acp(s) => s,
             Session::Codex(s) => {
-                if self.reasoning == s.reasoning {
+                if self.reasoning == s.reasoning && self.fast_tiers == s.fast_tiers {
                     return false;
                 }
                 self.reasoning.clone_from(&s.reasoning);
+                self.fast_tiers.clone_from(&s.fast_tiers);
                 return true;
             }
         };
@@ -202,7 +224,7 @@ impl State {
         if self.local_login {
             return;
         }
-        let cache = json!({"epoch":self.epoch, "reasoning":self.reasoning, "models":{
+        let cache = json!({"epoch":self.epoch, "reasoning":self.reasoning,"fastTiers":self.fast_tiers, "models":{
             "currentModelId":models.iter().find(|m| m.selected).map(|m| &m.id),
             "availableModels":models.iter().map(|m|json!({"modelId":m.id,"name":m.name})).collect::<Vec<_>>()
         }});
@@ -277,9 +299,16 @@ impl State {
 
     pub(super) fn descriptor(&self, agent: &Provider) -> Value {
         let item = |id: &str, name: &str, selected: bool, custom: bool| {
+            let mut descriptors: Vec<Value> = self.reasoning.get(id).cloned().into_iter().collect();
+            if agent.driver == Driver::Codex
+                && let Some(tier) = self.fast_tiers.get(id)
+            {
+                descriptors.push(json!({"id":"serviceTier","label":"Speed","type":"select","currentValue":"default",
+                    "options":[{"id":"default","label":"Standard","isDefault":true},{"id":tier,"label":"Fast","isDefault":false}]}));
+            }
             json!({
                 "slug":id,"name":name,"isDefault":selected,"isCustom":custom,
-                "capabilities":self.reasoning.get(id).map(|v|json!({"optionDescriptors":[v]})),"supportsTextGeneration":agent.installed(),"supportsAudioInput":false
+                "capabilities":(!descriptors.is_empty()).then(||json!({"optionDescriptors":descriptors})),"supportsTextGeneration":agent.installed(),"supportsAudioInput":false
             })
         };
         let mut models: Vec<_> = if !agent.models.is_empty() {
@@ -318,14 +347,17 @@ impl State {
             Some(false) => "unauthenticated",
             None => "unknown",
         };
-        let mut descriptor = json!({"instanceId":agent.instance,"driver":agent.driver.name(),"displayName":agent.display_name.as_ref().unwrap_or(&agent.instance),
+        let mut descriptor = json!({"instanceId":agent.instance,"driver":agent.driver.name(),"displayName":agent.display_label(),
             "enabled":true,"installed":true,"version":null,
             "status":if self.authenticated==Some(false) {"warning"} else {"ready"},
             "auth":{"status":auth,"canLogout":agent.auth_enabled && self.logout && self.authenticated != Some(false)},
             "setup":{"canInstall":false,"canAuthenticate":agent.auth_enabled && self.methods.as_ref().is_none_or(|m|!m.is_empty())},
-            "checkedAt":self.checked,"models":models,"slashCommands":[],"skills":[],
+            "checkedAt":self.checked,"models":models,"slashCommands":if agent.driver==Driver::Codex {cadre_codex::slash_commands()} else {json!(self.commands)},"skills":[],
             "supportedRuntimeModes":agent.runtime_modes,"showInteractionModeToggle":agent.supports_interaction("plan"),
             "supportsConversationRollback":false,"supportsTextGeneration":agent.installed()});
+        if let Some(at) = &self.workspace_rescanned_at {
+            descriptor["workspaceRescannedAt"] = json!(at);
+        }
         if let Some(cli) = agent.local_cli {
             descriptor["setup"]["canAuthenticate"] = json!(self.authenticated == Some(false));
             if self.authenticated != Some(true) {
@@ -442,6 +474,15 @@ impl State {
 }
 
 impl Provider {
+    pub(crate) fn invalidate_workspace_skills(&self) {
+        let Ok(mut pool) = self.lock() else { return };
+        // One notification covers a batch until a client fetches a workspace again.
+        if std::mem::take(&mut pool.setup.workspace_scanned) {
+            pool.setup.workspace_rescanned_at = Some(now());
+            pool.setup.publish(self);
+        }
+    }
+
     pub(super) fn lock(&self) -> Result<MutexGuard<'_, Pool>> {
         let pool = self
             .pool
@@ -452,6 +493,30 @@ impl Provider {
             "Provider removed"
         );
         Ok(pool)
+    }
+
+    pub(super) fn remember_commands(&self, cwd: &Path, session: &Session) -> Result<()> {
+        let Some(commands) = session.commands() else {
+            return Ok(());
+        };
+        let mut pool = self.lock()?;
+        let state = &mut pool.setup;
+        let previous = state
+            .workspace_commands
+            .iter()
+            .find(|(path, _)| path == cwd)
+            .map_or(&state.commands, |(_, items)| items);
+        let changed = previous != &commands;
+        state.workspace_commands.retain(|(path, _)| path != cwd);
+        state
+            .workspace_commands
+            .push_front((cwd.to_owned(), commands));
+        state.workspace_commands.truncate(8);
+        if changed {
+            state.workspace_rescanned_at = Some(now());
+            state.publish(self);
+        }
+        Ok(())
     }
 
     pub(super) fn observe(
@@ -491,6 +556,14 @@ impl Provider {
             } else if state.authenticated == Some(false) && self.local_cli.is_none() {
                 state.authenticated = None;
             }
+            if refresh
+                && let Some(commands) = session.commands()
+                && state.commands != commands
+            {
+                state.commands = commands;
+                state.workspace_commands.clear();
+                state.workspace_rescanned_at = Some(now());
+            }
             if refresh || !session.models().is_empty() && (state.models.is_empty() || changed) {
                 state.catalog(self, session.models(), changed);
             }
@@ -502,41 +575,70 @@ impl Provider {
     async fn workspace(&self, app: &App, input: &Value, limits: bool) -> Result<Value> {
         let cwd = required(input, "cwd")?;
         let (path, _) = crate::git::registered(app, cwd).await?;
-        let mut skills = Vec::new();
-        if self.driver == Driver::Codex {
+        if limits {
             let _lease = self.sessions.try_read()?;
             let _probe = self.probe.lock().await;
             let work = self.directory.join("work");
             let Session::Codex(mut session) = self.connect(&work, false).await? else {
                 unreachable!()
             };
-            if limits {
-                let mut limits = Vec::new();
-                for mode in session.restricted_modes().await? {
-                    if self.supports_mode(mode) {
-                        limits.push(json!({"mode":mode,"reason":"managed-settings"}));
-                    }
+            let mut limits = Vec::new();
+            for mode in session.restricted_modes().await? {
+                if self.supports_mode(mode) {
+                    limits.push(json!({"mode":mode,"reason":"managed-settings"}));
                 }
-                return Ok(json!({"limits":limits}));
             }
-            skills = session.skills(&path, input["fresh"] == true).await?;
-        } else if !limits {
-            let root = path.clone();
-            let claude = self.driver == Driver::ClaudeAgent;
-            skills = tokio::task::spawn_blocking(move || super::skills::discover(&root, claude))
-                .await??;
+            return Ok(json!({"limits":limits}));
         }
-        if !limits {
-            let mut pool = self.lock()?;
-            let cache = &mut pool.setup.workspace_skills;
-            cache.retain(|(root, _)| root != &path);
-            cache.push_front((path, skills.clone()));
-            cache.truncate(8);
+        if self.driver == Driver::AcpRegistry && input["fresh"] == true {
+            let _lease = self.sessions.try_read()?;
+            let _probe = self.probe.lock().await;
+            let scan = async {
+                let mut session = self.connect(&path, false).await?;
+                session.discover(&path).await?;
+                self.remember_commands(&path, &session)
+            };
+            // A failed optional refresh must not hide the project's registered skills.
+            let _ = timeout(Duration::from_secs(8), scan).await;
         }
+        let skills = if app.store.can_edit() {
+            let path = path.clone();
+            let owner = app.clone();
+            let instance = self.instance.clone();
+            tokio::task::spawn_blocking(move || -> Result<Vec<Value>> {
+                use rusqlite::OptionalExtension;
+                let project:Option<String>=owner.store.connection()?.query_row(
+                    "SELECT project_id FROM projection_projects WHERE workspace_root=COALESCE((SELECT source FROM cadre_git_worktrees WHERE path=?1),?1) AND deleted_at IS NULL AND archived_at IS NULL",
+                    [path.to_str().context("Not UTF-8")?], |row|row.get(0)
+                ).optional()?;
+                match project {
+                    Some(key)=>{
+                        let mut skills = owner.extensions.tools(&key,&instance)?.0;
+                        let (disabled,_) = owner.settings.skills(&key,&Value::Null);
+                        skills.retain(|s| s["name"].as_str().is_some_and(|name| !disabled.contains_key(&name.to_lowercase())));
+                        Ok(skills)
+                    },
+                    None=>Ok(vec![])
+                }
+            }).await??
+        } else {
+            Vec::new()
+        };
         // Workspace data is scoped to this response. Never put paths in machine-wide broadcasts.
-        let mut descriptor = self.lock()?.setup.descriptor(self);
+        let mut pool = self.lock()?;
+        pool.setup.workspace_scanned = true;
+        let mut descriptor = pool.setup.descriptor(self);
+        let commands = pool
+            .setup
+            .workspace_commands
+            .iter()
+            .find(|(root, _)| *root == path)
+            .map_or_else(
+                || descriptor["slashCommands"].clone(),
+                |(_, items)| json!(items),
+            );
         descriptor["workspaceSnapshots"] =
-            json!([{"cwd":cwd,"checkedAt":now(),"skills":skills,"slashCommands":[]}]);
+            json!([{"cwd":cwd,"checkedAt":now(),"skills":skills,"slashCommands":commands}]);
         Ok(json!({"providers":[descriptor]}))
     }
 
@@ -553,6 +655,7 @@ impl Provider {
                     pool.idle.clear();
                     pool.setup.models.clear();
                     pool.setup.reasoning.clear();
+                    pool.setup.fast_tiers.clear();
                 }
                 pool.setup.cli_status(self, cli, signed_in);
                 pool.setup.publish(self);
@@ -575,6 +678,7 @@ impl Provider {
                     pool.idle.clear();
                     pool.setup.models.clear();
                     pool.setup.reasoning.clear();
+                    pool.setup.fast_tiers.clear();
                     pool.setup.cli_status(self, cli, false);
                     pool.setup.publish(self);
                     if !error.is::<AuthRequired>() {
@@ -595,6 +699,7 @@ impl Provider {
                     pool.idle.clear();
                     pool.setup.models.clear();
                     pool.setup.reasoning.clear();
+                    pool.setup.fast_tiers.clear();
                 }
             }
         }
@@ -609,6 +714,16 @@ impl Provider {
         } else {
             let mut pool = self.lock()?;
             pool.setup.identify(self, &session);
+            pool.setup.publish(self);
+        }
+        if self.usage_allowed
+            && status == Some(true)
+            && let Session::Codex(codex) = &mut session
+            && let Ok(Ok(value)) = timeout(Duration::from_secs(4), codex.rate_limits()).await
+            && let Ok(limits) = super::account::snapshot(&value)
+        {
+            let mut pool = self.lock()?;
+            pool.setup.limits = Some(limits);
             pool.setup.publish(self);
         }
         Ok(())
@@ -1060,7 +1175,15 @@ pub async fn call(
         return Ok((json!({"limits":[]}), None));
     }
     match tag {
-        "tools.agentMcpServers" => return Ok((super::mcp::importable(app), None)),
+        "tools.agentMcpServers" => {
+            let owner = app.clone();
+            let servers = tokio::task::spawn_blocking(move || {
+                super::mcp::importable(&owner, access.file_read)
+            })
+            .await
+            .map_err(|_| deny(auth::PROVIDERS_MANAGE))?;
+            return Ok((servers, None));
+        }
         "mcpGateway.servers" | "mcpGateway.serverIcons" => {
             return Ok((
                 super::mcp::catalog(app, &input, tag == "mcpGateway.serverIcons"),

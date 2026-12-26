@@ -5,9 +5,14 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { Spinner } from "~/components/ui/spinner";
-import { ArchiveIcon, ArchiveX, CheckCheckIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveX, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  archiveDeletionTargets,
+  emptyArchive,
+  type ArchivedDeletion,
+} from "@t3tools/client-runtime/state/threads";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import {
   foldSearchQuery,
@@ -26,6 +31,15 @@ import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -35,7 +49,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
+import { PageEmptyState } from "../PageEmptyState";
 import { ProjectFavicon } from "../ProjectFavicon";
 
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -104,7 +118,7 @@ export function ArchivedThreadsPanel() {
   const gt = useGT();
   const m = useMessages();
   const { scope, groups: projectGroups, environments } = useSettingsScope();
-  const { unarchiveThread, confirmAndDeleteThread } = useThreadActions();
+  const { unarchiveThread, deleteArchivedThread, confirmAndDeleteThread } = useThreadActions();
   const pendingActionsRef = useRef(new Set<string>());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -288,7 +302,7 @@ export function ArchivedThreadsPanel() {
     const key = scopedThreadKey(target);
     // Context menus can outlive their render, so checks and cleanup use the live set.
     const pending = pendingActionsRef.current;
-    if (pending.has(key)) return;
+    if (clearing || pending.has(key)) return;
     pending.add(key);
     setPendingKeys(new Set(pending));
     const result = await settlePromise(async () => {
@@ -386,6 +400,30 @@ export function ArchivedThreadsPanel() {
     );
   };
 
+  const targets = archiveDeletionTargets(archivedGroups);
+  const [confirmTargets, setConfirmTargets] = useState<readonly ArchivedDeletion[] | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const clearArchive = async () => {
+    if (!confirmTargets || clearing) return;
+    setClearing(true);
+    setConfirmTargets(null);
+    const execute = async () => {
+      const failed = await emptyArchive(
+        confirmTargets,
+        ({ environmentId, threadId, expectedArchivedAt }) =>
+          deleteArchivedThread(scopeThreadRef(environmentId, threadId), expectedArchivedAt),
+      );
+      if (failed)
+        toastManager.add({
+          type: "error",
+          title: gt`Some archived threads could not be deleted.` + " (" + failed + ")",
+        });
+    };
+    return execute().finally(() => {
+      refreshArchivedThreads();
+      setClearing(false);
+    });
+  };
   const empty = archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
@@ -401,20 +439,7 @@ export function ArchivedThreadsPanel() {
             icon={<ArchiveIcon />}
             title={gt`No archived threads`}
             description={gt`Threads you archive stay here and can be restored at any time.`}
-          >
-            <PageEmptyTiles>
-              <PageEmptyTile
-                icon={<ArchiveIcon />}
-                title={gt`Archive a thread`}
-                description={gt`From its menu in the sidebar.`}
-              />
-              <PageEmptyTile
-                icon={<CheckCheckIcon />}
-                title={gt`Settled threads`}
-                description={gt`Cleared from Settled.`}
-              />
-            </PageEmptyTiles>
-          </PageEmptyState>
+          />
         </SettingsSection>
       ) : archivedGroups.length === 0 ? (
         <SettingsSection
@@ -440,51 +465,96 @@ export function ArchivedThreadsPanel() {
       ) : (
         <>
           <SettingsSearchTarget {...searchableSetting("archive")}>
-            <InputGroup
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.defaultPrevented) return;
-                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                const composing = event.nativeEvent.isComposing || event.keyCode === 229;
-                if (composing) {
-                  event.stopPropagation();
-                  return;
-                }
-                if (searchQuery.length === 0 && !event.repeat) return;
-                event.preventDefault();
-                event.stopPropagation();
-                clearSearch();
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-40 flex-1">
+                <InputGroup
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || event.defaultPrevented) return;
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+                    if (composing) {
+                      event.stopPropagation();
+                      return;
+                    }
+                    if (searchQuery.length === 0 && !event.repeat) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    clearSearch();
+                  }}
+                >
+                  <InputGroupAddon>
+                    <SearchIcon aria-hidden />
+                  </InputGroupAddon>
+                  {/* Native search inputs clear on Escape even during IME composition. */}
+                  <InputGroupInput
+                    ref={searchInputRef}
+                    type="text"
+                    role="searchbox"
+                    enterKeyHint="search"
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-label={gt`Search archived threads`}
+                    placeholder={gt`Search archived threads`}
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.currentTarget.value)}
+                  />
+                  {searchQuery.length > 0 ? (
+                    <InputGroupAddon align="inline-end">
+                      <Button
+                        type="button"
+                        size="icon-micro"
+                        variant="ghost-muted"
+                        aria-label={gt`Clear search`}
+                        onClick={clearSearch}
+                      >
+                        <XIcon className="size-3" />
+                      </Button>
+                    </InputGroupAddon>
+                  ) : null}
+                </InputGroup>
+              </div>
+              {targets.length > 0 || clearing ? (
+                <Button
+                  type="button"
+                  variant="destructive-outline"
+                  size="sm"
+                  disabled={
+                    clearing ||
+                    isLoadingArchive ||
+                    Boolean(archiveError) ||
+                    pendingKeys.size > 0 ||
+                    searchQuery.trim() !== ""
+                  }
+                  onClick={() => setConfirmTargets(targets)}
+                >
+                  {clearing ? <Spinner size="sm" /> : <Trash2Icon />}
+                  {gt`Empty archive`} ({targets.length})
+                </Button>
+              ) : null}
+            </div>
+            <AlertDialog
+              open={confirmTargets !== null}
+              onOpenChange={(open) => {
+                if (!open) setConfirmTargets(null);
               }}
             >
-              <InputGroupAddon>
-                <SearchIcon aria-hidden />
-              </InputGroupAddon>
-              {/* Native search inputs clear on Escape even during IME composition. */}
-              <InputGroupInput
-                ref={searchInputRef}
-                type="text"
-                role="searchbox"
-                enterKeyHint="search"
-                spellCheck={false}
-                autoComplete="off"
-                aria-label={gt`Search archived threads`}
-                placeholder={gt`Search archived threads`}
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.currentTarget.value)}
-              />
-              {searchQuery.length > 0 ? (
-                <InputGroupAddon align="inline-end">
-                  <Button
-                    type="button"
-                    size="icon-micro"
-                    variant="ghost-muted"
-                    aria-label={gt`Clear search`}
-                    onClick={clearSearch}
-                  >
-                    <XIcon className="size-3" />
+              <AlertDialogPopup>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {gt`Empty archive`} ({confirmTargets?.length ?? 0})
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>{gt`Permanently delete these archived conversations and their terminal history?`}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    <T>Cancel</T>
+                  </AlertDialogClose>
+                  <Button variant="destructive" onClick={() => void clearArchive()}>
+                    {m(ARCHIVE_ACTIONS[1].label)}
                   </Button>
-                </InputGroupAddon>
-              ) : null}
-            </InputGroup>
+                </AlertDialogFooter>
+              </AlertDialogPopup>
+            </AlertDialog>
           </SettingsSearchTarget>
           {filteredGroups.length === 0 ? (
             <div role="status">

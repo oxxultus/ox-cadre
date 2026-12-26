@@ -129,8 +129,8 @@ pub(super) fn receive(
         {
             create["runtimeMode"] = json!(mode);
         }
-        if let Some(group) = request.group {
-            create["group"] = group;
+        if let Some(color) = request.thread_color {
+            create["threadColor"] = json!(color);
         }
         let folder = request
             .scratch
@@ -301,7 +301,7 @@ pub(crate) fn import_chat(app: &App, value: Value, session: Uuid, access: String
             worktree_path: None,
             model_selection: old.selection,
             messages,
-            group: None,
+            thread_color: None,
             runtime_mode: None,
             interaction_mode: None,
             continuation_prompt: None,

@@ -1,3 +1,11 @@
+import { useSavedRemoteConnections } from "../../../state/use-remote-environment-registry";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Pressable } from "react-native";
+import { AppText } from "../../../components/ui/AppText";
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { useCadrePanel } from "../../../components/ui/useCadreSurface";
+import { useCompactWorkspaceTabs } from "./useSystemWorkspaceTabBar";
+import { NAVIGATION_TAB_ICONS } from "./navigation-tabs";
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
 import { useGT, useMessages } from "gt-react-native";
@@ -51,10 +59,114 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   );
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
-  // Floating tabs carry compose beside them, and keep its room when it's gone so the tabs hold still.
   const compact = useFloatingWorkspaceTabs();
-  // A split view keeps compose in its sidebar, beside the tabs, and never in the detail column.
   const sidebarPicker = useSidebarWorkspaceTabs() === "picker";
+  const phone = useCompactWorkspaceTabs();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const { bottom } = useSafeAreaInsets();
+  const panel = useCadrePanel();
+  const selected = selectedNavigationTab(
+    order,
+    workspace.state.selectedTab,
+    workspace.settingsOpen,
+    hidden,
+  );
+  if (phone) {
+    const active = workspace.state.tabs[selected];
+    const showCompose =
+      selected === "threads" &&
+      Object.keys(savedConnectionsById).length > 0 &&
+      active.searchMode === "resting" &&
+      compose;
+    return (
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          left: 14,
+          right: 14,
+          bottom: Math.max(10, bottom - 3),
+          alignItems: "center",
+        }}
+      >
+        <View pointerEvents="box-none" style={{ width: "100%", maxWidth: 480 }}>
+          {showCompose ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={compose.label}
+              onPress={compose.onPress}
+              className="mb-5 mr-2 size-14 items-center justify-center self-end active:opacity-70"
+              style={{
+                ...panel,
+                backgroundColor: colors["--color-composer-surface"],
+                borderRadius: 28,
+              }}
+            >
+              <SymbolView
+                name="square.and.pencil"
+                size={21}
+                tintColor={colors["--color-foreground"]}
+              />
+            </Pressable>
+          ) : null}
+          <View
+            accessibilityRole="tablist"
+            className="flex-row items-stretch p-1.5"
+            style={{
+              ...panel,
+              borderRadius: 34,
+              backgroundColor: colors["--color-glass-fallback"],
+            }}
+          >
+            {tabs.map((tab) => {
+              const current = selected === tab;
+              const tint = current ? colors["--color-primary"] : colors["--color-foreground-muted"];
+              const label = tab === "pullRequests" ? gt`Pull requests` : tabLabels[tab];
+              return (
+                <Pressable
+                  key={tab}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: current }}
+                  accessibilityLabel={label}
+                  onPress={() => selectTab(tab)}
+                  className="flex-1 items-center justify-center gap-1 active:opacity-70"
+                  style={{ minHeight: 54, borderRadius: 27 }}
+                >
+                  {current ? (
+                    <View
+                      pointerEvents="none"
+                      className="absolute inset-0 rounded-full"
+                      style={{
+                        backgroundColor: tint,
+                        opacity: colorScheme === "dark" ? 0.18 : 0.09,
+                      }}
+                    />
+                  ) : null}
+                  <SymbolView
+                    name={tab === "settings" ? "gearshape" : NAVIGATION_TAB_ICONS[tab]}
+                    size={20}
+                    tintColor={tint}
+                  />
+                  <AppText
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.76}
+                    maxFontSizeMultiplier={1.3}
+                    className="px-0.5 text-center font-t3-medium"
+                    style={{ fontSize: 10.5, lineHeight: 14, color: tint }}
+                  >
+                    {label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  // A split view keeps compose in its sidebar, beside the tabs, and never in the detail column.
   const sidebarCompose = sidebarPicker || (deviceType === "pad" && layout.usesSplitView);
   const onCompose = compact || sidebarCompose ? compose?.onPress : undefined;
   const width =
@@ -79,12 +191,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
       <NativeSidebarTabBar
         key={tabBarKey}
         tabs={tabs}
-        selectedTab={selectedNavigationTab(
-          order,
-          workspace.state.selectedTab,
-          workspace.settingsOpen,
-          hidden,
-        )}
+        selectedTab={selected}
         tabLabels={tabLabels}
         selectedColor={colors["--color-primary"]}
         appearance={colorScheme}

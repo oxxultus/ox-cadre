@@ -15,6 +15,7 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
   executeEnvironmentHttpRequest,
@@ -233,11 +234,29 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
   let requestInFlight = false;
   const requestUrlFor = (baseUrl: string) =>
     input.url(makeEnvironmentHttpApiUrlBuilder(baseUrl)[input.group]);
+  const authFetchError = (cause: unknown) =>
+    new RemoteEnvironmentAuthFetchError({
+      ...translatableMessage(msg("Could not authorize the environment request.")),
+      cause,
+    });
   return yield* Effect.gen(function* () {
     let rejectedAccessToken: string | undefined;
     for (;;) {
       let authorization = input.prepared.httpAuthorization;
-      if (authorization?._tag === "Dpop") {
+      // After wake, HTTP can resume before the old socket has reconnected.
+      if (
+        authorization?._tag === "Bearer" &&
+        input.prepared.target._tag === "PrimaryConnectionTarget" &&
+        input.prepared.target.httpBaseUrl === httpBaseUrl
+      ) {
+        const primary = yield* Effect.serviceOption(ClientCapabilities.PrimaryEnvironmentAuth);
+        if (Option.isSome(primary)) {
+          const token = yield* primary.value.bearerToken.pipe(Effect.mapError(authFetchError));
+          if (Option.isSome(token)) {
+            authorization = { _tag: "Bearer", token: token.value };
+          }
+        }
+      } else if (authorization?._tag === "Dpop") {
         const remote = input.remoteAuthorization;
         if (remote === undefined || Option.isNone(remote)) {
           return yield* new RemoteEnvironmentAuthFetchError({
@@ -247,11 +266,6 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
             cause: input.prepared.target._tag,
           });
         }
-        const authFetchError = (cause: unknown) =>
-          new RemoteEnvironmentAuthFetchError({
-            ...translatableMessage(msg("Could not authorize the environment request.")),
-            cause,
-          });
         const direct = authorization.directConnection;
         if (direct !== undefined) {
           authorization = yield* remote.value

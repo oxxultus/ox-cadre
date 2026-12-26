@@ -9,6 +9,8 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
+    alert: vi.fn(),
+    scan: (_event: { data: string }) => {},
     isFocused: true,
     navigation: {
       canGoBack: () => true,
@@ -22,6 +24,7 @@ const { Children, harness } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   ActivityIndicator: () => null,
   View: Children,
   Pressable: Children,
@@ -36,6 +39,9 @@ vi.mock("react-native-svg", () => ({
   Stop: () => null,
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("@react-navigation/elements", async () => ({
+  HeaderHeightContext: (await import("react")).createContext(76),
+}));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { replace: vi.fn() },
   useIsFocused: () => harness.isFocused,
@@ -45,15 +51,19 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
 vi.mock("expo-camera", () => ({
-  CameraView: () => null,
-  useCameraPermissions: () => [null, vi.fn()],
+  CameraView: ({ onBarcodeScanned }: { onBarcodeScanned: typeof harness.scan }) => {
+    harness.scan = onBarcodeScanned;
+    return null;
+  },
+  useCameraPermissions: () => [{ granted: true }, vi.fn()],
 }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
-vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: harness.alert }));
+vi.mock("../../components/ui/useCadreSurface", () => ({ useCadrePanel: () => ({}) }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -166,5 +176,27 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     }
   } finally {
     act(() => root.unmount());
+  }
+});
+
+it("connects once per scan without a confirmation tap and ignores duplicate frames", async () => {
+  vi.stubGlobal("__DEV__", false);
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const url = "https://computer.example.ts.net/pair#token=one%2Btwo";
+  const frame = { data: url };
+  harness.connectPress.mockResolvedValueOnce({ ok: true, error: null });
+  try {
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+    await act(async () => {
+      harness.scan(frame);
+      harness.scan(frame);
+    });
+    expect(harness.connectPress).toHaveBeenCalledExactlyOnceWith(url, undefined);
+    expect(harness.leaveSettingsPage).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

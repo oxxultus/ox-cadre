@@ -246,12 +246,13 @@ export const issueRemoteWebSocketTicket = Effect.fn(
   "clientRuntime.authorization.issueRemoteWebSocketTicket",
 )(function* (input: {
   readonly httpBaseUrl: string;
-  readonly bearerToken: string;
+  readonly bearerToken: string | null;
   readonly use?: AuthWebSocketTicketUse;
   readonly timeoutMs?: number;
 }) {
   const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "auth");
-  const headers = { authorization: `Bearer ${input.bearerToken}` };
+  const headers =
+    input.bearerToken === null ? {} : { authorization: `Bearer ${input.bearerToken}` };
   return yield* issueWebSocketTicketWithFallback(input.use, (use) =>
     executeEnvironmentHttpRequest(
       environmentEndpointUrl(input.httpBaseUrl, webSocketTicketPath(use)),
@@ -329,7 +330,7 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
 )(function* (input: {
   readonly wsBaseUrl: string;
   readonly httpBaseUrl: string;
-  readonly bearerToken: string;
+  readonly bearerToken: string | null;
   readonly clientMetadata?: AuthClientPresentationMetadata;
   readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;

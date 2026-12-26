@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { workflowRunsAboutIssue } from "@t3tools/client-runtime/workflows";
 import type {
   IssueActor,
   IssueComment,
@@ -62,6 +63,7 @@ import {
   useIssueConnected,
 } from "./issueAccess.ts";
 import { issueStatus, issueTimeline } from "./issuePresentation.ts";
+import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
@@ -79,6 +81,7 @@ type Rows = {
   description: { readonly detail: IssueDetail; readonly canReact: boolean };
   linkedPullRequests: { readonly detail: IssueDetail };
   linkedThreads: { readonly detail: IssueDetail };
+  workflowRuns: { readonly detail: IssueDetail };
   heading: { readonly title: string };
   older: { readonly loading: boolean; readonly disabled: boolean };
   empty: Record<string, never>;
@@ -527,6 +530,19 @@ function LinkedThreadsRow(props: Rows["linkedThreads"]) {
   return listsThreads ? <LinkedThreads detail={props.detail} /> : null;
 }
 
+/** apps/mobile's WorkflowRunsAbout under the linked threads: the runs about this issue. */
+function WorkflowRunsRow(props: Rows["workflowRuns"]) {
+  const { params } = useIssueContext();
+  const { input } = issueTarget(params);
+  return (
+    <WorkflowRunsAbout
+      item={workflowRunsAboutIssue({ ...input, host: params.host }, props.detail)}
+      headingSize={16}
+      paddingBottom={20}
+    />
+  );
+}
+
 function Heading(props: Rows["heading"]) {
   return (
     <View layout={{ paddingBottom: 12 }}>
@@ -677,6 +693,7 @@ const renderers: ListRenderers<Rows> = {
   ),
   linkedPullRequests: ({ item }) => <LinkedPullRequests detail={item.data.detail} />,
   linkedThreads: ({ item }) => <LinkedThreadsRow detail={item.data.detail} />,
+  workflowRuns: ({ item }) => <WorkflowRunsRow detail={item.data.detail} />,
   heading: ({ item }) => <Heading title={item.data.title} />,
   older: ({ item }) => <OlderRow loading={item.data.loading} disabled={item.data.disabled} />,
   empty: () => <EmptyRow />,
@@ -711,7 +728,7 @@ function IssueDetailsInspectorPane(props: {
     <IssueContext.Provider
       value={{ params: props.params, moveTo: props.moveTo, loadOlder: props.loadOlder }}
     >
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <NavigationBar
           title={{
             text: m(msg("Issue details")),
@@ -826,6 +843,7 @@ function IssueRoute(props: { readonly params: IssueParams }) {
         ? [{ type: "linkedPullRequests" as const, key: "linked-prs", data: { detail } }]
         : []),
       { type: "linkedThreads", key: "linked-threads", data: { detail } },
+      { type: "workflowRuns", key: "workflow-runs", data: { detail } },
       {
         type: "heading",
         key: "activity",
@@ -1004,7 +1022,7 @@ function IssueRoute(props: { readonly params: IssueParams }) {
     <ForgeChangeRequest changeRequest={detail && { provider: detail.tracker, url: detail.url }}>
       <IssueContext.Provider value={{ params, moveTo, loadOlder }}>
         {canUseInspector ? <SplitInspector config={inspectorConfig} /> : null}
-        <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+        <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
           <NavigationBar
             title={{
               text: detail?.displayKey ?? params.issueKey,

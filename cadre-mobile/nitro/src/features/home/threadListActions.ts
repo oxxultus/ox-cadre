@@ -606,7 +606,7 @@ export async function unpinThread(input: Thread) {
 
 export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   const thread = liveThread(input);
-  const title = m(msg("Could not update auto-settle"));
+  const title = m(msg("Could not update auto-archive"));
   const capabilities = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)
     ?.environment.capabilities;
   if (capabilities?.threadAutoSettleOptOut !== true) {
@@ -630,7 +630,7 @@ export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   if (result._tag === "Failure") {
     alert(
       title,
-      failureText(result.cause, m(msg("The auto-settle setting could not be changed."))),
+      failureText(result.cause, m(msg("The auto-archive setting could not be changed."))),
     );
     return false;
   }
@@ -706,6 +706,25 @@ export async function renameThread(input: Thread) {
       failureText(result.cause, m(msg("The thread could not be renamed."))),
     );
   }
+}
+
+export function setThreadColor(
+  thread: Thread,
+  threadColor: NonNullable<Thread["threadColor"]> | null,
+) {
+  void runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.updateMetadata,
+    { environmentId: thread.environmentId, input: { threadId: thread.id, threadColor } },
+    { reportFailure: false },
+  ).then((result) => {
+    if (result._tag === "Failure") {
+      alert(
+        m(msg("Failed to change thread color")),
+        failureText(result.cause, m(msg("An error occurred."))),
+      );
+    }
+  });
 }
 
 export function markThreadUnread(thread: Thread) {

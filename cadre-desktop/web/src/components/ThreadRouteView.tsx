@@ -266,7 +266,7 @@ export function ThreadRouteView({
 
   return (
     <SidebarInset
-      className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
+      className="h-svh min-h-0 overflow-hidden overscroll-y-none inert:hidden! md:h-dvh"
       inert={background}
     >
       <BackgroundThreadContext value={background}>

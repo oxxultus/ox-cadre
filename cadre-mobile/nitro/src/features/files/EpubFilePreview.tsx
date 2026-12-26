@@ -56,7 +56,7 @@ function EpubPage(props: {
   const page = readerUrl.split("#", 1)[0] ?? readerUrl;
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <WebView
         key={attempt}
         source={{ url: readerUrl }}

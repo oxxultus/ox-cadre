@@ -54,7 +54,7 @@ pub(super) fn enqueue(
         branch: None,
         title: required(t, "title")?.to_owned(),
         model_selection: t["modelSelection"].clone(),
-        group: t.get("group").filter(|g| !g.is_null()).cloned(),
+        thread_color: t["threadColor"].as_str().map(str::to_owned),
         runtime_mode: Some("approval-required".into()),
         interaction_mode: Some(required(t, "interactionMode")?.into()),
         messages: conversation(app, db, id)?,

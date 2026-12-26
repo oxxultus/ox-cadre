@@ -315,7 +315,7 @@ export function HtmlRenderScreen() {
   // Android sets no time limit, so a load over a connection that went silent never fails.
   useNewSession(params.environmentId, page.handleNewSession);
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       {page.uri !== null ? (
         <HtmlRenderFrame
           key={page.key}

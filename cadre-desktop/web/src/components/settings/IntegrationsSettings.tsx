@@ -1,3 +1,4 @@
+import { PhonePairingShortcut } from "./MobileAppSettingsRow";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
@@ -865,9 +866,10 @@ export function PullRequestLinksOpenInAppSetting() {
   );
 }
 
-function DeviceIntegrationSettings() {
+export function DeviceIntegrationSettings() {
   const gt = useGT();
-  const { search, environment: selected } = useSettingsScope();
+  const { search, scope, environment: selected } = useSettingsScope();
+  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const settings = useScopedSettings();
   const connected = selected?.connection.phase === "connected" && selected.serverConfig !== null;
   const environmentId = connected ? selected.environmentId : null;
@@ -876,18 +878,21 @@ function DeviceIntegrationSettings() {
 
   return (
     <>
-      <SettingsSection id="devices" title={gt`Devices`}>
+      <SettingsSection id="devices" title={gt`Test devices`}>
         <DeviceIntegrationControls
           key={`${environmentId}:${JSON.stringify(search)}`}
           environmentId={environmentId}
           enabled={settings.enableDeviceSupport}
           agentAccessEnabled={settings.enableAgentDeviceAccess}
         />
+        {!isProjectScope && <PhonePairingShortcut />}
       </SettingsSection>
-      <DeviceSourcesSettings
-        supportsEas={state.supportsEasHosts === true}
-        supportsSimlock={state.supportsSimlockHosts === true}
-      />
+      {!isProjectScope && (
+        <DeviceSourcesSettings
+          supportsEas={state.supportsEasHosts === true}
+          supportsSimlock={state.supportsSimlockHosts === true}
+        />
+      )}
     </>
   );
 }
@@ -1013,58 +1018,60 @@ function DeviceIntegrationControls({
 
   return (
     <>
-      <SettingsRow
-        {...searchableSetting("device-hub")}
-        serverScoped
-        settingKeys={["enableDeviceSupport"]}
-        description={
-          <T>
-            Open simulators and emulators in the Device panel. Hub:{" "}
-            <DeviceToolVersions
-              action={versionActions("hub")}
-              kind="hub"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
-        }
-        control={
-          <>
-            {pending === "hub" ? <DeviceHubSetupStatus state={state} pending compact /> : null}
-            <ScopedSwitch
-              settingKeys={["enableDeviceSupport"]}
-              checked={enabled}
-              disabled={
-                !canConfigure ||
-                projectScope ||
-                !loaded ||
-                !environmentId ||
-                busy ||
-                pending !== null
-              }
-              aria-label={gt`Device hub`}
-              onCheckedChange={(checked) =>
-                void update("hub", {
-                  enabled: Boolean(checked),
-                  ...(checked ? {} : { agentAccessEnabled: false }),
-                })
-              }
-            />
-          </>
-        }
-      />
+      {!projectScope && (
+        <SettingsRow
+          {...searchableSetting("device-hub")}
+          serverScoped
+          settingKeys={["enableDeviceSupport"]}
+          description={
+            <>
+              <T>Open simulators and emulators in the Device panel.</T>{" "}
+              {localTools?.hub && (
+                <DeviceToolVersions action={versionActions("hub")} kind="hub" tools={localTools} />
+              )}
+            </>
+          }
+          control={
+            <>
+              {pending === "hub" ? <DeviceHubSetupStatus state={state} pending compact /> : null}
+              <ScopedSwitch
+                settingKeys={["enableDeviceSupport"]}
+                checked={enabled}
+                disabled={
+                  !canConfigure ||
+                  projectScope ||
+                  !loaded ||
+                  !environmentId ||
+                  busy ||
+                  pending !== null
+                }
+                aria-label={gt`Device hub`}
+                onCheckedChange={(checked) =>
+                  void update("hub", {
+                    enabled: Boolean(checked),
+                    ...(checked ? {} : { agentAccessEnabled: false }),
+                  })
+                }
+              />
+            </>
+          }
+        />
+      )}
       <SettingsRow
         {...searchableSetting("agent-device-access")}
         serverScoped
         settingKeys={["enableAgentDeviceAccess"]}
         description={
-          <T>
-            New agent sessions can open and drive these devices. agent-device:{" "}
-            <DeviceToolVersions
-              action={versionActions("agent")}
-              kind="agent"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
+          <>
+            <T>New agent sessions can open and control test devices.</T>{" "}
+            {localTools?.agent && (
+              <DeviceToolVersions
+                action={versionActions("agent")}
+                kind="agent"
+                tools={localTools}
+              />
+            )}
+          </>
         }
         control={
           <>
@@ -1088,7 +1095,7 @@ function DeviceIntegrationControls({
           </>
         }
       />
-      {environmentId ? (
+      {!projectScope && environmentId ? (
         <DeviceHostUpdates
           state={{ ...state, hosts: state.hosts.filter((host) => host.kind === "local") }}
           environmentId={environmentId}
@@ -1098,7 +1105,7 @@ function DeviceIntegrationControls({
   );
 }
 
-function AgentBrowserAccessSetting() {
+export function AgentBrowserAccessSetting() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const { scope } = useSettingsScope();

@@ -1,3 +1,4 @@
+import { WorkspaceHeading } from "../layout/workspace/WorkspaceHeading";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -75,9 +76,9 @@ import {
 
 type UsageView = UsageChartMetric | "limits";
 const VIEW_OPTIONS = [
-  { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
-  { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
   { value: "limits", label: msg({ context: "usage view tab, subscription limits" })`Limits` },
+  { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
+  { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
 ] as const satisfies readonly { value: UsageView; label: string | Msg }[];
 
 const WINDOW_OPTIONS = [
@@ -318,6 +319,7 @@ function UsageScreen(props: {
           }
         >
           <View className="w-full gap-4 self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
+            {props.workspace ? <WorkspaceHeading tab="usage" /> : null}
             {wide ? (
               <View className="flex-row items-center gap-3">
                 {showingLimits ? (
@@ -422,7 +424,7 @@ function UsageScreen(props: {
                       <UsageUpdating dimmed={progress.dimmed} label={progress.label}>
                         {wide ? (
                           <View className="flex-row gap-6">
-                            <View className="w-72 gap-4 rounded-[24px] border-continuous bg-grouped-card p-4">
+                            <View className="w-72 gap-4 rounded-[24px] border-continuous border border-composer-border bg-glass-surface p-4">
                               <UsageSummary merged={merged} metric={metric} />
                               <UsageRows entries={merged.providers} metric={metric} />
                             </View>
@@ -548,7 +550,7 @@ function ChartCard(props: {
 
   return (
     <View
-      className={`gap-4 rounded-[24px] border-continuous bg-grouped-card p-4${props.fill ? " flex-1" : ""}`}
+      className={`gap-4 rounded-[24px] border-continuous border border-composer-border bg-glass-surface p-4${props.fill ? " flex-1" : ""}`}
     >
       {props.title ? (
         <Text className="text-sm font-t3-medium text-foreground">{props.title}</Text>

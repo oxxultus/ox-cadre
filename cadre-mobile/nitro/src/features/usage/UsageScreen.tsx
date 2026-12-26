@@ -420,7 +420,7 @@ export function UsageScreen() {
   });
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{ text: m(msg({ context: "screen title" })`Usage`) }}
         railCompose
@@ -461,8 +461,8 @@ function SectionCard(props: { readonly title?: string; readonly children: ReactN
         </Text>
       )}
       <View
-        layout={{ overflow: "hidden" }}
-        style={{ background: theme.groupedCard, cornerRadius: 24, cornerCurve: "continuous" }}
+        layout={{ overflow: "hidden", borderWidth: 1 }}
+        style={{ ...theme.panel, cornerRadius: 24, cornerCurve: "continuous" }}
       >
         {props.children}
       </View>
@@ -568,8 +568,8 @@ function ChartCard(props: {
 
   return (
     <View
-      layout={{ gap: 16, padding: 16 }}
-      style={{ background: theme.groupedCard, cornerRadius: 24, cornerCurve: "continuous" }}
+      layout={{ gap: 16, padding: 16, borderWidth: 1 }}
+      style={{ ...theme.panel, cornerRadius: 24, cornerCurve: "continuous" }}
     >
       <View layout={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
         <View layout={{ flex: 1 }}>

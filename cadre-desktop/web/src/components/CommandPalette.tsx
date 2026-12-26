@@ -1,3 +1,4 @@
+import { showProjectSettings } from "./projectSettingsDialogStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -139,8 +140,11 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
+import { WorkflowIcon } from "lucide-react";
+import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
+import { useProjectLocation } from "./ProjectLocation";
 import { useNewProject } from "../hooks/useNewProject";
 import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
@@ -608,6 +612,7 @@ function OpenCommandPaletteDialog(props: {
           project.id === activeCopyThreadOrDraft.projectId,
       )
     : undefined;
+  const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -676,6 +681,7 @@ function OpenCommandPaletteDialog(props: {
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
   const [newProjectFlow, setNewProjectFlow] = useState<{
+    readonly parentDirectory?: string;
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
   } | null>(null);
@@ -766,6 +772,9 @@ function OpenCommandPaletteDialog(props: {
     await openSyncedProject(projectRef, project, projectOpen);
   };
   const createNewProject = useNewProject();
+  const projectLocation = useProjectLocation(
+    environments.find((item) => item.environmentId === primaryEnvironmentId),
+  );
   const cloneLookupGeneration = useRef(0);
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
@@ -2090,6 +2099,19 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  if (workflowsReachable) {
+    actionItems.push({
+      kind: "action",
+      value: "action:workflows",
+      searchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
+      title: gt`Open workflows`,
+      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
   actionItems.push({
     kind: "action",
     value: "action:usage",
@@ -2177,10 +2199,7 @@ function OpenCommandPaletteDialog(props: {
       description: contextualProjectGroup.displayName,
       icon: <FolderIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await navigate({
-          to: "/projects/$projectKey",
-          params: { projectKey: contextualProjectGroup.projectKey },
-        });
+        showProjectSettings(contextualProjectGroup.projectKey);
       },
     });
   }
@@ -2599,6 +2618,11 @@ function OpenCommandPaletteDialog(props: {
     newProjectPublishKind,
   );
   const newProjectName = query.trim();
+  const canChooseLocation =
+    projectLocation.available && newProjectFlow?.environmentId === primaryEnvironmentId;
+  const parentDirectory = canChooseLocation
+    ? (newProjectFlow?.parentDirectory ?? projectLocation.override)
+    : undefined;
   const canSubmitNewProject =
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
@@ -2618,6 +2642,7 @@ function OpenCommandPaletteDialog(props: {
         {
           environmentId: newProjectFlow.environmentId,
           name: newProjectName,
+          ...(parentDirectory ? { parentDirectory } : {}),
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
         },
         (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
@@ -2922,7 +2947,9 @@ function OpenCommandPaletteDialog(props: {
     group.value === "directories" ? { ...group, label: gt`Select where to clone` } : group,
   );
 
-  const newProjectsRoot = newProjectFlow ? newProjectsRootFor(newProjectFlow.environmentId) : null;
+  const newProjectsRoot = newProjectFlow
+    ? (parentDirectory ?? newProjectsRootFor(newProjectFlow.environmentId))
+    : null;
   const newProjectPathPreview =
     newProjectsRoot === null ? null : getNewProjectPathPreview(newProjectsRoot, newProjectName);
   const newProjectPublishToggleValue = "new-project:publish";
@@ -2986,6 +3013,27 @@ function OpenCommandPaletteDialog(props: {
           value: "new-project-existing",
           label: "",
           items: [
+            ...(canChooseLocation
+              ? [
+                  {
+                    kind: "action" as const,
+                    value: "new-project:directory",
+                    searchTerms: [],
+                    title: gt`Choose folder`,
+                    icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+                    keepOpen: true,
+                    run: async () => {
+                      const chosen = await projectLocation.choose(parentDirectory);
+                      if (chosen)
+                        setNewProjectFlow((current) =>
+                          current === newProjectFlow
+                            ? { ...current, parentDirectory: chosen }
+                            : current,
+                        );
+                    },
+                  },
+                ]
+              : []),
             {
               kind: "action",
               value: "new-project:existing",

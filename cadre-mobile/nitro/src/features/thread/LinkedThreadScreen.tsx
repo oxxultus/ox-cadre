@@ -166,7 +166,7 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
     view !== null && view.thread.historyCursor !== null && view.history.failed;
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       {inspector === undefined ? null : (
         <NavigationBar
           title={{

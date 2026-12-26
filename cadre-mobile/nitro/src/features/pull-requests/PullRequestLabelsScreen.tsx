@@ -161,7 +161,7 @@ export function PullRequestLabelsScreen() {
   const loadError =
     result._tag === "Failure" && data === null ? formatQueryError(result.cause) : null;
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{
           text: m(msg({ context: "pull request labels sheet title" })`Labels`),

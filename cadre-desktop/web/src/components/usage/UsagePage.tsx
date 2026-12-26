@@ -9,18 +9,8 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { SidebarProfile } from "../sidebar/SidebarChrome";
-import {
-  ArrowLeftIcon,
-  GaugeIcon,
-  CoinsIcon,
-  ChartNoAxesColumnIcon,
-  CircleAlertIcon,
-  ChevronDownIcon,
-  InfoIcon,
-  SlidersHorizontalIcon,
-} from "lucide-react";
+import { useCloseAppModal } from "../sidebar/mainAppLocation";
+import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -88,7 +78,9 @@ import {
 } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { WorkspacePanel } from "../WorkspacePanel";
 import { Skeleton } from "../ui/skeleton";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -130,10 +122,6 @@ import {
   saveUsagePagePreferences,
   type UsagePagePreferences,
 } from "./usagePagePreferences";
-
-function isUsageMetric(value: string | null | undefined): value is UsageMetric {
-  return METRIC_OPTIONS.some((option) => option.value === value);
-}
 
 function isUsageWindowDays(value: number): value is UsagePagePreferences["windowDays"] {
   return WINDOW_OPTIONS.some((option) => option.days === value);
@@ -226,7 +214,7 @@ export function UsagePage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
-  const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
+  const closePanel = useCloseAppModal();
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
@@ -321,7 +309,7 @@ export function UsagePage() {
     if (command === "usage.open") {
       event.preventDefault();
       event.stopPropagation();
-      modalActionsRef.current?.close();
+      void closePanel();
       return;
     }
     const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
@@ -405,48 +393,11 @@ export function UsagePage() {
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
-  const metricIcons = { limits: GaugeIcon, cost: CoinsIcon, tokens: ChartNoAxesColumnIcon };
   return (
-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef} fullScreen>
+    <WorkspacePanel label={gt`Usage`}>
       <div className="flex min-h-0 min-w-0 flex-1">
-        <nav
-          aria-label={gt`Usage metric`}
-          className="hidden w-[18rem] shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground md:flex"
-        >
-          <div className="drag-region h-[var(--workspace-topbar-height)] shrink-0" />
-          <div className="mx-3 mb-2">
-            <DialogPrimitive.Close className="flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-row-hover">
-              <ArrowLeftIcon className="size-4 text-muted-foreground" />
-              {gt`Back to app`}
-            </DialogPrimitive.Close>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
-            <div className="mb-1 px-3 text-sm text-muted-foreground">
-              <T>Usage</T>
-            </div>
-            {METRIC_OPTIONS.map((option) => {
-              const Icon = metricIcons[option.value];
-              return (
-                <button
-                  type="button"
-                  key={option.value}
-                  aria-pressed={metric === option.value}
-                  onClick={() => selectMetric(option.value)}
-                  data-usage-section={option.value}
-                  className="flex h-9 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm text-sidebar-foreground hover:bg-sidebar-row-hover"
-                >
-                  <Icon className="size-4" />
-                  {m(option.label)}
-                </button>
-              );
-            })}
-          </div>
-          <div className="border-t p-3">
-            <SidebarProfile />
-          </div>
-        </nav>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="drag-region flex min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-5 pe-2">
+          <WorkspacePageHeader electron>
             <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="sr-only">
               <WorkspaceBreadcrumbItem>
                 <T>Usage</T>
@@ -456,66 +407,12 @@ export function UsagePage() {
                 {metricOptionLabel && m(metricOptionLabel)}
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
-            <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-              <div className="me-auto md:hidden">
-                <Select
-                  value={metric}
-                  onValueChange={(value) => {
-                    if (isUsageMetric(value)) selectMetric(value);
-                  }}
-                >
-                  <SelectTrigger
-                    aria-label={gt`Usage metric`}
-                    size="compact"
-                    variant="ghost"
-                    className="w-auto min-w-0"
-                  >
-                    <SelectValue>{metricOptionLabel && m(metricOptionLabel)}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup align="end" alignItemWithTrigger={false}>
-                    {METRIC_OPTIONS.map((option) => (
-                      <SelectItem
-                        key={option.value}
-                        value={option.value}
-                        title={shortcutTitle(option)}
-                      >
-                        {m(option.label)}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </div>
-              <UsageEnvironmentFilter
-                environments={environments}
-                selectedEnvironments={selectedEnvironments}
-                selectedEnvironmentIds={selectedEnvironmentIds}
-                onSelectionChange={setSelectedEnvironmentIds}
-                showUsageStatus={!showingLimits}
-                refreshing={refreshingUsage}
-                isPartial={isPartial}
-                duplicateSources={merged.duplicateSources}
-                contractMismatches={merged.contractMismatches}
-                onOpenModelPrices={() => setPriceDialog({})}
-              />
-              <UsageProviderFilter
-                hiddenProviders={hiddenProviders}
-                onChange={(next) => updatePreferences({ hiddenProviders: next })}
-              />
-
-              <AppRouteModalClose />
-            </div>
-          </header>
+          </WorkspacePageHeader>
           <ScrollArea className="min-h-0 flex-1" observeContent>
             <WorkspacePageContainer className="@container/usage-header sm:pt-9">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <h1 className="text-2xl font-medium tracking-tight">
-                    {showingLimits
-                      ? gt`Usage limits`
-                      : metric === "tokens"
-                        ? gt`Token usage`
-                        : gt`Estimated cost`}
-                  </h1>
+                  <h1 className="text-2xl font-medium tracking-tight">{gt`Usage`}</h1>
                   <p className="text-sm text-muted-foreground">
                     {showingLimits
                       ? gt`Check remaining usage and reset times for each account.`
@@ -586,6 +483,44 @@ export function UsagePage() {
 
                     <T>Refresh</T>
                   </Button>
+                </div>
+              </div>
+              <div className="mt-5 mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b">
+                <div role="group" aria-label={gt`Usage metric`} className="flex gap-7">
+                  {METRIC_OPTIONS.map((option) => (
+                    <SharedTooltipTrigger
+                      key={option.value}
+                      label={shortcutTitle(option)}
+                      render={
+                        <button
+                          type="button"
+                          aria-pressed={option.value === metric}
+                          onClick={() => selectMetric(option.value)}
+                          className="cursor-pointer border-b-2 border-transparent py-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-foreground aria-pressed:text-foreground"
+                        />
+                      }
+                    >
+                      {m(option.label)}
+                    </SharedTooltipTrigger>
+                  ))}
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-1 py-1">
+                  <UsageEnvironmentFilter
+                    environments={environments}
+                    selectedEnvironments={selectedEnvironments}
+                    selectedEnvironmentIds={selectedEnvironmentIds}
+                    onSelectionChange={setSelectedEnvironmentIds}
+                    showUsageStatus={!showingLimits}
+                    refreshing={refreshingUsage}
+                    isPartial={isPartial}
+                    duplicateSources={merged.duplicateSources}
+                    contractMismatches={merged.contractMismatches}
+                    onOpenModelPrices={() => setPriceDialog({})}
+                  />
+                  <UsageProviderFilter
+                    hiddenProviders={hiddenProviders}
+                    onChange={(next) => updatePreferences({ hiddenProviders: next })}
+                  />
                 </div>
               </div>
               {accessPrompts.length > 0 ? (
@@ -664,7 +599,7 @@ export function UsagePage() {
           }}
         />
       ) : null}
-    </AppRouteModal>
+    </WorkspacePanel>
   );
 }
 

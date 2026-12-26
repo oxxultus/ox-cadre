@@ -158,7 +158,7 @@ export function ChangedFilesInspectorPane(props: {
 
   return (
     <SelectFileContext.Provider value={selectFile}>
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <NavigationBar title={{ text: m(msg("Changed files")), subtitle }} />
         <List
           dataSource={rows}

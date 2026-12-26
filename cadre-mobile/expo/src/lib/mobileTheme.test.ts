@@ -1,3 +1,4 @@
+import { cadreMobileVariables, cadreCanvasColors } from "@t3tools/client-runtime/cadre-mobile";
 import { describe, expect, it } from "vite-plus/test";
 import {
   BUILT_IN_THEMES,
@@ -190,6 +191,43 @@ describe("mobile themes", () => {
           contrastRatio(variables["--color-foreground-muted"], variables["--color-secondary"]),
           `${platform} ${appearance}: muted label on secondary surface`,
         ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("keeps the Cadre glass surfaces legible while switching mobile palettes", () => {
+    for (const appearance of ["light", "dark"] as const) {
+      for (const id of [DEFAULT_MOBILE_THEME_ID, "ocean"] as const) {
+        const original = getMobileThemeRuntimeVariables(id, appearance, "ios");
+        const colors = cadreMobileVariables(id, appearance, original);
+        const stops = cadreCanvasColors(id, appearance, colors);
+        expect(stops).toHaveLength(4);
+        expect(stops[2]).toBe(
+          id === DEFAULT_MOBILE_THEME_ID
+            ? appearance === "dark"
+              ? "#161922"
+              : "#f4f7fb"
+            : original["--color-screen"],
+        );
+        if (id === DEFAULT_MOBILE_THEME_ID) {
+          expect(
+            contrastRatio(colors["--color-primary"], colors["--color-primary-foreground"]),
+          ).toBeGreaterThanOrEqual(4.5);
+        } else {
+          expect(colors["--color-primary"]).toBe(original["--color-primary"]);
+        }
+        for (const color of stops) {
+          expect(contrastRatio(colors["--color-foreground-muted"], color)).toBeGreaterThanOrEqual(
+            4.5,
+          );
+          for (const role of ["--color-glass-surface", "--color-composer-surface"] as const) {
+            const background = flattenThemeColor(colors[role], color);
+            expect(background).not.toBe(color);
+            expect(contrastRatio(colors["--color-foreground"], background)).toBeGreaterThanOrEqual(
+              4.5,
+            );
+          }
+        }
       }
     }
   });

@@ -5,7 +5,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import type { MobileThemeVariables } from "../../lib/mobileTheme";
 
 export const THREAD_LIST_ROW_CONTENT_CLASS_NAME = "px-5 py-2.5";
-export const THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME = "pl-[45px] pr-5";
+export const THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME = "min-h-[52px] px-5 py-2";
 export const THREAD_LIST_SIDEBAR_FOLDER_ROW_CONTENT_CLASS_NAME = "pl-[38px] pr-3";
 export const THREAD_LIST_ROW_DIVIDERS = true;
 export const THREAD_LIST_SIDEBAR_ROW_STYLE = {
@@ -49,7 +49,7 @@ export function getThreadListRowAppearance(
   const selectedBackgroundColor = theme["--color-thread-selected"];
   const style: ViewStyle | undefined = sidebarPane
     ? {
-        backgroundColor: selected ? selectedBackgroundColor : theme["--color-drawer"],
+        backgroundColor: selected ? selectedBackgroundColor : "transparent",
         borderRadius: THREAD_LIST_SIDEBAR_ROW_STYLE.borderRadius,
       }
     : undefined;
@@ -58,7 +58,7 @@ export function getThreadListRowAppearance(
     : undefined;
 
   return {
-    className: sidebarPane ? undefined : "bg-screen",
+    className: sidebarPane ? undefined : "bg-transparent",
     interactionClassName: sidebarPane ? "bg-thread-hover" : "bg-row-hover",
     interactionOpacity: selected ? 0 : 1,
     foregroundClassName: sidebarPane ? "text-drawer-foreground" : "text-foreground",

@@ -7,7 +7,10 @@ use crate::command::Change;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
+type ProjectInitializer = Box<dyn Fn(&str, &Path) + Send + Sync>;
+
 pub struct Store {
+    pub(crate) on_project_created: Option<ProjectInitializer>,
     pub(crate) db: Option<Mutex<Connection>>,
     pub(crate) changes: Option<broadcast::Sender<Arc<Change>>>,
 }
@@ -17,6 +20,7 @@ impl Store {
         let file = dir.join("statev2.sqlite");
         if !file.try_exists()? {
             return Ok(Self {
+                on_project_created: None,
                 db: None,
                 changes: None,
             });
@@ -50,6 +54,7 @@ impl Store {
         )
         .context("Expected a Cadre v2 projection database")?;
         Ok(Self {
+            on_project_created: None,
             db: Some(Mutex::new(db)),
             changes: None,
         })
@@ -219,6 +224,8 @@ impl Store {
                 thread_id TEXT NOT NULL, run_id TEXT PRIMARY KEY
             );
             CREATE INDEX IF NOT EXISTS cadre_delegated_delivery ON orchestration_v2_projection_subagents(completion_delivery_state,completed_at) WHERE origin='app_owned';
+            CREATE INDEX IF NOT EXISTS cadre_items_run_order ON orchestration_v2_projection_turn_items(run_id,thread_id,ordinal,type,status);
+            CREATE INDEX IF NOT EXISTS cadre_latest_prompt ON orchestration_v2_projection_messages(thread_id,updated_at,message_id) WHERE role='user';
             CREATE INDEX IF NOT EXISTS cadre_subagent_status ON orchestration_v2_projection_subagents(thread_id,status,run_id);
             CREATE INDEX IF NOT EXISTS cadre_queue_thread ON cadre_acp_queue(thread_id);
             CREATE TABLE IF NOT EXISTS cadre_attachments (
@@ -244,6 +251,17 @@ impl Store {
             CREATE TABLE IF NOT EXISTS cadre_task_folders (
                 root TEXT PRIMARY KEY, project_path TEXT UNIQUE NOT NULL, branch TEXT NOT NULL, data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS cadre_flow_definitions (
+                name TEXT PRIMARY KEY, source TEXT NOT NULL, version INTEGER NOT NULL, due INTEGER, hook TEXT UNIQUE, token TEXT
+            );
+            CREATE TABLE IF NOT EXISTS cadre_flow_runs (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL, started TEXT NOT NULL,
+                summary TEXT NOT NULL, state TEXT NOT NULL, delivery TEXT UNIQUE
+            );
+            CREATE INDEX IF NOT EXISTS cadre_flow_active ON cadre_flow_runs(status);
+            CREATE INDEX IF NOT EXISTS cadre_flow_recent ON cadre_flow_runs(started DESC);
+            CREATE TABLE IF NOT EXISTS cadre_flow_revision (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL);
+            INSERT OR IGNORE INTO cadre_flow_revision VALUES (1,0);
             CREATE TABLE IF NOT EXISTS cadre_tasks (
                 id TEXT PRIMARY KEY, data TEXT NOT NULL, due INTEGER, message_id TEXT
             );
@@ -279,10 +297,25 @@ impl Store {
                 thread_id TEXT PRIMARY KEY, binding TEXT NOT NULL, native_id TEXT NOT NULL
             );",
         )?;
-        Ok(Self {
+        let pending = db.prepare(
+            "SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND archived_at IS NULL
+             AND json_extract(payload_json, '$.settledOverride') = 'settled'"
+        )?.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let store = Self {
+            on_project_created: None,
             db: Some(Mutex::new(db)),
             changes: Some(broadcast::channel(128).0),
-        })
+        };
+        // Publish legacy rows through normal archive events so reconnecting clients drop their cached copies.
+        for thread in pending {
+            let command = json!({"type":"thread.archive","threadId":thread,"commandId":uuid::Uuid::new_v4().to_string()});
+            if let Err(error) = store.dispatch(&command) {
+                eprintln!(
+                    "Cadre kept a protected thread in place during archive migration: {error}"
+                );
+            }
+        }
+        Ok(store)
     }
 
     pub(crate) fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {

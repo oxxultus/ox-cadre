@@ -199,7 +199,7 @@ export function ScheduledTaskBranchScreen() {
       : scheduledTaskWorktreeBaseRef("", pages.branches);
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         itemStyle="standard"
         title={{ text: m(msg("Base branch")) }}
@@ -330,7 +330,7 @@ export function ScheduledTaskThreadScreen() {
   });
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         itemStyle="standard"
         title={{ text: m(msg("Destination")) }}

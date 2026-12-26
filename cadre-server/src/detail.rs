@@ -1,4 +1,5 @@
 pub(crate) mod history;
+pub(crate) mod wire;
 use crate::store::Store;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension};
@@ -14,6 +15,8 @@ pub struct Request {
     subagent_id: Option<String>,
     #[serde(default)]
     omit_checkpoint_files: bool,
+    #[serde(skip)]
+    compact: bool,
 }
 
 pub fn thread(db: &Connection, id: &str) -> Result<Value> {
@@ -85,12 +88,14 @@ impl Request {
             fields: None,
             subagent_id: None,
             omit_checkpoint_files: false,
+            compact: false,
         }
     }
     fn projection(
         &self,
         db: &Connection,
         bounds: Option<(i64, i64, Option<&str>)>,
+        mut page: Option<history::Window>,
     ) -> Result<Value> {
         let thread = thread(db, &self.thread_id)?;
         let mut projection =
@@ -98,6 +103,15 @@ impl Request {
         // Never label a partial history as complete. Reserve room for local visible rows and framing.
         let mut remaining = 3_800_000usize;
         for &(key, table, order) in RECORDS {
+            if key == "turnItems"
+                && let Some(window) = page.take()
+            {
+                remaining = remaining
+                    .checked_sub(window.cost)
+                    .context("Thread needs history paging")?;
+                projection[key] = Value::Array(window.items);
+                continue;
+            }
             let mut records = Vec::new();
             if self
                 .fields
@@ -114,6 +128,19 @@ impl Request {
                 let window = match (bounds, key) {
                     (Some(_), "turnItems") => {
                         " AND ordinal>=?2 AND ordinal<?3 AND (?4 IS NULL OR run_id IS NULL OR run_id IN (SELECT value FROM json_each(?4)))"
+                    }
+                    (Some(_), "nodes") => {
+                        // Keep live work and run roots available even when their items are off-page.
+                        " AND (kind='root_turn' OR status IN ('running','pending','waiting') OR node_id IN (
+                            SELECT node_id FROM orchestration_v2_projection_turn_items
+                            WHERE thread_id=?1 AND ordinal>=?2 AND ordinal<?3
+                            AND (?4 IS NULL OR run_id IS NULL OR run_id IN (SELECT value FROM json_each(?4)))))"
+                    }
+                    (Some(_), "checkpoints") => {
+                        " AND (status IN ('pending','running') OR run_id IS NULL OR run_id IN (
+                            SELECT run_id FROM orchestration_v2_projection_turn_items
+                            WHERE thread_id=?1 AND ordinal>=?2 AND ordinal<?3
+                            AND (?4 IS NULL OR run_id IN (SELECT value FROM json_each(?4)))))"
                     }
                     (Some(_), "messages") => {
                         " AND message_id IN (SELECT json_extract(payload_json,'$.messageId') FROM orchestration_v2_projection_turn_items WHERE thread_id=?1 AND ordinal>=?2 AND ordinal<?3 AND type IN ('user_message','assistant_message') AND (?4 IS NULL OR run_id IS NULL OR run_id IN (SELECT value FROM json_each(?4))))"
@@ -163,24 +190,10 @@ impl Request {
                             *delivery = json!({"nativeThreadId":delivery["nativeThreadId"],"status":delivery["status"],"itemIds":[]});
                         }
                     }
-                    if (key == "checkpoints"
-                        || (key == "turnItems" && record["type"] == "checkpoint"))
-                        && let Some(files) = record["files"].as_array()
-                        && (self.omit_checkpoint_files || files.len() > 200)
+                    if key == "checkpoints"
+                        || (key == "turnItems" && record["type"] == "checkpoint")
                     {
-                        let count = files.len();
-                        if record["filesTotal"].is_null() {
-                            let (additions, deletions) =
-                                files.iter().fold((0u64, 0u64), |(a, d), f| {
-                                    (
-                                        a.saturating_add(f["additions"].as_u64().unwrap_or(0)),
-                                        d.saturating_add(f["deletions"].as_u64().unwrap_or(0)),
-                                    )
-                                });
-                            record["filesTotal"] =
-                                json!({"count":count,"additions":additions,"deletions":deletions});
-                        }
-                        record["files"] = json!([]);
+                        trim_files(&mut record, self.omit_checkpoint_files);
                     }
                     records.push(record);
                 }
@@ -191,6 +204,25 @@ impl Request {
             projection["visibleTurnItems"] = visible_items(&projection)?;
         }
         Ok(projection)
+    }
+}
+
+fn trim_files(record: &mut Value, omit_files: bool) {
+    if let Some(files) = record["files"].as_array()
+        && (omit_files || files.len() > 200)
+    {
+        let count = files.len();
+        if record["filesTotal"].is_null() {
+            let (additions, deletions) = files.iter().fold((0u64, 0u64), |(a, d), f| {
+                (
+                    a.saturating_add(f["additions"].as_u64().unwrap_or(0)),
+                    d.saturating_add(f["deletions"].as_u64().unwrap_or(0)),
+                )
+            });
+            record["filesTotal"] =
+                json!({"count":count,"additions":additions,"deletions":deletions});
+        }
+        record["files"] = json!([]);
     }
 }
 
@@ -250,6 +282,18 @@ impl Store {
     pub(crate) fn bounded(&self, id: String, cursor: Option<&str>) -> Result<Value> {
         self.timeline(&Request::full(id), true, true, cursor)
     }
+    pub(crate) fn page(
+        &self,
+        id: String,
+        cursor: Option<&str>,
+        options: wire::Options,
+    ) -> Result<Value> {
+        let mut request = Request::full(id);
+        request.compact = options.bodies;
+        let mut result = self.timeline(&request, true, true, cursor)?;
+        options.encode(&mut result);
+        Ok(result)
+    }
     fn timeline(
         &self,
         request: &Request,
@@ -268,7 +312,7 @@ impl Store {
             .transpose()?;
         let db = transaction.as_deref().unwrap_or(&connection);
         if request.fields.is_some() {
-            return request.projection(db, None);
+            return request.projection(db, None, None);
         }
         history::read(db, request, bounded, cursor, snapshot)
     }

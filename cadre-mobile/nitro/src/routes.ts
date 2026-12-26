@@ -292,6 +292,21 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly kind: "labels" | "assignee";
     readonly scopes: ReadonlyArray<IssueCandidatesTarget>;
   };
+  /** Standalone Workflows runs list across connected environments. */
+  Workflows: undefined;
+  /** apps/mobile's WorkflowRun: one workflow run; `title` names it until the run loads. */
+  WorkflowRun: {
+    readonly environmentId: EnvironmentId;
+    readonly runId: string;
+    readonly title: string;
+  };
+  /** apps/mobile's WorkflowStep sheet: one step of a run, named by `title`. */
+  WorkflowStep: {
+    readonly environmentId: EnvironmentId;
+    readonly runId: string;
+    readonly step: string;
+    readonly title: string;
+  };
   /** Picks a label or author for the PR list by searching the hosts its environments reach. */
   PullRequestFilterSearch: {
     readonly kind: "labels" | "authors";
@@ -324,7 +339,7 @@ export type SettingsRoutes = {
   VoiceModels: { readonly environmentId: EnvironmentId };
   CloudVoice: { readonly environmentId: EnvironmentId };
   Providers: undefined;
-  ServerSettings: { readonly page: ServerSettingsPage };
+  ServerSettings: { readonly page: ServerSettingsPage; readonly projectKey?: string };
   SourceControlProvider: {
     readonly environmentId: EnvironmentId;
     readonly kind: SourceControlProviderKind;
@@ -335,10 +350,6 @@ export type SettingsRoutes = {
     readonly accountId?: string;
   };
   ScheduledTasks: undefined;
-  Tools: undefined;
-  /** The MCP server form, on the draft `startMcpServerEditor` made. */
-  McpServer: undefined;
-  McpServerVariable: { readonly variableId: number };
   HomeWidgets: undefined;
   ScheduledTask: {
     readonly environmentId: EnvironmentId;

@@ -1,3 +1,4 @@
+import { CadreMark } from "../../ui/CadreMark.tsx";
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -537,10 +538,7 @@ export function ListEmptyCard(props: { readonly title: string; readonly detail: 
   const theme = useTheme();
   return (
     <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 8 }}>
-      <View
-        layout={{ padding: 20 }}
-        style={{ background: theme.card, borderColor: theme.border, cornerRadius: 22 }}
-      >
+      <View layout={{ padding: 20, borderWidth: 1 }} style={theme.panel}>
         <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
           {props.title}
         </Text>
@@ -581,9 +579,23 @@ export function HomeEmptyState(props: {
         paddingLeft: insets.left + 32,
         paddingRight: insets.right + 32,
       }}
-      style={{ background: props.sidebarPane === true ? theme.drawer : theme.screen }}
+      style={{ background: props.sidebarPane === true ? theme.sidebarCanvas : theme.canvas }}
     >
-      <View layout={{ alignSelf: "stretch", maxWidth: 430, alignItems: "center", padding: 32 }}>
+      <View
+        layout={{
+          width: "100%",
+          maxWidth: 430,
+          alignItems: "center",
+          padding: 24,
+          paddingTop: 32,
+          paddingBottom: 32,
+          borderWidth: 1,
+        }}
+        style={{ ...theme.panel, cornerRadius: 26 }}
+      >
+        <View layout={{ marginBottom: 20 }}>
+          <CadreMark height={40} />
+        </View>
         <Text
           fontSize={21}
           lineHeight={28}

@@ -445,6 +445,11 @@ impl Store {
             }
             return Err(error);
         }
+        if prepared["type"] == "project.create"
+            && let Some(initialize) = &self.on_project_created
+        {
+            initialize(id, Path::new(required(&prepared, "workspaceRoot")?));
+        }
         for thread in removed {
             let _ = changes.send(Arc::new(thread));
         }

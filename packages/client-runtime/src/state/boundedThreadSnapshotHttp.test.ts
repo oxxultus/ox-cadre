@@ -4,7 +4,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { PrimaryConnectionTarget, type PreparedConnection } from "../connection/model.ts";
+import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+} from "../connection/model.ts";
+import { PrimaryEnvironmentAuth } from "../platform/capabilities.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import * as BoundedThreadSnapshotHttp from "./boundedThreadSnapshotHttp.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -129,6 +134,45 @@ const idTableBody = () => {
 };
 
 describe("boundedThreadSnapshotLoader", () => {
+  it.effect(
+    "refreshes a desktop snapshot credential without forwarding it to remote targets",
+    () => {
+      const authorizations: (string | null)[] = [];
+      const fetchFn: typeof fetch = (input, init) => {
+        authorizations.push(new Request(input, init).headers.get("authorization"));
+        return Promise.resolve(Response.json(boundedBody(false)));
+      };
+      return Effect.gen(function* () {
+        const loader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
+        const prepared: PreparedConnection = {
+          ...PREPARED,
+          httpAuthorization: { _tag: "Bearer", token: "previous" },
+        };
+        yield* loader.load(prepared, THREAD_ID);
+        yield* loader.load(
+          {
+            ...prepared,
+            target: new BearerConnectionTarget({
+              environmentId: TARGET.environmentId,
+              label: TARGET.label,
+              connectionId: "remote",
+            }),
+            httpAuthorization: { _tag: "Bearer", token: "remote-token" },
+          },
+          THREAD_ID,
+        );
+        expect(authorizations).toEqual(["Bearer refreshed", "Bearer remote-token"]);
+      }).pipe(
+        Effect.provide(
+          Layer.provide(BoundedThreadSnapshotHttp.layer, RpcHttp.layerRemoteHttpClient(fetchFn)),
+        ),
+        Effect.provideService(PrimaryEnvironmentAuth, {
+          bearerToken: Effect.succeedSome("refreshed"),
+        }),
+      );
+    },
+  );
+
   it.effect.each([
     ["an older server that ignores the opt-in", () => boundedBody(false)],
     ["a server that sends compact turnItems", () => boundedBody(true)],

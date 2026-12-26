@@ -1736,7 +1736,10 @@ function ChatsContent() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: inSidebar ? theme.drawer : theme.screen }}>
+    <View
+      layout={{ flex: 1 }}
+      style={{ background: inSidebar ? theme.sidebarCanvas : theme.canvas }}
+    >
       <NavigationBar
         title={{
           text: "Cadre",
@@ -1780,8 +1783,16 @@ function ChatsContent() {
         chatsList
       ) : (
         <HomeEmptyState
-          title={emptyState.title}
-          detail={emptyState.detail}
+          title={
+            emptyState.showsAddEnvironment && !workspaceState.hasConnections
+              ? m(msg("Get started with Cadre"))
+              : emptyState.title
+          }
+          detail={
+            emptyState.showsAddEnvironment && !workspaceState.hasConnections
+              ? m(msg("Pair with a QR code or address"))
+              : emptyState.detail
+          }
           loading={emptyState.loading}
           sidebarPane={inSidebar}
           {...(emptyState.showsAddEnvironment
@@ -1792,7 +1803,7 @@ function ChatsContent() {
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-          style={{ background: inSidebar ? theme.drawer : theme.screen }}
+          style={{ background: inSidebar ? theme.sidebarCanvas : theme.canvas }}
         >
           <ThreadSearchRecents
             searches={searchHistory}

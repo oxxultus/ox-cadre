@@ -3,6 +3,7 @@ pub(crate) mod generators;
 mod keybindings;
 pub(crate) mod pasted;
 mod suggestions;
+pub(crate) use suggestions::Suggestion;
 mod telemetry;
 #[cfg(windows)]
 mod windows;
@@ -130,6 +131,7 @@ fn valid(k: &str, v: &Value, project: bool) -> bool {
         | "sourceControlWriterModelSelection"
         | "speechPostProcessingModelSelection"
         | "reviewGuideModelSelection" => v.is_null() || model(v),
+        "promptSuggestionModelSelection" if !project => v.is_null() || model(v),
         "textGenerationModelSelection" => model(v),
         "defaultRuntimeMode" => v
             .as_str()
@@ -222,7 +224,15 @@ fn valid(k: &str, v: &Value, project: bool) -> bool {
 fn patch(base: &Value, update: &Value) -> Result<Value> {
     let mut result = base.clone();
     for (k, v) in update.as_object().context("Invalid settings")? {
-        if k == "storageCleanup" {
+        if k == "revokeCodexMcpToolApprovals" {
+            let revoked = v.as_array().context("Invalid tool revocation")?;
+            if let Some(grants) = result
+                .get_mut("codexMcpToolApprovals")
+                .and_then(Value::as_array_mut)
+            {
+                grants.retain(|grant| !revoked.contains(grant));
+            }
+        } else if k == "storageCleanup" {
             for (key, value) in v.as_object().context("Invalid cleanup preferences")? {
                 ensure!(
                     match key.as_str() {
@@ -295,10 +305,16 @@ impl Settings {
         let instances = raw
             .as_object_mut()
             .and_then(|o| o.remove("providerInstances"));
+        let grants = raw
+            .as_object_mut()
+            .and_then(|o| o.remove("codexMcpToolApprovals"));
         let mut preferences = patch(
             &json!({"defaultRuntimeMode":"approval-required","promptSuggestionsEnabled":true}),
             &raw,
         )?;
+        if let Some(grants) = grants.filter(Value::is_array) {
+            preferences["codexMcpToolApprovals"] = grants;
+        }
         if let Some(instances) = instances {
             for record in instances
                 .as_object()
@@ -384,7 +400,10 @@ impl Settings {
             let enabled = next["enablePreviewTunnel"] != false;
             tx.send_if_modified(|v| std::mem::replace(v, enabled) != enabled);
         }
-        if next["promptSuggestionsEnabled"] == false {
+        if next["promptSuggestionsEnabled"] == false
+            || next["promptSuggestionModelSelection"]
+                != state.preferences["promptSuggestionModelSelection"]
+        {
             state.suggestions.clear();
         }
         state.preferences = next;
@@ -482,19 +501,14 @@ impl Settings {
         .unwrap_or(Value::Null)
     }
 
-    pub(crate) fn thread_title(&self, project: &str, fallback: &Value) -> (Value, String) {
+    pub(crate) fn thread_title(&self, project: &str) -> (Option<Value>, String) {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let root = &state.preferences;
         let local = &root["projectSettingsOverrides"][project];
         let setting = |k: &str| local.get(k).unwrap_or(&root[k]);
         let configured = setting("textGenerationModelSelection");
-        let model = if configured.is_object() {
-            configured
-        } else {
-            fallback
-        };
         (
-            model.clone(),
+            configured.is_object().then(|| configured.clone()),
             setting("threadTitleInstructions")
                 .as_str()
                 .unwrap_or_default()
@@ -609,6 +623,38 @@ impl Settings {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).devices =
             Some((enabled, onboarded, agent));
         self.notify();
+    }
+
+    pub(crate) fn allows_tool(&self, grant: &Value) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            state.preferences["codexMcpToolApprovals"]
+                .as_array()
+                .is_some_and(|grants| grants.contains(grant))
+        })
+    }
+
+    pub(crate) fn remember_tool(&self, grant: Value) -> Result<()> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Preferences unavailable"))?;
+        let mut next = state.preferences.clone();
+        let grants = next
+            .as_object_mut()
+            .context("Invalid preferences")?
+            .entry("codexMcpToolApprovals")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .context("Invalid project approvals")?;
+        if grants.contains(&grant) {
+            return Ok(());
+        }
+        grants.push(grant);
+        generators::save_preferences(&self.dir, &next)?;
+        self.apply_preferences(&mut state, next);
+        drop(state);
+        self.notify();
+        Ok(())
     }
 
     fn public(&self, state: &Snapshot) -> Value {
@@ -981,4 +1027,39 @@ impl Settings {
         }
         Ok(result)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn project_approval_survives_restart_and_can_be_revoked() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let settings = Settings::open(dir.path(), None, false)?;
+    let grant =
+        json!({"projectId":"one","instanceId":"codex","server":"t3-code","tool":"preview_open"});
+    assert!(
+        settings
+            .execute(
+                "server.updateSettings",
+                &json!({"patch":{"codexMcpToolApprovals":[grant]}})
+            )
+            .is_err()
+    );
+    settings.remember_tool(grant.clone())?;
+    settings.remember_tool(grant.clone())?;
+    drop(settings);
+    let settings = Settings::open(dir.path(), None, false)?;
+    assert!(settings.allows_tool(&grant));
+    let mut other = grant.clone();
+    other["projectId"] = json!("two");
+    assert!(!settings.allows_tool(&other));
+    assert_eq!(
+        settings.execute("server.getSettings", &json!({}))?["codexMcpToolApprovals"],
+        json!([grant])
+    );
+    settings.execute(
+        "server.updateSettings",
+        &json!({"patch":{"revokeCodexMcpToolApprovals":[grant]}}),
+    )?;
+    assert!(!Settings::open(dir.path(), None, false)?.allows_tool(&grant));
+    Ok(())
 }

@@ -859,6 +859,58 @@ function ThreadSettingsOptionsItem(props: {
                   session.displayedModelSelection,
                   session.reportedModelSelection,
                 );
+            if (descriptor.id === "serviceTier" && descriptor.options.length === 2) {
+              return (
+                <View
+                  key={descriptor.id}
+                  className="min-h-[56px] flex-row items-center justify-between gap-2 px-4 py-2"
+                >
+                  <Text className="shrink text-base text-foreground">{gt`Speed`}</Text>
+                  <View
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel={gt`Speed`}
+                    className="flex-row rounded-xl bg-foreground/[0.06] p-1"
+                  >
+                    {selectableChoices(descriptor).map((choice) => {
+                      const active = choice.id === selected;
+                      return (
+                        <Pressable
+                          key={choice.id}
+                          accessibilityRole="radio"
+                          accessibilityLabel={choice.label}
+                          accessibilityState={{ checked: active }}
+                          className={cn(
+                            "min-h-[36px] flex-row items-center justify-center gap-1 rounded-lg px-3 active:opacity-60",
+                            active && "bg-grouped-card",
+                          )}
+                          onPress={() => session.applyOptionChange(descriptor.id, choice.id)}
+                        >
+                          {choice.id === "priority" || choice.id === "fast" ? (
+                            <SymbolView
+                              name={{ ios: "bolt.fill", android: "bolt" }}
+                              size={14}
+                              tintColorClassName={
+                                active ? "accent-foreground" : "accent-foreground-muted"
+                              }
+                              type="monochrome"
+                            />
+                          ) : null}
+                          <Text
+                            className={
+                              active
+                                ? "text-sm font-t3-semibold text-foreground"
+                                : "text-sm text-foreground-muted"
+                            }
+                          >
+                            {choice.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            }
             return (
               <Animated.View
                 key={descriptor.id}

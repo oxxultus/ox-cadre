@@ -64,7 +64,6 @@ export const IssueListRow = memo(function IssueListRow(props: {
         className={cn(
           "flex-row gap-3 overflow-hidden",
           !props.sidebar && "px-4 active:bg-row-hover",
-          props.sidebar && "bg-drawer",
           props.sidebar && !props.selected && "active:bg-thread-hover",
           props.selected && "bg-thread-selected",
         )}

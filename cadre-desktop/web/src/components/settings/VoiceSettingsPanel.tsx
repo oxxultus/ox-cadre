@@ -537,7 +537,7 @@ function DeviceEditorLock({ children }: { children: ReactNode }) {
 }
 
 /** Vocabulary stored on the environment with the project, read by everyone who dictates there. */
-function ProjectDictionaryRow() {
+export function ProjectDictionaryRow() {
   const setting = useSearchableSetting();
   const gt = useGT();
   const scope = useOptionalSettingsScope();
@@ -631,7 +631,7 @@ function CleanupModelRow() {
       settingKeys={["speechPostProcessingModelSelection"]}
       {...setting("speech-post-processing-model")}
       title={gt`Cleanup model`}
-      description={gt`Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.`}
+      description={gt`Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the chat title model configured for this environment.`}
       control={
         connectedEnvironments.length === 0 ? (
           <span className="text-sm text-muted-foreground">

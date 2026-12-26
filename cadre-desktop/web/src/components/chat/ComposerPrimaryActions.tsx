@@ -3,6 +3,7 @@ import {
   useEffect,
   useImperativeHandle,
   useState,
+  type MouseEvent,
   type MouseEventHandler,
   type PointerEventHandler,
   type ReactNode,
@@ -67,7 +68,7 @@ interface ComposerPrimaryActionsProps {
   canResume?: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
-  onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
+  onSubmitMessage?: (event: MouseEvent<HTMLButtonElement>, alternate?: boolean) => void;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
@@ -505,11 +506,21 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
+  const showBothActions =
+    isRunning &&
+    canSteer &&
+    hasSendableContent &&
+    !isEditingQueuedMessage &&
+    !compactsBeforeSend &&
+    onSubmitMessage !== undefined;
+  const alternateLabel = isQueuing ? gt`Steer message` : gt`Queue message`;
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
       className={cn(
         "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+        showBothActions &&
+          "@min-[460px]/composer-surface:w-auto @min-[460px]/composer-surface:gap-1.5 @min-[460px]/composer-surface:px-3",
         stageBackdropVariant
           ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
           : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
@@ -563,14 +574,52 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           />
         </svg>
       )}
+      {showBothActions && !isBusyOrHeld ? (
+        <span className="hidden text-xs font-medium @min-[460px]/composer-surface:inline">
+          {isQueuing ? gt`Queue` : gt`Steer`}
+        </span>
+      ) : null}
     </button>
   );
 
   const submit = (
-    <Tooltip key="submit">
-      <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
-      <TooltipPopup>{submitTooltip}</TooltipPopup>
-    </Tooltip>
+    <>
+      {showBothActions ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={alternateLabel}
+                className="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-foreground/6 px-2 text-xs font-medium hover:bg-foreground/12 disabled:pointer-events-none disabled:opacity-50 @min-[460px]/composer-surface:px-3"
+                {...pointerFocusProps}
+                disabled={
+                  isBusyOrHeld ||
+                  isSendDisabled ||
+                  isEnvironmentUnavailable ||
+                  stopPhase === "landed"
+                }
+                onClick={(event) => onSubmitMessage(event, !(pointer ?? keyboard))}
+              />
+            }
+          >
+            {!isQueuing ? (
+              <ListPlusIcon className="size-4" aria-hidden="true" />
+            ) : (
+              <CornerUpRightIcon className="size-4" aria-hidden="true" />
+            )}
+            <span className="hidden @min-[460px]/composer-surface:inline">
+              {isQueuing ? gt`Steer` : gt`Queue`}
+            </span>
+          </TooltipTrigger>
+          <TooltipPopup>{submitStatus ?? alternateLabel}</TooltipPopup>
+        </Tooltip>
+      ) : null}
+      <Tooltip key="submit">
+        <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
+        <TooltipPopup>{submitTooltip}</TooltipPopup>
+      </Tooltip>
+    </>
   );
   if (compactTokens === null || hideCompactToggle) {
     return withStopButton(

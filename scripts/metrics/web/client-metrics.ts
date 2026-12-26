@@ -333,7 +333,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
       }),
     ),
   );
-  yield* fs.exists(path.join(baseDir, "rust-preview/server-runtime.json")).pipe(
+  yield* fs.exists(path.join(baseDir, "data/server-runtime.json")).pipe(
     Effect.filterOrFail((recorded) => recorded),
     Effect.retry({ schedule: Schedule.spaced(Duration.millis(100)), times: 3_000 }),
     Effect.mapError(

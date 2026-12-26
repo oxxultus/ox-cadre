@@ -7,6 +7,7 @@ import { fromLenientJson } from "./schemaJson.ts";
 /** The desktop app keeps its client settings in this file in its state directory. */
 export const CLIENT_SETTINGS_FILE_NAME = "client-settings.json";
 
+const isSettingsRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
 const decodeClientSettingsDocument = Schema.decodeEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
 );
@@ -16,7 +17,15 @@ const decodeClientSettingsValue = Schema.decodeUnknownEffect(ClientSettingsSchem
 export const decodeClientSettingsJson = Effect.fnUntraced(function* (raw: string) {
   const document = yield* decodeClientSettingsDocument(raw);
   // Select the shape before validation so invalid legacy settings cannot become defaults.
-  return yield* decodeClientSettingsValue(
-    Object.hasOwn(document, "settings") ? document.settings : document,
-  );
+  const settings = Object.hasOwn(document, "settings") ? document.settings : document;
+  // Cadre previously persisted zero even when the animation slider had never been touched.
+  if (
+    isSettingsRecord(settings) &&
+    settings.cadreMotionVersion === undefined &&
+    settings.panelAnimationDurationMs === 0
+  ) {
+    const { panelAnimationDurationMs: _, ...legacy } = settings;
+    return yield* decodeClientSettingsValue(legacy);
+  }
+  return yield* decodeClientSettingsValue(settings);
 });

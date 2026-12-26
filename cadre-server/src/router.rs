@@ -39,6 +39,8 @@ pub(super) fn routes(
     public: Option<String>,
     private: Option<Ipv4Addr>,
 ) -> Router {
+    use tower_http::compression::{CompressionLayer, CompressionLevel};
+    let compression = CompressionLayer::new().quality(CompressionLevel::Fastest);
     let proxied = public.is_some();
     let (authority, mut origins) = if let Some(origin) = public {
         (
@@ -138,7 +140,7 @@ pub(super) fn routes(
         .route("/api/links/thread/history", get(peers::thread::history))
         .route(
             "/api/orchestration/threads/{thread_id}/history",
-            get(rpc::history),
+            get(rpc::history).layer(compression.clone()),
         )
         .route("/api/links/thread/item", get(peers::thread::item))
         .route("/api/links/handoff/projects", get(peers::handoff::projects))
@@ -208,11 +210,14 @@ pub(super) fn routes(
         .route("/api/projects", get(rpc::projects))
         .route("/api/pull-requests/diff", post(git::pull_request_diff))
         .route("/api/projects/mutate", post(rpc::mutate_project))
-        .route("/api/orchestration/shell", get(rpc::shell))
+        .route(
+            "/api/orchestration/shell",
+            get(rpc::shell).layer(compression.clone()),
+        )
         .route("/api/orchestration/threads/{thread_id}", get(rpc::thread))
         .route(
             "/api/orchestration/threads/{thread_id}/bounded",
-            get(rpc::bounded),
+            get(rpc::bounded).layer(compression.clone()),
         )
         .route(
             "/api/orchestration/threads/{thread_id}/transcript",
@@ -233,6 +238,7 @@ pub(super) fn routes(
         .layer(middleware::from_fn(
             move |mut request: Request, next: Next| {
                 let originless = !request.headers().contains_key(header::ORIGIN);
+                let media_viewer = preview::stream::mobile_upgrade(&request);
                 let headers = request.headers();
                 let host = headers.get_all(header::HOST).iter();
                 let origin = headers.get_all(header::ORIGIN).iter();
@@ -254,6 +260,7 @@ pub(super) fn routes(
                                         == Some(name)
                             })
                             && (originless
+                                || media_viewer
                                 || headers
                                     .get_all(header::ORIGIN)
                                     .iter()
@@ -270,6 +277,7 @@ pub(super) fn routes(
                         .map(|h| h.as_bytes())
                         .eq([authority.as_bytes()])
                         && (originless
+                            || media_viewer
                             || headers
                                 .get_all(header::ORIGIN)
                                 .iter()
@@ -282,6 +290,7 @@ pub(super) fn routes(
                     || from_dev
                     || host.map(|v| v.as_bytes()).eq([authority.as_bytes()])
                         && (originless
+                            || media_viewer
                             || origin.count() == 1
                                 && headers
                                     .get(header::ORIGIN)

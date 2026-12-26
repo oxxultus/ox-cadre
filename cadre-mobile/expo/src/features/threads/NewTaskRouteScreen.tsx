@@ -398,9 +398,12 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         >
           {scratchOption !== null && listScopes.length > 0 ? (
             Platform.OS === "android" ? (
-              <View collapsable={false} className="overflow-hidden rounded-[28px] bg-grouped-card">
+              <View
+                collapsable={false}
+                className="overflow-hidden rounded-[28px] border border-composer-border bg-glass-surface"
+              >
                 <NavigationRow
-                  className="bg-grouped-card"
+                  className="bg-transparent"
                   title={gt`No project`}
                   subtitle={gt`Start a task without a project`}
                   disabled={!canStartScratch}
@@ -416,14 +419,17 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 />
               </View>
             ) : (
-              <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
+              <View
+                collapsable={false}
+                className="overflow-hidden rounded-[24px] border border-composer-border bg-glass-surface"
+              >
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt`No project`}
                   disabled={!canStartScratch}
                   onPress={() => void startScratch()}
                   className={cn(
-                    "flex-row items-center gap-3 bg-grouped-card px-4 py-3.5",
+                    "flex-row items-center gap-3 px-4 py-3.5",
                     !canStartScratch && "opacity-45",
                   )}
                 >
@@ -458,7 +464,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               collapsable={false}
               className={cn(
                 "items-center gap-3 px-6 py-8",
-                Platform.OS !== "android" && "rounded-[24px] bg-grouped-card",
+                Platform.OS !== "android" &&
+                  "rounded-[24px] border border-composer-border bg-glass-surface",
               )}
             >
               {projectEmptyState.loading ? (
@@ -538,8 +545,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               collapsable={false}
               className={
                 Platform.OS === "android"
-                  ? "overflow-hidden rounded-[28px] bg-grouped-card"
-                  : "overflow-hidden rounded-[24px] bg-grouped-card"
+                  ? "overflow-hidden rounded-[28px] border border-composer-border bg-glass-surface"
+                  : "overflow-hidden rounded-[24px] border border-composer-border bg-glass-surface"
               }
             >
               {visibleScopes.map((scope, scopeIndex) => {
@@ -552,7 +559,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 if (Platform.OS === "android") {
                   return (
                     <NavigationRow
-                      className="bg-grouped-card"
+                      className="bg-transparent"
                       key={scope.key}
                       title={scope.title}
                       subtitle={
@@ -596,7 +603,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       accessibilityLabel={scope.title}
                       disabled={reservedDestinationProject !== null}
                       onPress={() => chooseProject(selectionTarget)}
-                      className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5"
+                      className="flex-row items-center gap-3 px-4 py-3.5"
                     >
                       <View className="h-7 w-7 items-center justify-center">
                         <ProjectFavicon

@@ -1,0 +1,47 @@
+[data-tool-import-indicator]:dir(rtl) {
+  scale: -1 1;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-tool-import-indicator] {
+    transition: transform 270ms cubic-bezier(0.22, 0.88, 0.26, 1.12);
+  }
+  [data-tool-import-mark] {
+    transition:
+      border-radius 180ms ease,
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  [data-tool-import-mark] > svg {
+    animation: cadre-mark-in 220ms cubic-bezier(0.2, 0.84, 0.25, 1.35);
+  }
+  [data-tool-import-rows] > :nth-child(-n + 6) {
+    animation: cadre-row-in 195ms ease-out backwards;
+  }
+  [data-tool-import-rows] > :nth-child(2) {
+    animation-delay: 22ms;
+  }
+  [data-tool-import-rows] > :nth-child(3) {
+    animation-delay: 44ms;
+  }
+  [data-tool-import-rows] > :nth-child(4) {
+    animation-delay: 66ms;
+  }
+  [data-tool-import-rows] > :nth-child(5) {
+    animation-delay: 88ms;
+  }
+  [data-tool-import-rows] > :nth-child(6) {
+    animation-delay: 110ms;
+  }
+}
+@keyframes cadre-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes cadre-mark-in {
+  from {
+    transform: scale(0.78);
+  }
+}

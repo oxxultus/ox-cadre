@@ -1,3 +1,6 @@
+import { WorkspaceCardRow } from "../layout/workspace/WorkspaceCardRow";
+import { WorkspaceHeading } from "../layout/workspace/WorkspaceHeading";
+import { useCadreCanvas } from "../../components/ui/useCadreSurface";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import {
@@ -275,6 +278,7 @@ export function IssuesScreen(
 
   const paneRole = usePaneRole();
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
+  const canvas = useCadreCanvas(sidebar);
   const selectedKey = props.selectedIssueKey ?? primaryColumn?.selectedIssueKey;
   const selectDetail = useSelectWorkspaceDetail();
   const selectIssue = (item: EnvironmentIssueEntry) => {
@@ -395,11 +399,11 @@ export function IssuesScreen(
       : null;
 
   const content = (
-    <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+    <View className="flex-1" style={canvas}>
       <LegendList
         ref={listRef}
         data={entries}
-        extraData={selectedKey}
+        extraData={`${selectedKey}:${entries.length}`}
         keyExtractor={rowKey}
         estimatedItemSize={84}
         drawDistance={1_000}
@@ -433,18 +437,21 @@ export function IssuesScreen(
         }}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => (
-          <IssueListRow
-            item={item}
-            onSelect={selectIssue}
-            selected={isSelectedIssueRow(selectedKey, item)}
-            sidebar={sidebar}
-          />
+        renderItem={({ item, index }) => (
+          <WorkspaceCardRow plain={sidebar} first={index === 0} last={index === entries.length - 1}>
+            <IssueListRow
+              item={item}
+              onSelect={selectIssue}
+              selected={isSelectedIssueRow(selectedKey, item)}
+              sidebar={sidebar}
+            />
+          </WorkspaceCardRow>
         )}
         // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
           <>
+            <WorkspaceHeading tab="issues" />
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}

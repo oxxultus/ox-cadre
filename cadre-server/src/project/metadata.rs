@@ -1,36 +1,41 @@
 use super::*;
 use unicode_segmentation::UnicodeSegmentation;
 
+pub(crate) fn validate_color(color: &str) -> Result<()> {
+    ensure!(
+        matches!(
+            color,
+            "gray"
+                | "red"
+                | "orange"
+                | "amber"
+                | "yellow"
+                | "lime"
+                | "green"
+                | "emerald"
+                | "teal"
+                | "cyan"
+                | "sky"
+                | "blue"
+                | "indigo"
+                | "violet"
+                | "purple"
+                | "fuchsia"
+                | "pink"
+                | "rose"
+        ),
+        "Unknown color"
+    );
+    Ok(())
+}
+
 fn icon(value: &Value) -> Result<()> {
     if value.is_null() {
         return Ok(());
     }
     let kind = required(value, "kind")?;
     if kind != "emoji" {
-        ensure!(
-            matches!(
-                required(value, "color")?,
-                "gray"
-                    | "red"
-                    | "orange"
-                    | "amber"
-                    | "yellow"
-                    | "lime"
-                    | "green"
-                    | "emerald"
-                    | "teal"
-                    | "cyan"
-                    | "sky"
-                    | "blue"
-                    | "indigo"
-                    | "violet"
-                    | "purple"
-                    | "fuchsia"
-                    | "pink"
-                    | "rose"
-            ),
-            "Unknown icon color"
-        );
+        validate_color(required(value, "color")?)?;
     }
     match kind {
         "lucide" => {

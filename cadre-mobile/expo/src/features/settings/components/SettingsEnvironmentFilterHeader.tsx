@@ -6,7 +6,7 @@ import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../../components/EnvironmentMach
 import { useSettingsEnvironmentFilter } from "../settings-environment-filter";
 
 /** The settings scope filter, as an `AppBar` menu. */
-export function useSettingsEnvironmentMenu(): AppBarMenu {
+export function useSettingsEnvironmentMenu({ projects = false } = {}): AppBarMenu {
   const gt = useGT();
   const {
     availableTargets,
@@ -19,9 +19,9 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
     selectProject,
   } = useSettingsEnvironmentFilter();
   return {
-    title: gt`Filter settings environments and projects`,
+    title: projects ? gt`Filter settings environments and projects` : gt`Environment`,
     icon:
-      selectedIds === null && selectedProjectKey === null
+      selectedIds === null && (!projects || selectedProjectKey === null)
         ? "line.3.horizontal.decrease"
         : "line.3.horizontal.decrease.circle.fill",
     items: [
@@ -54,26 +54,30 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
           })),
         ],
       },
-      {
-        id: "projects",
-        title:
-          selectableProjectGroups.find((group) => group.key === selectedProjectKey)?.label ??
-          (selectedProjectKey === null ? gt`All projects` : gt`Unavailable project`),
-        items: [
-          {
-            id: "project:all",
-            title: gt`All projects`,
-            selected: selectedProjectKey === null,
-            onPress: () => selectProject(null),
-          },
-          ...selectableProjectGroups.map((group) => ({
-            id: `project:${group.key}`,
-            title: group.archived ? gt`${{ project: group.label }} · Archived` : group.label,
-            selected: selectedProjectKey === group.key,
-            onPress: () => selectProject(group.key),
-          })),
-        ],
-      },
+      ...(projects
+        ? [
+            {
+              id: "projects",
+              title:
+                selectableProjectGroups.find((group) => group.key === selectedProjectKey)?.label ??
+                (selectedProjectKey === null ? gt`All projects` : gt`Unavailable project`),
+              items: [
+                {
+                  id: "project:all",
+                  title: gt`All projects`,
+                  selected: selectedProjectKey === null,
+                  onPress: () => selectProject(null),
+                },
+                ...selectableProjectGroups.map((group) => ({
+                  id: `project:${group.key}`,
+                  title: group.archived ? gt`${{ project: group.label }} · Archived` : group.label,
+                  selected: selectedProjectKey === group.key,
+                  onPress: () => selectProject(group.key),
+                })),
+              ],
+            },
+          ]
+        : []),
     ],
   };
 }

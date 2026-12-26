@@ -435,6 +435,22 @@ export function isTailscaleHttpsEndpoint(endpoint: AdvertisedEndpoint): boolean 
   return endpoint.id.startsWith("tailscale-magicdns:");
 }
 
+/** Do not silently replace an encrypted QR with a LAN URL while Serve is starting or offline. */
+export function desktopPhoneEndpoints<
+  T extends Pick<AdvertisedEndpoint, "id" | "httpBaseUrl" | "status" | "reachability">,
+>(candidates: readonly T[], liveOrigins: ReadonlySet<string>, httpsOnly: boolean): T[] {
+  return candidates.filter(
+    (endpoint) =>
+      endpoint.status === "available" &&
+      endpoint.reachability !== "loopback" &&
+      liveOrigins.has(endpoint.httpBaseUrl.replace(/\/$/u, "")) &&
+      (httpsOnly
+        ? endpoint.id.startsWith("tailscale-magicdns:") &&
+          endpoint.httpBaseUrl.startsWith("https://")
+        : endpoint.id.startsWith("desktop-lan:") || endpoint.id.startsWith("tailscale-ip:")),
+  );
+}
+
 export function endpointDefaultPreferenceKey(endpoint: AdvertisedEndpoint): string {
   if (endpoint.id.startsWith("desktop-loopback:")) {
     return "desktop-core:loopback:http";

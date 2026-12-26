@@ -43,13 +43,16 @@ import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-en
 
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
-  const environmentMenu = useSettingsEnvironmentMenu();
-  const { selectedTargets, configPending } = useSettingsEnvironmentFilter();
+  const environmentMenu = useSettingsEnvironmentMenu({ projects: false });
+  const { availableTargets, selectedTargets, configPending } = useSettingsEnvironmentFilter();
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const insets = useSafeAreaInsets();
   return (
-    <SettingsScreen title={gt`Providers`} menus={[environmentMenu]}>
+    <SettingsScreen
+      title={gt`Providers`}
+      menus={availableTargets.length > 1 || selectedTargets.length === 0 ? [environmentMenu] : []}
+    >
       <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"

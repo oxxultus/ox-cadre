@@ -95,9 +95,9 @@ export function GroupedSection(props: {
         </Text>
       )}
       <View
-        layout={{ overflow: "hidden" }}
+        layout={{ overflow: "hidden", borderWidth: 1 }}
         style={{
-          background: theme.groupedCard,
+          ...theme.panel,
           cornerRadius: Platform.OS === "android" ? 28 : 24,
         }}
       >

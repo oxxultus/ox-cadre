@@ -5,6 +5,7 @@ import type {
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
+import { isTailnetHost } from "@t3tools/shared/hostClassification";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -154,7 +155,28 @@ const preparePairingRegistration = Effect.fn(
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: target.httpBaseUrl,
-  }).pipe(Effect.mapError(mapRemoteEnvironmentError));
+  }).pipe(
+    Effect.mapError((error) => {
+      const failure = mapRemoteEnvironmentError(error);
+      if (
+        failure._tag === "ConnectionTransientError" &&
+        (failure.reason === "network" || failure.reason === "timeout") &&
+        isTailnetHost(new URL(target.httpBaseUrl).hostname)
+      ) {
+        return new ConnectionTransientError({
+          reason: failure.reason,
+          ...(failure.hop ? { hop: failure.hop } : {}),
+          ...(failure.via ? { via: failure.via } : {}),
+          ...translatableDetail(
+            msg(
+              "Cannot reach Cadre. Check that both devices are connected to the same Tailscale network and Cadre is open on your computer, then scan the QR code again.",
+            ),
+          ),
+        });
+      }
+      return failure;
+    }),
+  );
   // Checked before redeeming the one-time code, so a wrong link is not spent.
   if (
     input.expectedEnvironmentId !== undefined &&

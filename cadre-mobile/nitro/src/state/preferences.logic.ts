@@ -287,6 +287,8 @@ const Preferences = Schema.Struct({
   threadListSettledShelfExpanded: Schema.Boolean,
   /** Accounts that chose "Don't show this again" on the post-sign-in Cadre Connect sheet. */
   connectOnboardingOptOutAccounts: Schema.Array(Schema.String),
+  /** The chosen question kind filter on the Workflows Needs-you tab. */
+  workflowQuestionKind: Schema.NullOr(Schema.String),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
   /** Per-environment watermark of Cadre Connect devices already noticed on this phone. */
@@ -349,6 +351,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadListSnoozedShelfExpanded: false,
   threadListSettledShelfExpanded: false,
   connectOnboardingOptOutAccounts: [],
+  workflowQuestionKind: null,
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
   microphones: [],
@@ -554,6 +557,8 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.connectOnboardingOptOutAccounts,
       DEFAULT_PREFERENCES.connectOnboardingOptOutAccounts,
     ),
+    workflowQuestionKind:
+      typeof record.workflowQuestionKind === "string" ? record.workflowQuestionKind : null,
     hostPressureDismissals:
       Array.isArray(record.hostPressureDismissals) && record.hostPressureDismissals.length > 0
         ? record.hostPressureDismissals.filter(cachedSchemaIs(HostPressureDismissal))

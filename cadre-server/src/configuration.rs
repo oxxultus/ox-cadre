@@ -43,14 +43,14 @@ pub(super) fn config(dir: &Path, editable: bool) -> Result<Value> {
     };
     Ok(json!({
         "environment": {
-            "environmentId":environment_id(dir,editable)?, "label":if editable {"Cadre Rust Workspace"} else {"Cadre Rust Preview"},
+            "environmentId":environment_id(dir,editable)?, "label":"Cadre",
             "serverVersion":env!("CARGO_PKG_VERSION"), "orchestrationProtocolVersion":PROTOCOL,
             "platform":{"os":os,"arch":arch},
             "capabilities":{"repositoryIdentity":false, "connectionProbe":true, "accessTokenRenewal":true}
         },
-        "cwd":dir, "keybindingsConfigPath":dir.join("keybindings.json"),
+        "cwd":dir.parent().context("Missing Cadre home")?, "keybindingsConfigPath":dir.join("keybindings.json"),
         "keybindings":[], "issues":[], "providers":[], "availableEditors":[],
-        "observability":{"logsDirectoryPath":dir.join("logs"),"localTracingEnabled":false,
+        "observability":{"logsDirectoryPath":dir.with_file_name("logs"),"localTracingEnabled":false,
             "otlpTracesEnabled":false,"otlpMetricsEnabled":false,"otlpLogsEnabled":false},
         "settings":{}, "threadLinkMetadata":true
     }))
@@ -71,7 +71,6 @@ pub(super) fn advertise_editing(
         "threadPinReorder",
         "threadActiveReorder",
         "threadVisitedTracking",
-        "threadGroups",
         "threadWorkspaceMoves",
         "threadProjectFromScratch",
         "projectOrganization",

@@ -474,7 +474,10 @@ export function PullRequestsScreen() {
   return (
     <FiltersBarContext.Provider value={filtersNode}>
       <LoadMoreContext.Provider value={loadMoreContext}>
-        <View layout={{ flex: 1 }} style={{ background: inSidebar ? theme.drawer : theme.screen }}>
+        <View
+          layout={{ flex: 1 }}
+          style={{ background: inSidebar ? theme.sidebarCanvas : theme.canvas }}
+        >
           <NavigationBar
             title={forgeTitle}
             railCompose

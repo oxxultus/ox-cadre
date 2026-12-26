@@ -1,5 +1,3 @@
-import { HistoryNavigationButton } from "../sidebar/SidebarChrome";
-import { isElectron } from "../../env";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -308,12 +306,6 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      {isElectron ? (
-        <div className="hidden shrink-0 items-center border-e pe-3 md:flex">
-          <HistoryNavigationButton direction="back" onBackdrop={false} />
-          <HistoryNavigationButton direction="forward" onBackdrop={false} />
-        </div>
-      ) : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"

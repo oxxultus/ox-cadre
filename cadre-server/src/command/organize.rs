@@ -2,8 +2,6 @@
 //! Visits, tags and ordering must not promote a thread by changing its activity time.
 use super::*;
 use chrono::{DateTime, TimeDelta};
-use regex::Regex;
-use std::sync::LazyLock;
 
 fn timestamp(value: &Value) -> Result<DateTime<Utc>> {
     Ok(DateTime::parse_from_rfc3339(value.as_str().context("Expected timestamp")?)?.to_utc())
@@ -15,74 +13,6 @@ fn wire(at: DateTime<Utc>) -> Value {
 
 fn label(text: &str, max: usize) -> bool {
     text.encode_utf16().count() <= max && !text.chars().any(char::is_control)
-}
-
-pub(super) fn validate_group(group: &Value) -> Result<()> {
-    let id = required(group, "id")?;
-    ensure!(
-        id.len() <= 64
-            && id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-            && label(required(group, "name")?, 80)
-            && group
-                .as_object()
-                .unwrap()
-                .keys()
-                .all(|k| matches!(k.as_str(), "id" | "name" | "icon")),
-        "Invalid group"
-    );
-    let Some(icon) = group.get("icon") else {
-        return Ok(());
-    };
-    let kind = required(icon, "kind")?;
-    static LUCIDE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("^[a-z0-9]+(-[a-z0-9]+)*$").unwrap());
-    static MONOGRAM: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}][\p{L}\p{N}\p{M}\x{200c}\x{200d}]*$").unwrap());
-    if kind == "emoji" {
-        ensure!(
-            label(required(icon, "emoji")?, 32) && icon.as_object().unwrap().len() == 2,
-            "Invalid emoji"
-        );
-        return Ok(());
-    }
-    ensure!(
-        icon.as_object().unwrap().len() == 3
-            && matches!(
-                required(icon, "color")?,
-                "gray"
-                    | "red"
-                    | "orange"
-                    | "amber"
-                    | "yellow"
-                    | "lime"
-                    | "green"
-                    | "emerald"
-                    | "teal"
-                    | "cyan"
-                    | "sky"
-                    | "blue"
-                    | "indigo"
-                    | "violet"
-                    | "purple"
-                    | "fuchsia"
-                    | "pink"
-                    | "rose"
-            ),
-        "Invalid icon color"
-    );
-    let (field, limit, pattern) = match kind {
-        "lucide" => ("name", 64, &LUCIDE),
-        "monogram" => ("text", 32, &MONOGRAM),
-        _ => anyhow::bail!("Unsupported icon"),
-    };
-    let text = required(icon, field)?;
-    ensure!(
-        label(text, limit) && pattern.is_match(text),
-        "Invalid group icon"
-    );
-    Ok(())
 }
 
 fn opens(old: &Value, now: i64, query: &str) -> Value {
@@ -140,16 +70,30 @@ fn wake(thread: &mut Value, now: &str) {
     thread["snoozedAt"] = Value::Null;
 }
 
-fn settle(db: &Connection, input: &Value, thread: &mut Value, now: &str) -> Result<()> {
+fn archive(db: &Connection, input: &Value, thread: &mut Value, now: &str) -> Result<()> {
     allow_only(input, &["expectedLatestRunId", "settledAt"])?;
     let id = required(thread, "id")?;
     ensure_idle(db, id)?;
     ensure_no_open_tasks(db, id)?;
     ensure!(
-        thread["pullRequests"]
-            .as_array()
-            .is_none_or(|links| links.iter().all(|link| link["watch"].is_null())),
-        "A watch must be stopped first"
+        thread["guestShare"].is_null()
+            && thread["pullRequests"]
+                .as_array()
+                .is_none_or(|links| links.iter().all(|link| {
+                    link["watch"].is_null()
+                        && matches!(
+                            link["snapshot"]["state"].as_str(),
+                            Some("merged" | "closed")
+                        )
+                }))
+            && (thread["linkedPullRequest"].is_null()
+                || matches!(
+                    thread["linkedPullRequest"]["state"].as_str(),
+                    Some("merged" | "closed")
+                ))
+            && (thread["lineage"]["parentThreadId"].is_null()
+                || thread["lineage"]["relationshipToParent"] == "fork"),
+        "Thread cannot be archived here"
     );
     if input.get("expectedLatestRunId").is_some() {
         let latest:Option<String>=db.query_row("SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id=?1 ORDER BY ordinal DESC LIMIT 1",[id],|row|row.get(0)).optional()?;
@@ -164,16 +108,16 @@ fn settle(db: &Connection, input: &Value, thread: &mut Value, now: &str) -> Resu
         .transpose()?
         .map(wire)
         .unwrap_or_else(|| json!(now));
-    let settled = thread["settledOverride"] == "settled"
-        && !thread["settledAt"].is_null()
-        && thread["pinnedAt"].is_null();
-    if !settled || !thread["snoozedUntil"].is_null() || !thread["snoozedAt"].is_null() {
-        thread["updatedAt"] = json!(now);
-    }
-    if !settled {
-        thread["settledAt"] = at;
-    }
-    thread["settledOverride"] = json!("settled");
+    thread["archivedAt"] =
+        if thread["settledOverride"] == "settled" && thread["settledAt"].is_string() {
+            thread["settledAt"].clone()
+        } else {
+            at
+        };
+    thread["settledOverride"] = Value::Null;
+    thread["settledAt"] = Value::Null;
+    thread["updatedAt"] = json!(now);
+    thread["titleRegeneration"] = Value::Null;
     if !thread["limitRecovery"].is_null() {
         thread["limitRecovery"]["autoResume"] = json!(false);
         thread["limitRecovery"]["snooze"] = json!(false);
@@ -206,7 +150,11 @@ pub(super) fn apply(
         thread["archivedAt"].is_null()
             || matches!(
                 kind,
-                "thread.visit" | "thread.mark-unread" | "thread.tag.set" | "thread.group.set"
+                "thread.visit"
+                    | "thread.mark-unread"
+                    | "thread.tag.set"
+                    | "thread.unarchive"
+                    | "thread.unsettle"
             ),
         "Archived thread"
     );
@@ -270,21 +218,6 @@ pub(super) fn apply(
             } else if !tags.iter().any(|t| t == tag) {
                 tags.push(json!(tag));
             }
-            "thread.tags-updated"
-        }
-        "thread.group.set" => {
-            allow_only(input, &["group", "expectedGroup"])?;
-            ensure!(
-                input
-                    .get("expectedGroup")
-                    .is_none_or(|v| v == &thread["group"]),
-                "Group changed"
-            );
-            let group = input.get("group").context("Missing group")?;
-            if !group.is_null() {
-                validate_group(group)?;
-            }
-            thread["group"] = group.clone();
             "thread.tags-updated"
         }
         "thread.pin" => {
@@ -359,21 +292,31 @@ pub(super) fn apply(
                     && thread["autoSettleDisabledAt"].is_null(),
                 "Thread changed since snapshot"
             );
-            settle(
+            archive(
                 db,
                 &json!({"threadId":id,"settledAt":input["settledAt"]}),
                 thread,
                 now,
             )?;
-            "thread.settled"
+            "thread.archived"
         }
-        "thread.settle" => {
-            settle(db, input, thread, now)?;
-            "thread.settled"
+        "thread.archive" | "thread.settle" => {
+            if kind == "thread.archive" {
+                allow_only(input, &[])?;
+            }
+            archive(db, input, thread, now)?;
+            "thread.archived"
         }
-        "thread.unsettle" => {
-            allow_only(input, &["reason", "restoreUnsettledAt"])?;
-            ensure!(input["reason"] == "user", "Invalid reason");
+        "thread.unarchive" | "thread.unsettle" => {
+            let archived = !thread["archivedAt"].is_null();
+            if kind == "thread.unarchive" {
+                allow_only(input, &[])?;
+                ensure!(archived, "Thread is active");
+            } else {
+                allow_only(input, &["reason", "restoreUnsettledAt"])?;
+                ensure!(input["reason"] == "user", "Invalid reason");
+            }
+            thread["archivedAt"] = Value::Null;
             if thread["settledOverride"] != "active" {
                 thread["unsettledAt"] = match input.get("restoreUnsettledAt") {
                     None => json!(now),
@@ -384,7 +327,11 @@ pub(super) fn apply(
             }
             thread["settledOverride"] = json!("active");
             thread["settledAt"] = Value::Null;
-            "thread.unsettled"
+            if archived {
+                "thread.unarchived"
+            } else {
+                "thread.unsettled"
+            }
         }
         "thread.snooze" => {
             allow_only(input, &["snoozedUntil"])?;

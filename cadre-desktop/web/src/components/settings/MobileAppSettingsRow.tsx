@@ -1,3 +1,7 @@
+import { Link } from "@tanstack/react-router";
+import { QrCodeIcon } from "lucide-react";
+import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { usePrimaryEnvironment } from "~/state/environments";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import { AndroidIcon, AppleIcon } from "../Icons";
@@ -6,6 +10,32 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { QRCodeSvg } from "../ui/qr-code";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+
+export function PhonePairingShortcut() {
+  const gt = useGT();
+  const primary = usePrimaryEnvironment();
+  if (
+    !window.desktopBridge ||
+    isLocalEnvironmentDisabled() ||
+    !primary?.serverConfig?.environment.capabilities.privateDesktopRoutes
+  )
+    return null;
+  return (
+    <SettingsRow
+      title={gt`Use Cadre on your phone`}
+      control={
+        <Button
+          variant="outline"
+          size="sm"
+          render={<Link to="/settings/access" search={{ machine: primary.environmentId }} />}
+        >
+          <QrCodeIcon aria-hidden />
+          <T>Pair phone</T>
+        </Button>
+      }
+    />
+  );
+}
 
 const stores = [
   {

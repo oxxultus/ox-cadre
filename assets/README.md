@@ -1,6 +1,10 @@
-# Brand icons
+# Cadre app icons
 
-The three Icon Composer projects are the source of truth for full application icons:
+Run `vp run icons:export` to render the desktop, web and mobile assets from `scripts/lib/cadre-glass-icon.ts` and the shared Cadre character. The production default is light titanium. Use `vp run icons:export:android` for adaptive layers alone and `vp run icons:check` to check the generated assets.
+
+## Upstream Icon Composer archive
+
+The original projects and export tools remain for reference. Cadre uses the generated PNG and ICO files above.
 
 - `dev/app-icon.icon`
 - `nightly/app-icon.icon`
@@ -8,7 +12,7 @@ The three Icon Composer projects are the source of truth for full application ic
 
 Each project uses `text.svg` for the T3 mark and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
 
-Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `cadre-desktop/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
+Run `node scripts/export-brand-icons.ts` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `cadre-desktop/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `node scripts/export-brand-icons.ts --check` to verify that the generated assets and public copies match their sources without changing files.
 
 Exporting requires Icon Composer 2 or newer on macOS. The script selects the newest compatible exporter from Xcode or a standalone Icon Composer installation and pins design generation 26. Set `ICON_COMPOSER_TOOL` to the full path of `Icon Composer.app/Contents/Executables/ictool` to override automatic discovery.
 
@@ -54,7 +58,7 @@ Do not edit the generated PNG or ICO files directly.
 Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be
 used directly: their rounded-square silhouette gets framed again and the wordmark is cropped. The
 Android artwork is instead rendered from the same Icon Composer SVG sources by
-`vp run icons:export:android`:
+`node scripts/export-android-icons.ts`:
 
 - `cadre-mobile/expo/assets/android-icon-foreground.png` and `android-icon-mark.png`: the shared
   transparent wordmark, sized to stay inside the safe zone for both the adaptive foreground and

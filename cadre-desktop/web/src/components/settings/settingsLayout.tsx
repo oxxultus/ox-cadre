@@ -23,7 +23,7 @@ import {
 import { cn } from "../../lib/utils";
 import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePageContainer";
 import { Button } from "../ui/button";
-import { Spinner } from "../ui/spinner";
+import { Skeleton } from "../ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
@@ -249,7 +249,7 @@ export function SettingsSection({
       {...sectionProps}
       ref={targetRef}
       tabIndex={sectionProps.id ? -1 : sectionProps.tabIndex}
-      className={cn(!hideTitle && "space-y-4", className)}
+      className={cn(!hideTitle && "space-y-2.5", className)}
     >
       {hideTitle ? (
         <h2 className="sr-only">{title}</h2>
@@ -259,7 +259,7 @@ export function SettingsSection({
           className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-0.5"
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-medium text-foreground">
+            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold tracking-tight text-foreground">
               {icon}
               <span dir={typeof title === "string" ? textDirection(title) : undefined}>
                 {title}
@@ -271,7 +271,9 @@ export function SettingsSection({
             <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
           ) : null}
           {description ? (
-            <p className="w-full text-xs text-muted-foreground">{description}</p>
+            <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
+              {description}
+            </p>
           ) : null}
         </div>
       )}
@@ -515,10 +517,13 @@ export function SettingsRow({
         className,
       )}
     >
-      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
+      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_fit-content(50%)] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-x-6">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
-            <h3 id={titleId} className="min-w-0 text-sm font-medium text-foreground">
+            <h3
+              id={titleId}
+              className="min-w-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]"
+            >
               {title}
             </h3>
             {renderedReset ? (
@@ -541,12 +546,14 @@ export function SettingsRow({
             ) : null}
           </div>
           {description ? (
-            <p className="max-w-2xl text-pretty text-sm leading-normal text-muted-foreground">
+            <p className="max-w-[64ch] text-pretty text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
               {description}
             </p>
           ) : null}
           {renderedStatus ? (
-            <div className="pt-0.5 text-xs text-muted-foreground">{renderedStatus}</div>
+            <div className="pt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {renderedStatus}
+            </div>
           ) : null}
         </div>
         {renderedControl ? (
@@ -744,10 +751,20 @@ export function SettingResetButton({
 /** Shown while the selected environment is connecting or its server config is still arriving. */
 export function SettingsLoadingNotice() {
   return (
-    <p role="status" className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner size="sm" tone="muted" aria-hidden />
-      <T>Loading…</T>
-    </p>
+    <div role="status" aria-busy="true" className="w-full">
+      <span className="sr-only">
+        <T>Loading…</T>
+      </span>
+      {[1, 2, 3].map((row) => (
+        <div key={row} className="flex items-center gap-4 border-b py-5">
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-4 w-36 max-w-full" />
+            <Skeleton className="h-3 w-3/5" />
+          </div>
+          <Skeleton shape="pill" className="h-5 w-9" />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -772,7 +789,10 @@ export function SettingsPageContainer({
     pathname === "/settings/providers" || pathname === "/settings/profile"
       ? null
       : settingsBreadcrumbLabel(pathname);
-  const hash = useLocation({ select: (location) => location.hash });
+  // A matching row on the outgoing page must not consume the destination's highlight.
+  const hash = useLocation({
+    select: (location) => (location.pathname === pathname ? location.hash : ""),
+  });
   const highlightTarget = useLocation({
     select: (location) => location.state.settingsTargetHighlight !== false,
   });
@@ -797,11 +817,13 @@ export function SettingsPageContainer({
         className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
         data-settings-page-scroll
       >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+        <WorkspacePageContainer width={width} className={cn("gap-6 sm:gap-7", className)}>
           {banner}
           <div className="flex flex-col gap-2 empty:hidden">
-            {title ? <h1 className="text-2xl font-medium tracking-tight">{m(title)}</h1> : null}
-            {pathname !== "/settings/profile" ? <SettingsScopeSentence /> : null}
+            {title ? <h1 className="text-2xl font-semibold tracking-tight">{m(title)}</h1> : null}
+            {pathname !== "/settings/profile" && pathname !== "/settings/providers" ? (
+              <SettingsScopeSentence />
+            ) : null}
           </div>
           {children}
         </WorkspacePageContainer>

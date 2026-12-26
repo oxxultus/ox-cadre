@@ -143,7 +143,7 @@ export function NewProjectSummary(props: {
             </span>
           }
           description={
-            <span className="truncate text-muted-foreground/85 text-xs">
+            <span className="line-clamp-2 break-all text-muted-foreground/85 text-xs">
               {props.name.length > 0
                 ? environment === null
                   ? gt`Creates ${{ path: props.pathPreview }}`

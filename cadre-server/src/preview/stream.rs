@@ -224,6 +224,27 @@ pub(super) fn actor(app: &App, target: &Target, create: bool) -> Result<Sender, 
     Err(StatusCode::SERVICE_UNAVAILABLE)
 }
 
+// The bundled mobile WebView has a file/opaque origin on iOS and localhost on Android.
+// Parse exactly as socket() does so this exception can never fall back to cookie auth.
+pub(crate) fn mobile_upgrade(request: &axum::extract::Request) -> bool {
+    let headers = request.headers();
+    request.uri().path() == "/api/preview-stream/ws"
+        && request.method() == axum::http::Method::GET
+        && headers
+            .get(header::UPGRADE)
+            .is_some_and(|h| h.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        && headers.get_all(header::ORIGIN).iter().count() == 1
+        && matches!(
+            headers.get(header::ORIGIN).map(|v| v.as_bytes()),
+            Some(b"null" | b"file://" | b"https://localhost")
+        )
+        && Query::<Target>::try_from_uri(request.uri()).is_ok_and(|q| {
+            q.ws_ticket
+                .as_deref()
+                .is_some_and(|ticket| !ticket.is_empty())
+        })
+}
+
 pub(crate) async fn socket(
     Extract(app): Extract<App>,
     headers: HeaderMap,
@@ -395,4 +416,27 @@ pub(crate) async fn download(
         bytes,
     )
         .into_response())
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_origin_exception_requires_an_unambiguous_media_ticket() {
+    let upgrade = |path: &str, origin: &str, query: &str| {
+        let request = axum::http::Request::builder()
+            .uri(format!("{path}?threadId=t&tabId=b{query}"))
+            .header(header::ORIGIN, origin)
+            .header(header::UPGRADE, "websocket")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        mobile_upgrade(&request)
+    };
+    let path = "/api/preview-stream/ws";
+    for origin in ["null", "file://", "https://localhost"] {
+        assert!(upgrade(path, origin, "&wsTicket=ticket"));
+        assert!(!upgrade(path, origin, ""));
+        assert!(!upgrade(path, origin, "&wsTicket="));
+        assert!(!upgrade(path, origin, "&wsTicket=a&wsTicket=b"));
+    }
+    assert!(!upgrade("/ws", "null", "&wsTicket=ticket"));
+    assert!(!upgrade(path, "https://example.org", "&wsTicket=ticket"));
 }

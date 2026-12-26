@@ -204,7 +204,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const locale = useFormattingLocale();
   const navigate = useNavigate();
   const router = useRouter();
-  const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
+  const { archiveThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
@@ -771,7 +771,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     "thread.settle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
         return false;
-      if (!threadTriagePermitted(environmentId)) return false;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
       // A held key would toggle back on every repeat; act on the first press only.
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
       if (activeThreadSettled) {
@@ -779,8 +779,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         return;
       }
       if (settleAndAdvance(activeThreadRef)) return;
-      void settleThread(activeThreadRef).then(
-        toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+      void archiveThread(activeThreadRef).then(
+        toastThreadActionFailure(messages(msg("Failed to archive thread"))),
       );
     },
     "thread.pin": ({ event }) => {

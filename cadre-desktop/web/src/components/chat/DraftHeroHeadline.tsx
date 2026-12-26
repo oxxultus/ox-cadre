@@ -12,7 +12,7 @@ import {
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT } from "gt-react";
-import { BoxIcon, FolderPlusIcon, MessageSquareIcon, ListTreeIcon } from "lucide-react";
+import { BoxIcon, FolderPlusIcon, MessageSquareIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -97,12 +97,6 @@ export function DraftHeroHeadline({
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
-  const groupName = useComposerDraftStore((store) =>
-    draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
-  );
-  const sendsToGroup =
-    environments.find((entry) => entry.environmentId === activeProjectRef?.environmentId)
-      ?.serverConfig?.environment.capabilities.threadGroups === true;
   const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
@@ -255,7 +249,7 @@ export function DraftHeroHeadline({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
+    <div data-draft-headline="" className="mx-auto flex w-full max-w-5xl flex-col items-center">
       <CadreMark className="mb-5 size-12 [@media(max-height:42rem)]:hidden" />
       <h1 className="w-full text-center text-2xl font-medium tracking-tight sm:text-3xl [@media(max-height:29rem)]:sr-only">
         {hasResolvedProject || canChooseProject || isScratchDraft
@@ -266,15 +260,11 @@ export function DraftHeroHeadline({
         <BoxIcon className="size-4 shrink-0 text-success-foreground" />
         <div className="min-w-0 truncate">{projectSelector}</div>
         {orStartWithoutProject ? (
-          <div className="min-w-0 truncate border-s ps-3 text-xs">{orStartWithoutProject}</div>
+          <div className="min-w-0 shrink-0 max-w-[60%] truncate border-s ps-3 text-xs">
+            {orStartWithoutProject}
+          </div>
         ) : null}
       </div>
-      {groupName === null || !sendsToGroup ? null : (
-        <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
-          <ListTreeIcon aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
-        </p>
-      )}
     </div>
   );
 }
@@ -538,6 +528,7 @@ export function RecentProjectChats({ project }: { project: ScopedProjectRef }) {
   return (
     <section
       className="pointer-events-auto absolute inset-x-3 top-full mt-8 hidden md:block [@media(max-height:46rem)]:hidden!"
+      data-recent-project-chats=""
       aria-label={gt`Recent chats`}
     >
       <h2 className="mb-2 text-xs font-medium text-muted-foreground">{gt`Recent chats`}</h2>

@@ -1,6 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
+import { environmentPresentations } from "../../state/environments.ts";
 import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
+  chatModelChoices,
+  type ChatModelSetting,
   projectToolApprovals,
   revokeToolApprovalWrites,
   supportsSharedSettingsSync,
@@ -218,7 +222,7 @@ function AutoSettleDaysField(props: {
   const enterDays = async () => {
     if (props.disabled) return;
     const raw = await prompt({
-      title: m(msg("Days before auto-settle")),
+      title: m(msg("Days before auto-archive")),
       initialValue: String(props.value),
       confirmText: m(msg("Save")),
     });
@@ -440,13 +444,13 @@ function BranchNamingSettings(props: {
 }
 
 export function ServerSettingsScreen() {
-  const { page } = useRoute().params as SettingsRoutes["ServerSettings"];
+  const { page, projectKey } = useRoute().params as SettingsRoutes["ServerSettings"];
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const theme = useTheme();
   const m = useMessages();
   const environmentMenu = useSettingsEnvironmentMenu();
   const { selectedTargets, scopeConfigPending, projectGroups, selectedProjectKey } =
-    useSettingsScopeFilter();
+    useSettingsScopeFilter(page === "maintenance" ? null : projectKey);
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const projectSelected = selectedProjectKey !== null;
   const projectMembers = projectSelected
@@ -475,6 +479,8 @@ export function ServerSettingsScreen() {
       readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
     );
   const pending = pendingWrites > 0;
+  const modelProviders = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
+  const [openModel, setOpenModel] = useState<ChatModelSetting | null>(null);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const rememberedApprovals =
     page === "threads" ? projectToolApprovals(targets, projectGroups) : [];
@@ -585,6 +591,72 @@ export function ServerSettingsScreen() {
     managed(key) !== undefined ||
     (projectSelected &&
       !PROJECT_SCOPED_SERVER_SETTING_KEYS.includes(key as ProjectScopedServerSettingKey));
+  function modelRow(key: ChatModelSetting) {
+    const { choices, mixed, followsChat, current } = chatModelChoices(
+      displayTargets,
+      key,
+      modelProviders,
+    );
+    const suggestion = key === "promptSuggestionModelSelection";
+    const title = suggestion ? m(msg("Next message suggestion model")) : m(msg("Chat title model"));
+    const follow = m(msg("Current chat model"));
+    const detail = mixed ? m(msg("Mixed")) : (current ?? follow);
+    const expanded = openModel === key;
+    const disabled = disabledFor(key);
+    return (
+      <GroupedSection>
+        <GroupedRow
+          title={title}
+          detail={detail}
+          accessory={
+            <Icon
+              name={expanded ? "chevron.down" : "chevron.right"}
+              size={14}
+              color={theme.chevron}
+            />
+          }
+          disabled={disabled}
+          onPress={() => setOpenModel(expanded ? null : key)}
+        />
+        {expanded && suggestion ? (
+          <ChoiceRow
+            title={follow}
+            description={m(
+              msg(
+                "Uses the current chat model by default. If you choose another provider, it receives your latest question and answer.",
+              ),
+            )}
+            selected={followsChat}
+            disabled={disabled}
+            onPress={() => {
+              write({ promptSuggestionModelSelection: null });
+              setOpenModel(null);
+            }}
+          />
+        ) : null}
+        {expanded
+          ? choices.map(({ label, selection, selected }) => (
+              <ChoiceRow
+                key={JSON.stringify([selection.instanceId, selection.model])}
+                title={label}
+                selected={selected}
+                disabled={disabled}
+                onPress={() => {
+                  if (!selected) {
+                    write(
+                      suggestion
+                        ? { promptSuggestionModelSelection: selection }
+                        : { textGenerationModelSelection: selection },
+                    );
+                  }
+                  setOpenModel(null);
+                }}
+              />
+            ))
+          : null}
+      </GroupedSection>
+    );
+  }
 
   const managedOrganizations = [
     ...new Set(
@@ -726,19 +798,21 @@ export function ServerSettingsScreen() {
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
+            {modelRow("textGenerationModelSelection")}
             {projectSelected ? null : (
               <GroupedSection>
                 {toggle(
                   "promptSuggestionsEnabled",
-                  m(msg("Suggest next prompt")),
+                  m(msg("Suggest next message")),
                   m(
                     msg(
-                      "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
+                      "Accept a suggestion with Tab on desktop or Space on mobile. Suggestions may use additional tokens.",
                     ),
                   ),
                 )}
               </GroupedSection>
             )}
+            {projectSelected ? null : modelRow("promptSuggestionModelSelection")}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(
                 "enableAgentBrowserAccess",
@@ -769,15 +843,15 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {autoSettleRef !== null ? (
-              <GroupedSection title={m(msg("Auto-settle"))}>
+              <GroupedSection title={m(msg("Auto-archive"))}>
                 <ToggleRow
-                  title={m(msg("Auto-settle merged threads"))}
+                  title={m(msg("Auto-archive merged threads"))}
                   value={autoSettleRef.settings.sidebarAutoSettleOnMerge}
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
                 <ToggleRow
-                  title={m(msg("Auto-settle inactive threads"))}
+                  title={m(msg("Auto-archive inactive threads"))}
                   value={afterDays !== null}
                   disabled={disabledFor("sidebarAutoSettleAfterDays")}
                   onChange={(value) =>
@@ -813,13 +887,13 @@ export function ServerSettingsScreen() {
               <GroupedSection title={m(msg("Across environments"))}>
                 <View layout={{ gap: 10, padding: 18 }}>
                   <Text fontSize={16} color={theme.foreground}>
-                    {m(msg("Auto-settle defaults differ"))}
+                    {m(msg("Auto-archive defaults differ"))}
                   </Text>
                   <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
                     {autoSettleSync.mismatches.map((mismatch) => mismatch.label).join(", ")}
                   </Text>
                   <Button
-                    label={m(msg("Apply auto-settle defaults"))}
+                    label={m(msg("Apply auto-archive defaults"))}
                     tone="secondary"
                     disabled={
                       disabledFor("sidebarAutoSettleOnMerge") ||
@@ -955,7 +1029,6 @@ export function ServerSettingsScreen() {
 
         {page === "maintenance" ? (
           <MaintenanceSections
-            projectSelected={projectSelected}
             toggle={toggle}
             onOpenEnvironment={(environmentId) => navigation.push("Environment", { environmentId })}
             targets={selectedTargets}
@@ -971,7 +1044,6 @@ export function ServerSettingsScreen() {
 const footerOf = (footer: string | undefined) => (footer === undefined ? {} : { footer });
 
 function MaintenanceSections(props: {
-  readonly projectSelected: boolean;
   readonly targets: ReadonlyArray<SettingsTarget>;
   readonly toggle: (
     key:
@@ -984,27 +1056,23 @@ function MaintenanceSections(props: {
   readonly onOpenEnvironment: (environmentId: SettingsTarget["environmentId"]) => void;
 }) {
   const m = useMessages();
-  const feedback = props.projectSelected
-    ? []
-    : props.targets.filter(
-        (entry) => entry.serverConfig.environment.capabilities.agentFeedback === true,
-      );
+  const feedback = props.targets.filter(
+    (entry) => entry.serverConfig.environment.capabilities.agentFeedback === true,
+  );
   return (
     <>
-      {props.projectSelected ? null : (
-        <GroupedSection title={m(msg("Manage environments"))}>
-          {props.targets.map((target) => (
-            <GroupedRow
-              key={target.environmentId}
-              icon="server.rack"
-              title={target.label}
-              detail={m(msg("Server and provider updates"))}
-              chevron
-              onPress={() => props.onOpenEnvironment(target.environmentId)}
-            />
-          ))}
-        </GroupedSection>
-      )}
+      <GroupedSection title={m(msg("Manage environments"))}>
+        {props.targets.map((target) => (
+          <GroupedRow
+            key={target.environmentId}
+            icon="server.rack"
+            title={target.label}
+            detail={m(msg("Server and provider updates"))}
+            chevron
+            onPress={() => props.onOpenEnvironment(target.environmentId)}
+          />
+        ))}
+      </GroupedSection>
       <GroupedSection title={m(msg("Updates"))}>
         {props.toggle(
           "enableProviderUpdateChecks",

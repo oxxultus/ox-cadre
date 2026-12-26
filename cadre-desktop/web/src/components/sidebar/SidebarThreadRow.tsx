@@ -37,7 +37,6 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
-  type ProjectIconColor,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -47,9 +46,8 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
-  CheckIcon,
+  ArchiveIcon,
   CircleAlertIcon,
-  CircleCheckIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
@@ -688,8 +686,8 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   ),
   settle: (
     <>
-      <CircleCheckIcon aria-hidden className="size-3" />
-      <T>Settle</T>
+      <ArchiveIcon aria-hidden className="size-3" />
+      <T>Archive</T>
     </>
   ),
   unsettle: (
@@ -890,7 +888,6 @@ type SidebarThreadRowProps = {
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
   /** Outline rows: the group's color, drawn behind the row. */
-  groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -937,7 +934,7 @@ type SidebarThreadRowProps = {
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
-  onSettle: (threadRef: ScopedThreadRef) => void;
+  onArchive?: ((threadRef: ScopedThreadRef, thread: SidebarThreadSummary) => void) | undefined;
   onActionSweepStart: (
     threadRef: ScopedThreadRef,
     action: SidebarSweepAction,
@@ -1027,7 +1024,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onContextMenu,
     onFileDropThreads,
     onRenameTitleChange,
-    onSettle,
     onActionSweepStart,
     onSnooze,
     onStartRename,
@@ -1228,10 +1224,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         addFolders: () => {},
       })
     : null;
-  const handleSettleClick = (event: ReactMouseEvent) => {
+  const handleArchiveClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    onSettle(threadRef);
+    props.onArchive?.(threadRef, thread);
   };
   const handleActionPointerDown = (event: ReactPointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
@@ -1304,6 +1300,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    thread.threadColor &&
+      cn(
+        "isolate before:pointer-events-none before:absolute before:inset-0 before:-z-10",
+        projectIconTintClassName(thread.threadColor),
+      ),
     variantAction === "unsettle" &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
@@ -1910,15 +1911,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // A dragged row sits at the depth the drop gives it.
           (props.dragInGroup ?? outline) && "ps-5",
           outline && "relative",
-          // A thread dragged on its own can land in another group, so it drops its tint.
-          outline &&
-            props.groupTint &&
-            props.dragInGroup == null &&
-            cn(
-              "isolate before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
-              props.lastInGroup && "before:rounded-b-md",
-              projectIconTintClassName(props.groupTint),
-            ),
         )}
       >
         {outline && props.dragInGroup !== false ? (
@@ -1965,8 +1957,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
-                // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                outline ? "ps-3" : inFolder && (props.project?.isScratch ? "ps-4" : "ps-9"),
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -2131,25 +2122,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}
-                    {props.settlementSupported ? (
+                    {props.onArchive ? (
                       <SharedTooltipTrigger
                         side="right"
                         render={
                           <button
                             type="button"
-                            aria-label={gt`Settle thread`}
-                            onClick={handleSettleClick}
+                            aria-label={messages(msg("Archive thread"))}
+                            onClick={handleArchiveClick}
                             onPointerDown={handleActionPointerDown}
                             className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
                           />
                         }
-                        label={
-                          <>
-                            <T>Settle thread</T>
-                          </>
-                        }
+                        label={<>{messages(msg("Archive thread"))}</>}
                       >
-                        <CheckIcon className="size-3" />
+                        <ArchiveIcon className="size-3.5" />
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>
@@ -2304,26 +2291,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}
-                    {props.settlementSupported ? (
+                    {props.onArchive ? (
                       <SharedTooltipTrigger
                         side="right"
                         render={
                           <button
                             type="button"
-                            aria-label={gt`Settle thread`}
-                            onClick={handleSettleClick}
+                            aria-label={messages(msg("Archive thread"))}
+                            onClick={handleArchiveClick}
                             onPointerDown={handleActionPointerDown}
                             className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
                           />
                         }
-                        label={
-                          <>
-                            <T>Settle thread</T>
-                          </>
-                        }
+                        label={<>{messages(msg("Archive thread"))}</>}
                       >
-                        <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        <ArchiveIcon className="size-3.5" />
+                        <T>Archive</T>
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>

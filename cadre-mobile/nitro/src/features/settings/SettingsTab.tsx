@@ -30,7 +30,6 @@ import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
 import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
-import { McpServerScreen, McpServerVariableScreen } from "./McpServerScreen.tsx";
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
 import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
@@ -43,7 +42,6 @@ import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsSc
 import { SettingsScreen } from "./SettingsScreen.tsx";
 import { IssueTrackerScreen, SourceControlProviderScreen } from "./SourceControlScreens.tsx";
 import { ThreadRowsScreen } from "./ThreadRowsScreen.tsx";
-import { TOOLS_TITLE, ToolsScreen } from "./ToolsScreen.tsx";
 import {
   CloudVoiceScreen,
   VoiceAdvancedScreen,
@@ -226,22 +224,6 @@ export function SettingsTab() {
         component={StandardScheduledTasksScreen}
         getId={() => "ScheduledTasks"}
         options={{ title: m(msg("Scheduled tasks")) }}
-      />
-      <SettingsStack.Screen
-        name="Tools"
-        component={ToolsScreen}
-        getId={() => "Tools"}
-        options={{ title: m(TOOLS_TITLE) }}
-      />
-      <SettingsStack.Screen
-        name="McpServer"
-        component={McpServerScreen}
-        options={{ title: m(msg("MCP servers")) }}
-      />
-      <SettingsStack.Screen
-        name="McpServerVariable"
-        component={McpServerVariableScreen}
-        options={{ title: m(msg("Environment variable")) }}
       />
       <SettingsStack.Screen
         name="HomeWidgets"

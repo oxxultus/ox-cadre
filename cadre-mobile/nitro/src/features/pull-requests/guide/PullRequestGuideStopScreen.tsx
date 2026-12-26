@@ -279,7 +279,7 @@ export function PullRequestGuideStopScreen() {
 
   return (
     <ForgeChangeRequest changeRequest={pr}>
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <NavigationBar
           title={{
             text: m(

@@ -13,7 +13,7 @@ fn iso(epoch: &Value) -> Option<String> {
         .map(|t| t.to_rfc3339())
 }
 
-fn snapshot(response: &Value) -> Result<Value> {
+pub(super) fn snapshot(response: &Value) -> Result<Value> {
     let data = response["rateLimitsByLimitId"]
         .get("codex")
         .unwrap_or(&response["rateLimits"]);
@@ -84,7 +84,7 @@ impl Provider {
         if self.driver != Driver::Codex || !self.installed() || !self.usage_allowed {
             return Ok(());
         }
-        let _probe = self.probe.try_lock()?;
+        let _probe = timeout(Duration::from_secs(20), self.probe.lock()).await?;
         let _session = self.sessions.try_read()?;
         let result = timeout(Duration::from_secs(20), async {
             let Session::Codex(mut session) =

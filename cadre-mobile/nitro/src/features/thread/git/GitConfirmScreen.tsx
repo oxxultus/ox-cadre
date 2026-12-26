@@ -55,7 +55,7 @@ export function GitConfirmScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Confirm action")) }} />
       <ScrollPage gap={20} paddingTop={16} paddingBottom={24} paddingHorizontal={20}>
         <View

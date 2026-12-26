@@ -154,10 +154,10 @@ pub(crate) async fn run() -> Result<()> {
             );
         }
         Task::HomeOwned { home } => {
-            ensure!(locked(&home.join("rust-preview"))?, "Home is available")
+            ensure!(locked(&home.join("data"))?, "Home is available")
         }
         Task::OwnerElsewhere { home } => {
-            let dir = home.join("rust-preview");
+            let dir = home.join("data");
             ensure!(locked(&dir)?, "Home is available");
             let data = json_file(&dir.join("server-runtime.json"))?;
             let name = data["hostname"].as_str().context("No hostname")?;

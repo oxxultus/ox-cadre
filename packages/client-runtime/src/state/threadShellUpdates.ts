@@ -141,6 +141,8 @@ export const archive: ThreadShellUpdate = (thread, now, accepted) =>
 // Hides the row as an archive does: `deletedAt` would also close the open thread, before the
 // server can refuse. The server keeps a thread in use without an error when asked `onlyIfUnused`.
 export const remove =
-  (input: Pick<DeleteThreadInput, "onlyIfUnused">): ThreadShellUpdate =>
+  (input: Pick<DeleteThreadInput, "onlyIfUnused" | "expectedArchivedAt">): ThreadShellUpdate =>
   (thread, now) =>
-    input.onlyIfUnused === true ? thread : { ...thread, archivedAt: now };
+    input.onlyIfUnused === true || input.expectedArchivedAt !== undefined
+      ? thread
+      : { ...thread, archivedAt: now };

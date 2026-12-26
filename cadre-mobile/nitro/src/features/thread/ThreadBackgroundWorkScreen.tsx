@@ -622,7 +622,7 @@ export function ThreadBackgroundWorkScreen() {
   );
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Background work")) }} />
       <ScrollPage paddingHorizontal={20} paddingTop={8} paddingBottom={24}>
         {empty ? (

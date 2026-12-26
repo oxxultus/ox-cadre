@@ -128,6 +128,8 @@ export type WorkflowHook = typeof WorkflowHook.Type;
 /** What a client shows of workflows: recent runs, newest first, and the questions still open. */
 /** A workflow this server has registered, at its newest version, and what starts it. */
 export const WorkflowSummary = Schema.Struct({
+  projectId: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.String),
   name: Schema.String,
   version: Schema.Number,
   /** In words: "every 1h", "daily at 09:00", "webhook issues". Empty when only started by hand. */

@@ -35,6 +35,7 @@ describe("messageLinkTarget", () => {
         "t3-thread://v2/env-there/thread-1",
         "https://app.t3.codes/threads/env-there/thread-1",
         "https://github.com/pingdotgg/t3code/pull/49508",
+        "/workflows?env=env-there&run=sample",
         "//example.com/docs",
         "http://localhost:3000/page",
         "http://0.0.0.0:5173",
@@ -44,6 +45,8 @@ describe("messageLinkTarget", () => {
         "t3-settings://general",
       ].map((href) => {
         const target = messageLinkTarget(href);
+        if (target.kind === "workflowRun")
+          return `workflow ${target.run.environmentId} ${target.run.runId}`;
         return target.kind === "thread"
           ? `thread ${target.link.environmentId} ${target.link.threadId}`
           : target.kind === "file"
@@ -54,8 +57,9 @@ describe("messageLinkTarget", () => {
       }),
     ).toEqual([
       "thread env-there thread-1",
-      "thread env-there thread-1",
+      "web https://app.t3.codes/threads/env-there/thread-1",
       "web https://github.com/pingdotgg/t3code/pull/49508",
+      "workflow env-there sample",
       "web https://example.com/docs",
       "loopback http://localhost:3000/page",
       "loopback http://localhost:5173/",

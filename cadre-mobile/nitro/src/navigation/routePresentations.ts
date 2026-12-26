@@ -27,6 +27,7 @@ const presentations: Partial<Record<keyof TabStackRoutes | keyof SettingsRoutes,
   // cadre-mobile/expo draws this as a sheet over its terminal.
   ThreadTerminalOutput: sheet(0.75),
   ThreadAgents: sheet(0.5),
+  WorkflowStep: sheet(0.6),
   ThreadBackgroundWork: sheet(0.82),
   ThreadGuestShare: sheet(0.5),
   ThreadHandoff: sheet(0.6),
@@ -52,7 +53,6 @@ const presentations: Partial<Record<keyof TabStackRoutes | keyof SettingsRoutes,
   VoiceModels: sheet(0.75),
   CloudVoice: sheet(0.75),
   // A long form, so it opens at full height.
-  McpServer: { presentation: "formSheet", sheetDetents: [1] },
   Legal: modal,
 };
 

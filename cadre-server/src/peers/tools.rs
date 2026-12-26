@@ -44,7 +44,7 @@ impl Caller {
         );
         let limit = rank(mode)?.min(rank(limit)?);
         let link = if peer {
-            json!({"sessionId":session,"label":"T3 Code","access":mode})
+            json!({"sessionId":session,"label":"Cadre","access":mode})
         } else {
             Value::Null
         };

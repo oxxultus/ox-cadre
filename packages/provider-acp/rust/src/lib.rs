@@ -21,6 +21,7 @@ pub struct Session {
     suggestion: Option<String>,
     hello: Value,
     models: Vec<Model>,
+    commands: Option<(String, Vec<Value>)>,
     reasoning: Option<Value>,
     consent: Option<mpsc::Sender<Consent>>,
 }
@@ -76,7 +77,11 @@ async fn permission(params: &Value, events: &mpsc::Sender<PromptEvent>) -> Optio
     let (answer, rx) = oneshot::channel();
     events
         .send(PromptEvent::Request(
-            PromptRequest::Approval { kind, prompt },
+            PromptRequest::Approval {
+                kind,
+                prompt,
+                options: Default::default(),
+            },
             answer,
         ))
         .await
@@ -84,7 +89,7 @@ async fn permission(params: &Value, events: &mpsc::Sender<PromptEvent>) -> Optio
     match rx.await.ok()? {
         Decision::Accept => Some(allow.to_owned()),
         Decision::Decline => reject.map(str::to_owned),
-        Decision::Cancel | Decision::Answers(_) => None,
+        _ => None,
     }
 }
 
@@ -107,6 +112,7 @@ impl Session {
             next: 0,
             hello: Value::Null,
             models: Vec::new(),
+            commands: None,
             reasoning: None,
             consent: None,
             suggestion: None,
@@ -203,6 +209,24 @@ impl Session {
             self.call("logout", json!({}), None).await?.is_object(),
             "Missing ACP logout response"
         );
+        Ok(())
+    }
+
+    pub fn commands(&self) -> Option<&[Value]> {
+        let (id, commands) = self.commands.as_ref()?;
+        (id == &self.id).then_some(commands)
+    }
+
+    // Some agents post the initial catalog immediately after session/new returns.
+    // Only the disposable discovery session waits. Regular turns consume updates inline.
+    pub async fn discover_commands(&mut self) -> Result<()> {
+        if self.commands().is_none() {
+            if let Ok(result) =
+                timeout(Duration::from_millis(300), self.read_result(None, None)).await
+            {
+                result?;
+            }
+        }
         Ok(())
     }
 
@@ -333,7 +357,7 @@ impl Session {
                     "jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":self.id}
                 }))
                 .await?;
-            self.read_result(self.next, None).await
+            self.read_result(Some(self.next), None).await
         })
         .await;
     }
@@ -387,19 +411,22 @@ impl Session {
         self.process
             .send(json!({"jsonrpc":"2.0","id":request,"method":method,"params":params}))
             .await?;
-        self.read_result(request, stream).await
+        self.read_result(Some(request), stream).await
     }
 
     async fn read_result(
         &mut self,
-        request: u64,
+        request: Option<u64>,
         stream: Option<mpsc::Sender<PromptEvent>>,
     ) -> Result<Value> {
         loop {
             let frame = self.process.read(1024 * 1024).await?;
             ensure!(frame["jsonrpc"] == "2.0", "Invalid ACP frame");
             let Some(method) = frame["method"].as_str() else {
-                ensure!(frame["id"] == request, "Unmatched ACP response");
+                ensure!(
+                    frame["id"].as_u64() == request && request.is_some(),
+                    "Unmatched ACP response"
+                );
                 if frame["error"]["code"] == -32000 {
                     return Err(AuthRequired.into());
                 }
@@ -410,7 +437,8 @@ impl Session {
             if let Some(id) = frame.get("id") {
                 let answer = if method == "elicitation/create"
                     && params["mode"] == "url"
-                    && params["requestId"] == request
+                    && request.is_some()
+                    && params["requestId"].as_u64() == request
                     && params["elicitationId"]
                         .as_str()
                         .is_some_and(|id| !id.trim().is_empty())
@@ -449,6 +477,20 @@ impl Session {
                     json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not supported"}})
                 };
                 self.process.send(answer).await?;
+                continue;
+            }
+            if method == "session/update"
+                && params["update"]["sessionUpdate"] == "available_commands_update"
+                && let Some(id) = params["sessionId"].as_str()
+                && !id.is_empty()
+                && id.len() <= 4096
+                && (self.id.is_empty() || id == self.id)
+                && let Some(rows) = params["update"]["availableCommands"].as_array()
+            {
+                self.commands = Some((id.to_owned(), rows.clone()));
+                if request.is_none() {
+                    return Ok(Value::Null);
+                }
                 continue;
             }
             if method == "session/update"

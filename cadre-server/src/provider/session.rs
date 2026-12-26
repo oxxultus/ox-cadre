@@ -75,8 +75,11 @@ impl Session {
     }
     pub(super) async fn discover(&mut self, cwd: &Path) -> Result<()> {
         match self {
-            Self::Claude(s) => s.open(cwd, "default", None, &[]).await,
-            Self::Acp(s) => s.open(cwd, "default", None, &[]).await,
+            Self::Claude(s) => s.open_text(cwd, "default").await,
+            Self::Acp(s) => {
+                s.open(cwd, "default", None, &[]).await?;
+                s.discover_commands().await
+            }
             Self::Codex(s) => s.discover().await,
         }
     }
@@ -105,7 +108,18 @@ impl Session {
             }
         }
     }
-    pub(super) async fn select_reasoning(&mut self, key: &str, value: &str) -> Result<()> {
+    pub(super) async fn select_options(
+        &mut self,
+        options: &crate::command::ModelOptions,
+    ) -> Result<()> {
+        if let Self::Codex(session) = self {
+            session.select_speed(options.service_tier.as_deref())?;
+        } else {
+            anyhow::ensure!(options.service_tier.is_none(), "Unsupported service tier");
+        }
+        let Some((key, value)) = &options.reasoning else {
+            return Ok(());
+        };
         match self {
             Self::Claude(s) => s.select_reasoning(key, value).await,
             Self::Acp(s) => s.select_reasoning(key, value).await,

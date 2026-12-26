@@ -1,7 +1,7 @@
 import {
   ProjectMonogramText,
   sameThreadGroup,
-  type ProjectIconColor,
+  ProjectIconColor,
   type ProjectIconOverride,
   type ThreadGroup,
 } from "@t3tools/contracts";
@@ -35,6 +35,24 @@ export const groupIconColorLabels = {
   pink: msg({ context: "colour name, project icon colour" })`Pink`,
   rose: msg({ context: "colour name, project icon colour" })`Rose`,
 } as const;
+
+export function threadColorOptions(selected: ProjectIconColor | null | undefined) {
+  return [
+    ...(selected
+      ? [{ id: "thread-color:none", label: msg("Clear color"), image: "circle.slash" }]
+      : []),
+    ...ProjectIconColor.literals.map((color) => ({
+      id: "thread-color:" + color,
+      label: groupIconColorLabels[color],
+      image: selected === color ? "checkmark" : "circle",
+    })),
+  ];
+}
+
+export function parseThreadColorAction(id: string) {
+  if (id === "thread-color:none") return null;
+  return ProjectIconColor.literals.find((color) => id === "thread-color:" + color);
+}
 
 const isMonogram = Schema.is(ProjectMonogramText);
 const iconsByName: Icons = icons;

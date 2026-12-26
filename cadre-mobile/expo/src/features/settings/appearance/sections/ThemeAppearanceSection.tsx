@@ -1,15 +1,12 @@
+import { useCadreCanvas } from "../../../../components/ui/useCadreSurface";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
-import { memo, useId } from "react";
 import { Pressable, View } from "react-native";
-import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
-
-import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@t3tools/shared/themePreview";
 
 import { SymbolView } from "../../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import {
-  getMobileThemePreviewColors,
+  DEFAULT_MOBILE_THEME_ID,
   MOBILE_THEME_OPTIONS,
   type MobileThemeAppearance,
   type MobileThemeId,
@@ -45,90 +42,27 @@ const APPEARANCE_MODES: ReadonlyArray<{
   { id: "dark", label: msg({ context: "dark appearance" })`Dark` },
 ];
 
-const previewPercentage = (value: number) => `${value * 100}%`;
+const THEME_SWATCHES: Record<Exclude<MobileThemeId, "material-you">, readonly [string, string]> = {
+  [DEFAULT_MOBILE_THEME_ID]: ["#99bbea", "#394b6c"],
+  ocean: ["#97d7ec", "#246e93"],
+  grove: ["#b3ddca", "#38786b"],
+  iris: ["#d3bbff", "#7160a5"],
+  ember: ["#f4bb99", "#8a4d39"],
+  "t3-chat": ["#efa1c4", "#91375f"],
+};
 
-const PreviewOrb = memo(function PreviewOrb(props: {
-  readonly appearance: MobileThemeAppearance;
-  readonly compact?: boolean;
-  readonly themeId: MobileThemeId;
-}) {
-  const idPrefix = useId().replaceAll(":", "");
-  const accentGradientId = `${idPrefix}-accent-glow`;
-  const actionGradientId = `${idPrefix}-action-glow`;
-  const { systemColorPalettes } = useAppearancePreferences();
-  const palette = systemColorPalettes?.[props.appearance];
-  const colors =
-    props.themeId === "material-you" && palette
-      ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
-      : getMobileThemePreviewColors(props.themeId, props.appearance);
-  const spec = THEME_PREVIEW_RENDER_SPECS[props.appearance];
-  const accentRadius = Math.hypot(
-    Math.max(spec.accent.center[0], 1 - spec.accent.center[0]),
-    Math.max(spec.accent.center[1], 1 - spec.accent.center[1]),
-  );
-  const actionRadius = Math.hypot(
-    Math.max(spec.action.center[0], 1 - spec.action.center[0]),
-    Math.max(spec.action.center[1], 1 - spec.action.center[1]),
-  );
-  return (
-    <View
-      className={`${props.compact ? "size-14" : "size-16"} overflow-hidden rounded-full border`}
-      style={{
-        borderColor:
-          props.appearance === "dark" ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.1)",
-      }}
-    >
-      <Svg accessibilityElementsHidden height="100%" viewBox="0 0 64 64" width="100%">
-        <Defs>
-          <RadialGradient
-            cx={previewPercentage(spec.accent.center[0])}
-            cy={previewPercentage(spec.accent.center[1])}
-            fx={previewPercentage(spec.accent.center[0])}
-            fy={previewPercentage(spec.accent.center[1])}
-            id={accentGradientId}
-            r={previewPercentage(accentRadius)}
-          >
-            <Stop offset="0%" stopColor={colors.accent} stopOpacity={1} />
-            <Stop
-              offset={previewPercentage(spec.accent.middleOffset)}
-              stopColor={colors.accent}
-              stopOpacity={spec.accent.middleOpacity}
-            />
-            <Stop
-              offset={previewPercentage(spec.accent.endOffset)}
-              stopColor={colors.accent}
-              stopOpacity={0}
-            />
-            <Stop offset="100%" stopColor={colors.accent} stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient
-            cx={previewPercentage(spec.action.center[0])}
-            cy={previewPercentage(spec.action.center[1])}
-            fx={previewPercentage(spec.action.center[0])}
-            fy={previewPercentage(spec.action.center[1])}
-            id={actionGradientId}
-            r={previewPercentage(actionRadius)}
-          >
-            <Stop
-              offset="0%"
-              stopColor={colors.messageAction}
-              stopOpacity={spec.action.startOpacity}
-            />
-            <Stop
-              offset={previewPercentage(spec.action.endOffset)}
-              stopColor={colors.messageAction}
-              stopOpacity={0}
-            />
-            <Stop offset="100%" stopColor={colors.messageAction} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Circle cx="32" cy="32" fill={mixThemePreviewBase(colors, props.appearance)} r="32" />
-        <Circle cx="32" cy="32" fill={`url(#${actionGradientId})`} r="32" />
-        <Circle cx="32" cy="32" fill={`url(#${accentGradientId})`} r="32" />
-      </Svg>
-    </View>
-  );
-});
+const themeOrder: readonly MobileThemeId[] = [
+  DEFAULT_MOBILE_THEME_ID,
+  "material-you",
+  "ocean",
+  "grove",
+  "iris",
+  "ember",
+  "t3-chat",
+];
+const themeOptions = [...MOBILE_THEME_OPTIONS].sort(
+  (a, b) => themeOrder.indexOf(a.id) - themeOrder.indexOf(b.id),
+);
 
 function ThemeCard(props: {
   readonly disabled: boolean;
@@ -140,6 +74,12 @@ function ThemeCard(props: {
   readonly themeId: MobileThemeId;
 }) {
   const gt = useGT();
+  const { systemColorPalettes } = useAppearancePreferences();
+  const swatch =
+    props.themeId === "material-you"
+      ? [systemColorPalettes?.light?.primary, systemColorPalettes?.dark?.primary]
+      : THEME_SWATCHES[props.themeId];
+  const both = props.lightSelected && props.darkSelected;
   const choice = (appearance: MobileThemeAppearance, selected: boolean) => (
     <Pressable
       accessibilityHint={
@@ -155,29 +95,24 @@ function ThemeCard(props: {
       accessibilityRole="button"
       accessibilityState={{ disabled: props.disabled, selected }}
       className={cn(
-        "size-[66px] items-center justify-center rounded-full border-[3px] active:scale-[0.94]",
-        selected ? "border-primary" : "border-transparent",
+        "h-16 w-11 justify-center active:opacity-70",
+        appearance === "light" ? "items-end" : "items-start",
       )}
       disabled={props.disabled}
       onPress={() => props.onSelect(appearance)}
     >
-      <PreviewOrb appearance={appearance} compact themeId={props.themeId} />
-      {selected ? (
-        <View className="absolute -bottom-0.5 -right-0.5 size-5 items-center justify-center rounded-full border border-border bg-card">
-          <SymbolView
-            name={appearance === "light" ? "sun.max" : "moon"}
-            size={12}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-            weight="medium"
-          />
-        </View>
-      ) : null}
+      <View
+        className={cn(
+          "h-[60px] w-[30px]",
+          appearance === "light" ? "rounded-l-full" : "rounded-r-full",
+        )}
+        style={{ backgroundColor: swatch[appearance === "light" ? 0 : 1] }}
+      />
     </Pressable>
   );
 
   return (
-    <View className="min-w-36 flex-1 basis-[47%] gap-3 rounded-[24px] border border-border bg-grouped-card px-2 py-4">
+    <View className="min-w-36 flex-1 basis-[47%] gap-3 rounded-[24px] border border-composer-border bg-glass-surface px-2 py-4">
       <Pressable
         accessibilityHint={gt`Sets both light and dark appearances`}
         accessibilityLabel={gt`${{ theme: props.label }} theme`}
@@ -190,12 +125,26 @@ function ThemeCard(props: {
         disabled={props.disabled}
         onPress={props.onSelectBoth}
       />
-      <View className="flex-row items-center justify-center gap-2 py-1" pointerEvents="box-none">
+      <View className="flex-row items-center justify-center py-1" pointerEvents="box-none">
         {choice("light", props.lightSelected)}
         {choice("dark", props.darkSelected)}
+        <View pointerEvents="none" className="absolute h-1.5 w-7 rounded-full bg-white" />
       </View>
+      {props.lightSelected || props.darkSelected ? (
+        <View
+          pointerEvents="none"
+          className="absolute top-3 right-3 size-6 items-center justify-center rounded-full bg-primary"
+        >
+          <SymbolView
+            name={both ? "checkmark" : props.lightSelected ? "sun.max" : "moon"}
+            size={14}
+            weight="semibold"
+            tintColorClassName="accent-primary-foreground"
+          />
+        </View>
+      ) : null}
       <Text
-        className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
+        className="min-w-0 px-1 text-center text-base font-t3-medium"
         numberOfLines={1}
         pointerEvents="none"
       >
@@ -205,9 +154,13 @@ function ThemeCard(props: {
   );
 }
 
-function PreviewPane(props: { readonly compact?: boolean }) {
+function PreviewPane(props: {
+  readonly compact?: boolean;
+  readonly appearance: MobileThemeAppearance;
+}) {
+  const canvas = useCadreCanvas(false, props.appearance);
   return (
-    <View className="flex-1 overflow-hidden bg-screen">
+    <View className="flex-1 overflow-hidden" style={canvas}>
       <View
         className={cn("bg-card", props.compact ? "h-[18px] gap-0.5 px-1" : "h-[18px] gap-1 px-1.5")}
       >
@@ -242,12 +195,12 @@ function ModePreview(props: { readonly mode: MobileThemeMode; readonly themeIds:
         <View className="flex-1 flex-row overflow-hidden rounded-[11px]">
           <ScopedTheme theme={getMobileUniwindThemeName(props.themeIds.light, "light")}>
             <ScopedVariables variables={themeVariablesByAppearance.light}>
-              <PreviewPane compact />
+              <PreviewPane compact appearance="light" />
             </ScopedVariables>
           </ScopedTheme>
           <ScopedTheme theme={getMobileUniwindThemeName(props.themeIds.dark, "dark")}>
             <ScopedVariables variables={themeVariablesByAppearance.dark}>
-              <PreviewPane compact />
+              <PreviewPane compact appearance="dark" />
             </ScopedVariables>
           </ScopedTheme>
         </View>
@@ -261,7 +214,7 @@ function ModePreview(props: { readonly mode: MobileThemeMode; readonly themeIds:
       <View className="h-24 w-14 self-center rounded-[16px] border-[1.5px] border-border bg-drawer p-[3px]">
         <View className="flex-1 flex-row overflow-hidden rounded-[11px]">
           <ScopedVariables variables={themeVariablesByAppearance[props.mode]}>
-            <PreviewPane />
+            <PreviewPane appearance={props.mode} />
           </ScopedVariables>
         </View>
         <View className="absolute bottom-[6px] left-1/2 h-1 w-4 -translate-x-1/2 rounded-full bg-foreground-muted" />
@@ -288,7 +241,7 @@ function ModeCard(props: {
         "min-w-0 flex-1 gap-2 rounded-[24px] p-2 active:scale-[0.97]",
         props.selected
           ? "border-2 border-primary bg-subtle"
-          : "border border-border bg-grouped-card",
+          : "border border-composer-border bg-glass-surface",
       )}
       disabled={props.disabled}
       onPress={props.onPress}
@@ -346,20 +299,20 @@ export function ThemeAppearanceSection() {
       <View className="gap-3">
         <SectionLabel>{gt`Themes`}</SectionLabel>
         <View className="flex-row flex-wrap gap-3">
-          {MOBILE_THEME_OPTIONS.filter(
-            (theme) => theme.id !== "material-you" || systemColorsAvailable,
-          ).map((theme) => (
-            <ThemeCard
-              disabled={!isReady}
-              key={theme.id}
-              label={themeName(theme, m)}
-              darkSelected={theme.id === themeIds.dark}
-              lightSelected={theme.id === themeIds.light}
-              onSelect={(appearance) => setThemeIdForAppearance(appearance, theme.id)}
-              onSelectBoth={() => setThemeIdForBothAppearances(theme.id)}
-              themeId={theme.id}
-            />
-          ))}
+          {themeOptions
+            .filter((theme) => theme.id !== "material-you" || systemColorsAvailable)
+            .map((theme) => (
+              <ThemeCard
+                disabled={!isReady}
+                key={theme.id}
+                label={themeName(theme, m)}
+                darkSelected={theme.id === themeIds.dark}
+                lightSelected={theme.id === themeIds.light}
+                onSelect={(appearance) => setThemeIdForAppearance(appearance, theme.id)}
+                onSelectBoth={() => setThemeIdForBothAppearances(theme.id)}
+                themeId={theme.id}
+              />
+            ))}
         </View>
       </View>
     </View>

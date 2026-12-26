@@ -39,8 +39,8 @@ export function EnvironmentsScreen() {
   const renderCard = (key: string, items: typeof presentations) => (
     <View
       key={key}
-      layout={{ overflow: "hidden" }}
-      style={{ background: theme.groupedCard, cornerRadius: 24 }}
+      layout={{ overflow: "hidden", borderWidth: 1 }}
+      style={{ ...theme.panel, cornerRadius: 24 }}
     >
       {items.map((presentation, index) => (
         <Fragment key={presentation.entry.target.environmentId}>
@@ -113,6 +113,7 @@ export function EnvironmentsScreen() {
           <View
             key="empty"
             layout={{
+              borderWidth: 1,
               alignItems: "center",
               gap: 12,
               paddingLeft: 24,
@@ -120,7 +121,7 @@ export function EnvironmentsScreen() {
               paddingTop: 32,
               paddingBottom: 32,
             }}
-            style={{ background: theme.groupedCard, cornerRadius: 24 }}
+            style={{ ...theme.panel, cornerRadius: 24 }}
           >
             <View
               layout={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}

@@ -286,10 +286,6 @@ const operations = [
     run: (actions: ThreadActions, ref: ScopedThreadRef) => actions.unarchiveThread(ref),
   },
   {
-    name: "settle",
-    run: (actions: ThreadActions, ref: ScopedThreadRef) => actions.settleThread(ref),
-  },
-  {
     name: "unsettle",
     run: (actions: ThreadActions, ref: ScopedThreadRef) => actions.unsettleThread(ref),
   },

@@ -373,11 +373,6 @@ export function useThreadActions() {
   const deleteThreadMutation = useOrchestrationCommand(threadEnvironment.delete, {
     reportFailure: false,
   });
-  const settleThreadMutation = useOrchestrationCommand(
-    threadEnvironment.settle,
-    { reportFailure: false },
-    threadTriagePermitted,
-  );
   const unsettleThreadMutation = useOrchestrationCommand(
     threadEnvironment.unsettle,
     { reportFailure: false },
@@ -550,6 +545,22 @@ export function useThreadActions() {
     }
 
     return archiveResult;
+  };
+
+  const deleteArchivedThread = async (target: ScopedThreadRef, expectedArchivedAt: string) => {
+    if (threadOperationFailure(target, m)) return false;
+    const result = await deleteThreadMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, expectedArchivedAt },
+    });
+    if (result._tag !== "Success") return false;
+    expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
+    releaseComposerDraftUploads(target);
+    clearComposerDraftForThread(target);
+    removeThreadDetailsExpanded(target);
+    clearTerminalUiState(target);
+    clearDeletedThreadPanelState(target);
+    return true;
   };
 
   const deleteThread = async (
@@ -1024,46 +1035,6 @@ export function useThreadActions() {
     return result;
   };
 
-  const settleThread = async (target: ScopedThreadRef) => {
-    if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
-      return AsyncResult.failure(
-        Cause.fail(
-          new ThreadSettlementUnsupportedError({
-            environmentId: target.environmentId,
-            threadId: target.threadId,
-          }),
-        ),
-      );
-    }
-    const resolved = resolveThreadTarget(target);
-    const nowIso = new Date().toISOString();
-    const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
-    const undoPlan = ThreadUndo.planThreadUndo("settle", resolved?.thread);
-    // An older unpin/snooze Undo would re-pin or re-snooze, and the server
-    // treats either as a promotion that un-settles; settling supersedes them.
-    ThreadUndo.invalidate("pin", scopedThreadKey(target));
-    ThreadUndo.invalidate("snooze", scopedThreadKey(target));
-    const action = ThreadUndo.begin("settle", scopedThreadKey(target));
-    const result = await settleThreadMutation({
-      environmentId: target.environmentId,
-      input: { threadId: target.threadId },
-    });
-    if (result._tag !== "Success") {
-      action.finish();
-      return result;
-    }
-    if (wokeAt !== null) {
-      markThreadVisited(scopedThreadKey(target), wokeAt);
-    }
-    showThreadUndoNotice({
-      action: "Settled",
-      claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
-      failureTitle: msg("Failed to undo settle"),
-    });
-    return result;
-  };
-
   const requestUnpinConfirmation = (message: string) => {
     const localApi = readLocalApi();
     return requestThreadUnpinConfirmation({
@@ -1293,8 +1264,8 @@ export function useThreadActions() {
     archiveThread,
     unarchiveThread,
     deleteThread,
+    deleteArchivedThread,
     confirmAndDeleteThread,
-    settleThread,
     unsettleThread,
     snoozeThread,
     unsnoozeThread,

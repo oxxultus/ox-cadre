@@ -138,8 +138,10 @@ pub(super) fn apply(app: &App, input: &Value, kind: &str) -> Result<Value> {
         }
         return claude::stop_subagent(app, input);
     }
-    if matches!(kind, "thread.settle" | "thread.auto-settle")
-        && let Some(manager) = &app.terminals
+    if matches!(
+        kind,
+        "thread.archive" | "thread.settle" | "thread.auto-settle"
+    ) && let Some(manager) = &app.terminals
     {
         let id = required(input, "threadId")?;
         return Ok(json!({"sequence":manager.settle(&app.store,input,id)?}));

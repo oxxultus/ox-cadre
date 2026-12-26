@@ -11,7 +11,6 @@ import {
   PROJECT_EMOJI_CATEGORIES,
   PROJECT_EMOJIS,
   PROJECT_ICON_CATEGORIES,
-  PROJECT_ICON_COLORS,
   projectIconColorClassName,
 } from "../../projectIconOptions";
 import { cn } from "~/lib/utils";
@@ -313,7 +312,6 @@ export function ProjectIconPicker({
   readonly onEnter?: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   // Emptying the custom emoji box falls back to the grid pick. It lives here, not in
   // EmojiPane, because the pane remounts on every tab switch.
   const [pickedEmoji, setPickedEmoji] = useState(() =>
@@ -359,35 +357,6 @@ export function ProjectIconPicker({
           <T>Monogram</T>
         </Toggle>
       </ToggleGroup>
-
-      {draft.mode !== "emoji" ? (
-        <div>
-          <PickerSectionLabel>
-            <T>Color</T>
-          </PickerSectionLabel>
-          <div className="flex flex-wrap" role="group" aria-label={gt`Icon color`}>
-            {PROJECT_ICON_COLORS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-label={m(option.label)}
-                aria-pressed={draft.color === option.value}
-                className="flex size-6 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                onClick={() => onDraftChange({ ...draft, color: option.value })}
-              >
-                <span
-                  className={cn(
-                    "size-3.5 rounded-full",
-                    option.swatchClassName,
-                    draft.color === option.value &&
-                      "ring-2 ring-foreground/80 ring-offset-2 ring-offset-popover",
-                  )}
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
 
       {draft.mode === "lucide" ? (
         <LucideIconPane draft={draft} savedIcon={savedIcon} onDraftChange={onDraftChange} />

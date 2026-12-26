@@ -73,14 +73,16 @@ describe("DesktopEnvironment", () => {
           CADRE_HOME: "/tmp/isolated",
         },
       );
-      assert.equal(preview.appDataDirectory, "/tmp/isolated/rust-preview/desktop");
+      assert.equal(preview.appDataDirectory, "/tmp/isolated/data/desktop");
       assert.notEqual(preview.appDataDirectory, production.appDataDirectory);
       const bundle = yield* makeEnvironment(
         { isPackaged: true, bundledRustServer: "/install/resources/cadre-server" },
-        { CADRE_HOME: "/tmp/legacy", CADRE_PORT: "3000" },
+        { CADRE_PORT: "3000" },
       );
-      assert.equal(bundle.baseDir, "/Users/alice/.cadre-desktop");
-      assert.equal(bundle.appDataDirectory, "/Users/alice/.cadre-desktop/rust-preview/desktop");
+      assert.equal(bundle.baseDir, "/Users/alice/.cadre");
+      assert.equal(bundle.appDataDirectory, "/Users/alice/.cadre/data/desktop");
+      assert.equal(bundle.stateDir, "/Users/alice/.cadre/config");
+      assert.equal(bundle.logDir, "/Users/alice/.cadre/logs");
       assert.deepEqual(bundle.configuredBackendPort, Option.some(4775));
 
       assert.equal(development.stateDir, "/Users/alice/.cadre/dev");

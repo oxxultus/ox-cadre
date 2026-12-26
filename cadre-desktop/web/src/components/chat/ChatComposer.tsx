@@ -773,7 +773,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
     isPreparingWorktree,
-    canSteer,
+    canSteer: providerCanSteer,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
@@ -961,6 +961,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const prompt = composerDraft.prompt;
   const composerImages = attachmentDraft.images;
   const composerFiles = attachmentDraft.files;
+  const canSteer =
+    providerCanSteer &&
+    composerImages.length === 0 &&
+    composerFiles.length === 0 &&
+    !/^[/$]/.test(prompt.trimStart());
   const inlineFileIdSet = (() => {
     if (questionAttachmentTarget || composerFiles.length === 0) return new Set<string>();
     const contextIds = new Set(collectInlineContextIds(prompt));
@@ -3158,10 +3163,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
     },
   });
-  const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>, alternate?: boolean) => {
     event.preventDefault();
     const running = phase === "running" || phase === "connecting";
-    const alternateModifier = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
+    const alternateModifier =
+      alternate ?? (isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey);
     submitComposer(
       event,
       resolveComposerDispatchMode({

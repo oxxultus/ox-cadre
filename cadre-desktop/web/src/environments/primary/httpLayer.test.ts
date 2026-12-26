@@ -60,10 +60,13 @@ describe("primary environment HTTP layer", { concurrent: false }, () => {
             wsBaseUrl: "ws://127.0.0.1:3773",
             bootstrapToken: "desktop-bootstrap-token",
           }),
-          getLocalEnvironmentBearerToken: () => {
-            requested.resolve(undefined);
-            return bearerToken.promise;
-          },
+          getLocalEnvironmentBearerToken: vi
+            .fn()
+            .mockImplementationOnce(() => {
+              requested.resolve(undefined);
+              return bearerToken.promise;
+            })
+            .mockResolvedValue("rotated-desktop-token"),
         } as unknown as DesktopBridge,
       },
     });
@@ -80,6 +83,10 @@ describe("primary environment HTTP layer", { concurrent: false }, () => {
       const request = new Request(fetchMock.mock.calls[0]?.[0], fetchMock.mock.calls[0]?.[1]);
       expect(request.credentials).not.toBe("include");
       expect(request.headers.get("authorization")).toBe("Bearer desktop-bearer-token");
+
+      yield* HttpClient.get("http://127.0.0.1:3773/api/connect/link-state");
+      const next = new Request(fetchMock.mock.calls[1]?.[0], fetchMock.mock.calls[1]?.[1]);
+      expect(next.headers.get("authorization")).toBe("Bearer rotated-desktop-token");
     }).pipe(Effect.provide(PrimaryEnvironmentHttpLayer.layerForCurrentOrigin()));
   });
 });

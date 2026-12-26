@@ -23,26 +23,45 @@ pub async fn thread(
     check_headers(&app, &headers)?;
     serve_projection(&app, Read::Detail(detail::Request::full(id), true)).await
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageQuery {
+    compact_item_bodies: Option<String>,
+    compact_turn_items: Option<String>,
+    compact_ids: Option<String>,
+}
+
+impl PageQuery {
+    fn options(self) -> detail::wire::Options {
+        detail::wire::Options {
+            bodies: self.compact_item_bodies.as_deref() == Some("1"),
+            visible: self.compact_turn_items.as_deref() == Some("1"),
+            ids: self.compact_ids.as_deref() == Some("1"),
+        }
+    }
+}
 pub async fn bounded(
+    Query(page): Query<PageQuery>,
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, Response> {
     check_headers(&app, &headers)?;
-    serve_projection(&app, Read::Page(id, None)).await
+    serve_projection(&app, Read::Page(id, None, page.options())).await
 }
 #[derive(Deserialize)]
 pub struct Cursor {
     cursor: String,
 }
 pub async fn history(
+    Query(page): Query<PageQuery>,
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Query(params): Query<Cursor>,
 ) -> Result<Json<Value>, Response> {
     check_headers(&app, &headers)?;
-    serve_projection(&app, Read::Page(id, Some(params.cursor))).await
+    serve_projection(&app, Read::Page(id, Some(params.cursor), page.options())).await
 }
 async fn serve_projection(app: &App, read: Read) -> Result<Json<Value>, Response> {
     match read_data(app,read).await {

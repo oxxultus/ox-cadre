@@ -84,10 +84,7 @@ export function deriveProviderInstanceEntries(
     return {
       instanceId,
       driverKind,
-      displayName:
-        driverKind === "codex" && instanceId === "localCodex" && snapshot.displayName === instanceId
-          ? "Codex"
-          : resolveProviderInstanceDisplayName(snapshot),
+      displayName: resolveProviderInstanceDisplayName(snapshot),
       accentColor: normalizeProviderAccentColor(snapshot.accentColor),
       ...(driverKind === "acpRegistry" && snapshot.iconUrl
         ? { acpRegistryIconUrl: snapshot.iconUrl }
@@ -126,7 +123,6 @@ export function deriveProviderEntriesByEnvironment(
   return byEnvironment;
 }
 
-// The snapshot includes instances enabled by any project; machine settings alone do not.
 export function brandProviderInstanceEntries(
   entries: ReadonlyArray<ProviderInstanceEntry>,
   settings: Pick<ServerSettings, "providerInstances">,
@@ -134,7 +130,6 @@ export function brandProviderInstanceEntries(
   return entries.map((entry) => applyProviderInstanceBranding(entry, settings));
 }
 
-/** projectId applies project overrides; explicit null uses machine settings. */
 export function applyProviderInstanceSettings(
   entries: ReadonlyArray<ProviderInstanceEntry>,
   settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,

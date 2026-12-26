@@ -128,12 +128,9 @@ export function isBrokenVersion(provider: ServerProvider) {
   return provider.installed && provider.compatibilityAdvisory?.status === "broken";
 }
 
-/**
- * The phone joins by signing in to Cadre Connect, which shares the primary computer. Another
- * computer, a build without Cadre Connect, or a policy that turns it off gets no Phone section.
- */
 export function welcomeOffersPhone(input: {
   readonly isPrimary: boolean;
+  readonly direct?: boolean;
   readonly cloud: boolean;
   // Relay read and write access, which sharing this computer through Cadre Connect needs.
   readonly canShare: boolean;
@@ -141,9 +138,10 @@ export function welcomeOffersPhone(input: {
 }) {
   return (
     input.isPrimary &&
-    input.cloud &&
-    input.canShare &&
     managedCapabilityDenial(input.policy, "remoteClients") === undefined &&
-    managedCapabilityDenial(input.policy, "connect") === undefined
+    (input.direct === true ||
+      (input.cloud &&
+        input.canShare &&
+        managedCapabilityDenial(input.policy, "connect") === undefined))
   );
 }

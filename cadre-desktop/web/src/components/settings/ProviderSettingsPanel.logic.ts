@@ -2,12 +2,8 @@ import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
-  type ProjectId,
-  type ProjectSettingsOverrides,
   type ProviderInstanceConfig,
-  type ProviderInstanceId,
   sessionGrantsScope,
-  type ServerSettings,
   type SessionGrantInput,
 } from "@t3tools/contracts";
 
@@ -115,30 +111,6 @@ export function providerInstanceFieldsDropped(
       value !== undefined &&
       saved[key as keyof ProviderInstanceConfig] === undefined,
   );
-}
-
-export function buildProviderInstanceOverridePatch(
-  settings: Pick<ServerSettings, "projectSettingsOverrides">,
-  projectIds: readonly ProjectId[],
-  instanceId: ProviderInstanceId,
-  value: boolean | undefined,
-): Record<ProjectId, ProjectSettingsOverrides | null> {
-  const patch: Record<ProjectId, ProjectSettingsOverrides | null> = {};
-  for (const projectId of projectIds) {
-    const current = settings.projectSettingsOverrides[projectId];
-    const instances = { ...current?.providerInstances };
-    const instance = { ...instances[instanceId] };
-    if (value === undefined) delete instance.enabled;
-    else instance.enabled = value;
-    if (Object.keys(instance).length > 0) instances[instanceId] = instance;
-    else delete instances[instanceId];
-
-    const { providerInstances: _omit, ...rest } = current ?? {};
-    const nextEntry: ProjectSettingsOverrides = { ...rest, providerInstances: instances };
-    patch[projectId] =
-      Object.keys(rest).length === 0 && Object.keys(instances).length === 0 ? null : nextEntry;
-  }
-  return patch;
 }
 
 export function classifyProviderEnvironmentAccess(input: {

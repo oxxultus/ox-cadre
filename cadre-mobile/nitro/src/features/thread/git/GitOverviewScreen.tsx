@@ -135,7 +135,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
   const behind = status?.behindCount ?? 0;
   const worktreePath = target?.worktreePath ?? null;
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{
           text: resolveCheckoutBranch(status, git.shell?.branch ?? null) ?? m(msg("Detached HEAD")),

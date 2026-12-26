@@ -1,3 +1,5 @@
+import { CadreMark } from "../../../components/CadreMark";
+import { AppText } from "../../../components/ui/AppText";
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
@@ -64,18 +66,38 @@ function WorkspaceRootTitle(props: {
   const gt = useGT();
   const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
-  const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
+  const itemsWidth = use(HeaderItemsWidthContext) ?? 160;
   const enabled = useEnabledNavigationTabs();
+  const compact = useCompactWorkspaceTabs();
+  const maxWidth = Math.max(
+    0,
+    props.columnWidth - (compact ? Math.max(itemsWidth, 246) : itemsWidth),
+  );
   const tabTitle = settingsOpen
     ? gt`Settings`
     : enabled.length
       ? m(TAB_TITLES[state.selectedTab])
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
-    <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
+    <View
+      style={{
+        width: compact ? Math.max(0, props.columnWidth - 148) : maxWidth,
+        minHeight: 32,
+        justifyContent: "center",
+        alignItems: compact ? "center" : undefined,
+      }}
+    >
       <WorkspaceConnectionTitle
         brand={
-          !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
+          compact ? (
+            <AppText
+              accessibilityLabel={gt`${{ product: "Cadre" }}, ${{ title: tabTitle }}`}
+              className="font-t3-medium text-foreground"
+              style={{ fontSize: 17 }}
+            >
+              Cadre
+            </AppText>
+          ) : !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
             <CompactBrandTitle
@@ -152,7 +174,11 @@ function WorkspaceRootContent() {
         separateBackground
       />
     ) : undefined;
-  const context = { ...controls, bottomClearance };
+  const composeClearance =
+    compactTabs && !settingsOpen && state.selectedTab === "threads" && tab.searchMode === "resting"
+      ? 76
+      : 0;
+  const context = { ...controls, bottomClearance: bottomClearance + composeClearance };
 
   return (
     <WorkspaceTabsContext value={context}>
@@ -183,11 +209,26 @@ function WorkspaceRootContent() {
             ...(enabled.length === 0
               ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
               : {}),
-            unstable_headerLeftItems: () => [],
+            unstable_headerLeftItems: () =>
+              compactTabs
+                ? [
+                    {
+                      type: "custom",
+                      hidesSharedBackground: true,
+                      element: (
+                        <View className="h-10 justify-center">
+                          <CadreMark height={20} colorClassName="accent-icon" />
+                        </View>
+                      ),
+                    },
+                  ]
+                : [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
             // so the sidebar keeps the brand.
             headerTitle:
-              sidebarNavigation || (!settingsOpen && workspaceUsesColumns(state.selectedTab))
+              compactTabs ||
+              sidebarNavigation ||
+              (!settingsOpen && workspaceUsesColumns(state.selectedTab))
                 ? renderHeaderTitle
                 : undefined,
           }}

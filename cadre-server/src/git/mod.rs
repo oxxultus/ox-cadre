@@ -146,7 +146,7 @@ impl Options {
             );
             let root = root.canonicalize()?;
             ensure!(
-                !root.starts_with(dir),
+                !root.starts_with(dir) || root == dir.join("projects"),
                 "Keep clones separate from server state"
             );
             Some(root)
@@ -641,7 +641,7 @@ pub(crate) async fn registered(app: &App, path: &str) -> Result<(PathBuf, Option
         } else {
             None
         };
-        // An isolated checkout may live inside the preview home. A project must never
+        // An isolated checkout may live inside the Cadre home. A project must never
         // make the server database, credentials, or other worktrees accessible.
         let private = Path::new(required(&app.config, "cwd")?);
         if managed.is_some() {
@@ -662,7 +662,7 @@ pub(crate) async fn registered(app: &App, path: &str) -> Result<(PathBuf, Option
         }
         ensure!(!private.starts_with(&root) && (!root.starts_with(private)
             || root.parent()==Some(scratch.as_path()) || root.parent()==Some(&private.join("projects"))),
-            "Project overlaps preview home");
+            "Project overlaps Cadre home");
         let projects = app.store.projects()?;
         for project in projects["projects"].as_array().context("No projects")? {
             if !project["archivedAt"].is_null() {

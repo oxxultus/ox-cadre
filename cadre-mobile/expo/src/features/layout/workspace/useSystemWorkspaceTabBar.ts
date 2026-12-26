@@ -30,7 +30,7 @@ export function useSidebarWorkspaceTabs(): "picker" | "toolbar" | null {
 export function useCompactWorkspaceTabs() {
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
-  // The compact glass picker reserves the trailing edge for a separate compose button.
+  // The phone dock sits below the floating compose button.
   return (
     Platform.OS === "ios" &&
     deviceType !== "pad" &&
@@ -39,15 +39,13 @@ export function useCompactWorkspaceTabs() {
   );
 }
 
-/** The workspace tab bar floats with compose beside it. Before iOS 26 UITabBar is opaque and
- * full width, so it sits flush and compose stays in the header. */
+/** The phone dock owns compose. iPad uses a floating native control on iOS 26+. */
 export function useFloatingWorkspaceTabs() {
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
   return (
-    NATIVE_LIQUID_GLASS_SUPPORTED &&
-    (compactTabs || (deviceType === "pad" && !layout.usesSplitView))
+    compactTabs || (NATIVE_LIQUID_GLASS_SUPPORTED && deviceType === "pad" && !layout.usesSplitView)
   );
 }
 

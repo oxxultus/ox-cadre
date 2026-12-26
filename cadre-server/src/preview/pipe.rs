@@ -47,6 +47,7 @@ impl Browser {
         };
         cmd.args([
             "--headless",
+            "--force-device-scale-factor=2",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-sync",

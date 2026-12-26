@@ -25,7 +25,6 @@ export function SelectionRow(props: {
   const row =
     Platform.OS === "android" ? (
       <NavigationRow
-        className="bg-grouped-card"
         title={props.title}
         subtitle={props.subtitle}
         leading={
@@ -51,7 +50,7 @@ export function SelectionRow(props: {
         accessibilityRole={role}
         accessibilityState={{ checked: props.selected }}
         className={cn(
-          "min-h-14 flex-row items-center gap-3 bg-grouped-card px-4 py-3 active:bg-subtle",
+          "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle",
           !props.isLast && "border-b border-border-subtle",
         )}
         disabled={props.disabled}

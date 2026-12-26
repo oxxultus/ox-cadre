@@ -523,7 +523,7 @@ describe("instance-scoped model selection", () => {
 });
 
 describe("resolveAppModelSelectionState in a project scope", () => {
-  it("skips a provider the project turned off", () => {
+  it("keeps the environment provider when a project has a legacy flag", () => {
     const projectId = ProjectId.make("project");
     const codex = ProviderInstanceId.make("codex");
     const lab = ProviderInstanceId.make("lab");
@@ -562,7 +562,7 @@ describe("resolveAppModelSelectionState in a project scope", () => {
         providers,
         providerInstanceEntriesFor(providers, settings, projectId),
       ),
-    ).toEqual(createModelSelection(lab, "gpt-6-sol"));
+    ).toEqual(createModelSelection(codex, "gpt-6-luna"));
   });
 });
 

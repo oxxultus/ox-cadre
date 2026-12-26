@@ -399,6 +399,10 @@ async fn from_notice(app: &App, viewer: Uuid, tag: &str, input: &Value) -> Resul
     let name = required(input, "server")?;
     let project = required(&thread, "projectId")?;
     let config = managed::managed(app, project);
+    ensure!(
+        config.access[&agent.instance][format!("cadre:{name}")] != false,
+        "Server disabled"
+    );
     let entry = &config.entries[name];
     let mut switches = thread["toolOverrides"]["mcpServers"].clone();
     if let Some(enabled) = entry.get("enabled")

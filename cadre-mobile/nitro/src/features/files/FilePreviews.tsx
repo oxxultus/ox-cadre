@@ -532,7 +532,7 @@ function ImagePreview(params: { readonly title: string; readonly url: string | n
   const m = useMessages();
   const { url } = params;
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{ text: params.title }}
         menu={{
@@ -590,7 +590,7 @@ function GalleryPreview(props: {
   const subtitle = props.items.length > 1 ? `${page + 1} / ${props.items.length}` : undefined;
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       {props.items.map((item, index) =>
         "resource" in item ? (
           <ResolvedGalleryItemUrl

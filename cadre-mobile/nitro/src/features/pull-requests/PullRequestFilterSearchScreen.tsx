@@ -149,7 +149,7 @@ export function PullRequestFilterSearchScreen() {
     });
   };
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         search={{
           placeholder: kind === "labels" ? m(msg("Search labels")) : m(msg("Search authors")),

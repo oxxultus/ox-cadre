@@ -1,6 +1,6 @@
 {
   "1157f2653a96e3d0": "Cadre를 시작하지 못했습니다",
-  "eb7a98801da6a8d7": "이 T3 홈을 사용할 수 없습니다",
+  "ac29036c03fee6f0": "이 Cadre 홈을 사용할 수 없습니다",
   "a296e790f9a214aa": [["requestedApp"], "(으)로 전환하시겠습니까?"],
   "0ce4afa127b42905": ["전환하면 ", ["runningApp"], "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."],
   "ca6445ddae9080f7": [["requestedApp"], "(으)로 전환"],
@@ -30,16 +30,16 @@
   "3fef3309e594f3bb": "이번 실행에서는 Cadre가 Windows 백엔드를 사용하고, 다음에 앱을 시작할 때 WSL을 다시 시도합니다.",
   "1d2cdba7f33a334f": "WSL 백엔드를 시작할 수 없습니다",
   "5753dc76535dd9db": "Cadre를 열 수 있도록 Windows 백엔드로 전환합니다. WSL 배포판을 고친 후 설정 > 공유 및 액세스에서 WSL 백엔드를 다시 켜세요.",
-  "ba8bf95f7deb430b": "백그라운드 서비스 같은 다른 Cadre 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `cadre update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `cadre service uninstall`을 실행하고, 필요하면 최신 CLI에서 `cadre service install`로 다시 설치하세요. `cadre`이 없거나 오래되었으면 `~/.cadre/bin/cadre`를 사용하고, 각 명령에 서비스의 T3 홈과 함께 `--base-dir`을 전달하세요. 그런 다음 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다.",
+  "ba8bf95f7deb430b": "백그라운드 서비스 같은 다른 Cadre 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `cadre update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `cadre service uninstall`을 실행하고, 필요하면 최신 CLI에서 `cadre service install`로 다시 설치하세요. `cadre`이 없거나 오래되었으면 `~/.cadre/bin/cadre`를 사용하고, 각 명령에 서비스의 Cadre 홈과 함께 `--base-dir`을 전달하세요. 그런 다음 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다.",
   "5d4b405ac247482d": [
     "백그라운드 서비스 같은 다른 Cadre 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `cadre update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `cadre service uninstall`을 실행하고, 필요하면 최신 CLI에서 `cadre service install`로 다시 설치하세요. `cadre`이 없거나 오래되었으면 `~/.cadre/bin/cadre`를 사용하고, 각 명령에 `",
     ["flag"],
     "`을 전달하세요. 그런 다음 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
-  "1b6b2b284a5c4ca1": ["Cadre 백그라운드 서비스가 이 T3 홈을 사용 중입니다(PID ", ["pid"], ", 포트 ", ["port"], ", 버전 ", ["version"], "). `", ["command"], "`로 중지한 후 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."],
-  "e7601396c9c4c2bd": ["Cadre 백그라운드 서비스가 이 T3 홈을 사용 중입니다(PID ", ["pid"], ", 포트 ", ["port"], "). `", ["command"], "`로 중지한 후 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."],
+  "1b6b2b284a5c4ca1": ["Cadre 백그라운드 서비스가 이 Cadre 홈을 사용 중입니다(PID ", ["pid"], ", 포트 ", ["port"], ", 버전 ", ["version"], "). `", ["command"], "`로 중지한 후 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."],
+  "e7601396c9c4c2bd": ["Cadre 백그라운드 서비스가 이 Cadre 홈을 사용 중입니다(PID ", ["pid"], ", 포트 ", ["port"], "). `", ["command"], "`로 중지한 후 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."],
   "9a9dc7fa2ff5cb7d": [
-    "다른 Cadre 서버(예: `cadre serve` 또는 SSH로 시작한 서버)가 이 T3 홈을 사용 중입니다(PID ",
+    "다른 Cadre 서버(예: `cadre serve` 또는 SSH로 시작한 서버)가 이 Cadre 홈을 사용 중입니다(PID ",
     ["pid"],
     ", 포트 ",
     ["port"],
@@ -48,7 +48,7 @@
     "). 다른 머신의 Cadre 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 그 앱에서 해당 SSH 환경을 제거하거나 연결을 끊거나, 앱을 종료하세요. 그런 다음 서버를 중지하고 Cadre를 다시 여세요. 별도의 CADRE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
   "89fda5a717fcf747": [
-    "다른 Cadre 서버(예: `cadre serve` 또는 SSH로 시작한 서버)가 이 T3 홈을 사용 중입니다(PID ",
+    "다른 Cadre 서버(예: `cadre serve` 또는 SSH로 시작한 서버)가 이 Cadre 홈을 사용 중입니다(PID ",
     ["pid"],
     ", 포트 ",
     ["port"],

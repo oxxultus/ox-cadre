@@ -78,7 +78,7 @@ export function TerminalOutputScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Terminal output")), subtitle: params.terminalLabel }} />
       <ScrollPage gap={12} paddingTop={12} paddingBottom={20} paddingHorizontal={16}>
         <Text key="hint" fontSize={14} color={theme.secondary} numberOfLines={0}>

@@ -130,7 +130,7 @@ export function ThreadGuestShareScreen() {
       : null;
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <ScrollPage gap={20} paddingTop={16} paddingBottom={24} paddingHorizontal={20}>
         {createdLink !== null ? (
           <>

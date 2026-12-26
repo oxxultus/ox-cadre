@@ -219,7 +219,7 @@ impl Peers {
                 .post(format!("{base}/oauth/mcp/{path}"))
                 .timeout(Duration::from_secs(12))
         };
-        let reg=net::json(post("register").json(&json!({"client_name":"T3 Code · Cadre","software_id":"t3code-peer-link","redirect_uris":[REDIRECT]})),32768).await?;
+        let reg=net::json(post("register").json(&json!({"client_name":"Cadre","software_id":"t3code-peer-link","redirect_uris":[REDIRECT]})),32768).await?;
         let client = required(&reg, "client_id")?;
         let verifier = auth::random_token();
         let state = Uuid::new_v4().simple().to_string();

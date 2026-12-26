@@ -127,11 +127,20 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     event.stopPropagation();
   };
 
+  const startUnscopedChat = () => {
+    const target = scratch.scratchEnvironmentId(readRouteEnvironmentId());
+    if (target && !useUiStateStore.getState().sidebarExcludedEnvironmentIds.includes(target)) {
+      void scratch.startScratchThread(target);
+    } else {
+      openCommandPalette({ open: "new-thread-in" });
+    }
+  };
+
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
-      if (!started) openCommandPalette({ open: "new-thread-in" });
+      if (!started) startUnscopedChat();
     });
   };
 
@@ -175,6 +184,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           return;
         }
         if (
+          (!hasEnvironmentFilter && scratch.scratchEnvironmentId(readRouteEnvironmentId())) ||
           !shouldCreateNewThreadInCurrentProject(
             hasEnvironmentFilter,
             visibleGroups.length,
@@ -182,7 +192,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
           )
         ) {
           claim(event);
-          openCommandPalette({ open: "new-thread-in" });
+          startUnscopedChat();
           return;
         }
         startNewLocal(event);

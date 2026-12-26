@@ -4,8 +4,9 @@ type Key = (String, String);
 type Clients = BTreeMap<Key, Arc<gateway::OAuth>>;
 pub(crate) struct Managed {
     pub(super) raw: Value,
+    access: Value,
     pub(super) clients: Clients,
-    revision: u64,
+    pub(super) revision: u64,
     dir: PathBuf,
 }
 
@@ -149,8 +150,11 @@ fn from_settings(name: &str, config: &Value, old: &Value, project: bool) -> Resu
 impl Managed {
     pub(crate) fn load(dir: &Path) -> Result<Self> {
         let raw = vault::read(&dir.join("agent-servers.json"), json!({}))?;
+        let access = crate::settings::read(&dir.join("mcp-access.json"), json!({}))?;
+        ensure!(access.is_object(), "Invalid MCP access list");
         let mut state = Self {
             raw,
+            access,
             clients: BTreeMap::new(),
             revision: 0,
             dir: dir.into(),
@@ -158,6 +162,44 @@ impl Managed {
         state.clients = state.build(&state.raw)?;
         Ok(state)
     }
+    // Access contains only project/agent IDs, server names and reviewed fingerprints.
+    // Changing a grant must not unlock or rewrite the credential vault.
+    pub(super) fn set_access(&mut self, project: &str, access: Value) -> Result<()> {
+        let mut next = self.access.clone();
+        next[project] = access;
+        crate::settings::save(&self.dir.join("mcp-access.json"), &next)?;
+        self.access = next;
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    // Project IDs cannot be empty. The empty slot is only a template, never a runtime grant.
+    pub(crate) fn initialize_project(&mut self, project: &str) -> Result<()> {
+        if !project.is_empty()
+            && self.access.get(project).is_none()
+            && self.access[""].as_object().is_some_and(|agents| {
+                agents
+                    .values()
+                    .any(|rules| rules.as_object().is_some_and(|map| !map.is_empty()))
+            })
+        {
+            self.set_access(project, self.access[""].clone())?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserves(&self, project: &str, agent: &str, name: &str) -> bool {
+        // Keep stale grants reserved until explicitly released. The original source can reappear.
+        [None, Some(project)]
+            .into_iter()
+            .any(|scope| group(&self.raw, scope).get(name).is_some())
+            || self.access[project][agent]
+                .as_object()
+                .into_iter()
+                .flat_map(|map| map.values())
+                .any(|rule| rule["name"] == name)
+    }
+
     fn build(&self, raw: &Value) -> Result<Clients> {
         let mut clients = Clients::new();
         for (project, entries) in scope_rows(raw) {
@@ -319,10 +361,12 @@ pub(super) fn state(app: &App) -> std::sync::MutexGuard<'_, Managed> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-pub(super) struct Snapshot {
+pub(crate) struct Snapshot {
     pub revision: u64,
+    pub access: Value,
+    pub excluded: std::collections::BTreeSet<String>,
     pub entries: Value,
-    pub clients: BTreeMap<String, Arc<gateway::OAuth>>,
+    pub(super) clients: BTreeMap<String, Arc<gateway::OAuth>>,
 }
 pub(super) fn managed(app: &App, project: &str) -> Snapshot {
     let state = state(app);
@@ -343,6 +387,8 @@ pub(super) fn managed(app: &App, project: &str) -> Snapshot {
     }
     Snapshot {
         revision: state.revision,
+        access: state.access[project].clone(),
+        excluded: Default::default(),
         entries,
         clients,
     }

@@ -23,9 +23,12 @@ pub(super) struct Claude {
     environment: std::collections::BTreeMap<String, String>,
     account: Account,
     pub(super) models: Vec<Model>,
+    pub(super) commands: Option<Vec<Value>>,
     pub(super) reasoning: HashMap<String, Value>,
     selected: String,
     pub(super) planning: bool,
+    pub(super) suggestions: bool,
+    suggestion: Option<String>,
     pub(super) disabled_skills: Vec<String>,
     io: Option<Process>,
     stops: Option<mpsc::Receiver<StopRequest>>,
@@ -53,9 +56,12 @@ impl Claude {
             environment,
             account,
             models: Vec::new(),
+            commands: None,
             reasoning: HashMap::new(),
             selected: String::new(),
             planning: false,
+            suggestions: false,
+            suggestion: None,
             disabled_skills: vec![],
             io: None,
             stops: None,
@@ -180,8 +186,10 @@ impl Claude {
         }
         self.io = Some(Process::spawn(cmd)?);
         let init = self
-            .control(json!({"subtype":"initialize","perTaskStopAffordance":true}))
+            .control(json!({"subtype":"initialize","perTaskStopAffordance":true,
+                "promptSuggestions":self.suggestions && !self.planning}))
             .await?;
+        self.commands = init["commands"].as_array().cloned();
         self.selected = model.to_owned();
         let mut seen = std::collections::HashSet::new();
         for row in init["models"].as_array().into_iter().flatten().take(512) {
@@ -267,12 +275,33 @@ impl Claude {
         Ok(())
     }
 
+    pub(super) async fn prompt_suggestion(&mut self) -> Result<String> {
+        if let Some(text) = self.suggestion.take() {
+            return Ok(text);
+        }
+        let proc = self.io.as_mut().context("No running Claude session")?;
+        loop {
+            let frame = proc.read(8 * 1024 * 1024).await?;
+            if let Some(session) = frame["session_id"].as_str() {
+                ensure!(session == self.session, "Wrong Claude session");
+            }
+            match frame["type"].as_str() {
+                Some("prompt_suggestion") => {
+                    return Ok(frame["suggestion"].as_str().unwrap_or_default().to_owned());
+                }
+                Some("system" | "rate_limit_event") => continue,
+                _ => anyhow::bail!("Unexpected Claude event after result"),
+            }
+        }
+    }
+
     pub(super) async fn prompt(
         &mut self,
         blocks: Vec<Value>,
         out: mpsc::Sender<PromptEvent>,
     ) -> Result<End> {
         let proc = self.io.as_mut().context("No running Claude session")?;
+        self.suggestion = None;
         let stops = self.stops.as_mut().context("No Claude controls")?;
         proc.send(json!({"type":"user","message":{"role":"user","content":blocks},"parent_tool_use_id":null,"session_id":self.session})).await?;
         let mut tasks = std::collections::HashSet::<String>::new();
@@ -309,6 +338,9 @@ impl Claude {
                 ensure!(session == self.session, "Wrong Claude session");
             }
             match f["type"].as_str() {
+                Some("prompt_suggestion") if result.is_some() => {
+                    self.suggestion = f["suggestion"].as_str().map(str::to_owned);
+                }
                 Some("control_response") => {
                     let r = &f["response"];
                     if let Some(request) =
@@ -350,6 +382,7 @@ impl Claude {
                             PromptRequest::Approval {
                                 kind: "permission",
                                 prompt,
+                                options: Default::default(),
                             },
                             tx,
                         ))
@@ -399,6 +432,7 @@ impl Claude {
                             .map(str::to_owned)
                     };
                     let child = Subagent {
+                        transcript: Vec::new(),
                         native_id: task.into(),
                         workflow: f["task_type"] == "local_workflow",
                         status,

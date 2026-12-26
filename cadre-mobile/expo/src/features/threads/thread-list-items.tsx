@@ -1,3 +1,8 @@
+import { PROJECT_ICON_COLORS } from "@t3tools/shared/mobileTheme";
+import {
+  threadColorOptions,
+  parseThreadColorAction,
+} from "@t3tools/client-runtime/thread-group-editor";
 import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -36,7 +41,6 @@ import {
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
-  type ThreadGroup,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -128,9 +132,6 @@ import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regenerati
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
-  addThreadToNewGroup,
-  joinThreadGroup,
-  removeThreadFromGroup,
   runThreadGroupHeadingAction,
   ungroupThreadGroup,
   type ThreadGroupHeadingChoice,
@@ -399,16 +400,6 @@ export function ThreadRowStatus(props: {
 /** A menu action as a table holds it: its `title` is a `msg()` message until the menu opens. */
 type UnresolvedMenuAction = Omit<MenuAction, "title"> & { readonly title: string | Msg };
 
-const CARD_MENU_ACTIONS: UnresolvedMenuAction[] = [
-  { id: "settle", title: msg({ context: "verb, thread action" })`Settle`, image: "checkmark" },
-  {
-    id: "delete",
-    title: msg({ context: "verb, thread action" })`Delete`,
-    image: "trash",
-    attributes: { destructive: true },
-  },
-];
-
 const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
   {
     id: "unsettle",
@@ -622,7 +613,12 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
             ? gt`${{ project: scope.title }}, working`
             : scope.title;
   return (
-    <View className={cn("mt-2 flex-row items-center", sidebarPane ? "pl-3 pr-1" : "pl-5 pr-3")}>
+    <View
+      className={cn(
+        "flex-row items-center",
+        sidebarPane ? "mt-2 pl-3 pr-1" : "min-h-[52px] pl-5 pr-3",
+      )}
+    >
       <Pressable
         accessibilityLabel={folderLabel}
         accessibilityRole="button"
@@ -632,19 +628,26 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
         onPress={() => props.onToggle(scope.key)}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
-        <ProjectFavicon
-          environmentId={project.environmentId}
-          faviconPath={project.faviconPath}
-          projectIcon={project.projectIcon}
-          size={20}
-          projectTitle={project.title}
-          workspaceRoot={project.workspaceRoot}
-          fallbackProjects={groupIconFallbacks(scope.projects, project)}
-        />
+        {!sidebarPane &&
+        scope.projects.length === 1 &&
+        !project.projectIcon &&
+        !project.faviconPath ? (
+          <SymbolView name="folder" size={19} tintColorClassName={mutedTint} />
+        ) : (
+          <ProjectFavicon
+            environmentId={project.environmentId}
+            faviconPath={project.faviconPath}
+            projectIcon={project.projectIcon}
+            size={20}
+            projectTitle={project.title}
+            workspaceRoot={project.workspaceRoot}
+            fallbackProjects={groupIconFallbacks(scope.projects, project)}
+          />
+        )}
         <Text
           className={cn(
-            "min-w-0 flex-1 text-base font-t3-medium",
-            sidebarPane ? "text-drawer-foreground" : "text-foreground",
+            "min-w-0 flex-1 text-base",
+            sidebarPane ? "font-t3-medium text-drawer-foreground" : "font-t3-bold text-foreground",
           )}
           numberOfLines={1}
         >
@@ -667,7 +670,12 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
           onPress={() => onNewThreadInProject(targetProject)}
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
         >
-          <SymbolView name="plus" size={14} tintColorClassName={mutedTint} type="monochrome" />
+          <SymbolView
+            name="square.and.pencil"
+            size={17}
+            tintColorClassName={mutedTint}
+            type="monochrome"
+          />
         </Pressable>
       ) : null}
       <Pressable
@@ -1496,10 +1504,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly triageOnly: boolean;
   readonly canShareWithGuest: boolean;
   readonly canMoveThreads: boolean;
-  /** The thread's machine has Thread groups on and this connection may change its threads. */
-  readonly canGroupThreads?: boolean;
-  /** The listed groups by name, for Add to group. */
-  readonly threadGroups?: ReadonlyArray<ThreadGroup>;
   readonly reorderSupported?: boolean;
   readonly onMoveThread?: (
     thread: EnvironmentThreadShell,
@@ -1660,6 +1664,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       : `${baseAccessibilityLabel}, ${hostPressure.title}`;
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
+  const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata);
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
   const handleAcknowledgeWoke = useCallback(() => {
     if (selectionMode) {
@@ -1850,7 +1855,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ? [
             {
               id: "auto-settle",
-              title: gt`Auto-settle behavior`,
+              title: gt`Auto-archive behavior`,
               image: "timer",
               subactions: [
                 {
@@ -1870,43 +1875,24 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
-  const groupMenuItems = useMemo<MenuAction[]>(() => {
-    if (props.canGroupThreads !== true) return [];
-    const joinable = (props.threadGroups ?? []).filter((group) => group.id !== thread.group?.id);
-    const grouped = thread.group != null;
-    // iOS menus hold three levels, so a grouped thread's moves and removal share one submenu.
-    if (grouped && Platform.OS === "ios") {
-      return [
-        {
-          id: "group-menu",
-          title: gt({ context: "submenu, a thread's group actions" })`Group`,
-          image: "list.bullet.indent",
-          subactions: [
-            ...joinable.map((group) => ({ id: `group:join:${group.id}`, title: group.name })),
-            { id: "group:new", title: gt`New group…`, image: "plus" },
-            { id: "group:remove", title: gt`Remove from group`, image: "minus" },
-          ],
-        },
-      ];
-    }
-    const title = grouped
-      ? gt({ context: "submenu, moves a thread into another thread group" })`Move to group`
-      : gt({ context: "submenu, adds a thread to a thread group" })`Add to group`;
-    return [
-      joinable.length === 0
-        ? { id: "group:new", title: `${title}…`, image: "list.bullet.indent" }
-        : {
-            id: "group-menu",
-            title,
-            image: "list.bullet.indent",
-            subactions: [
-              ...joinable.map((group) => ({ id: `group:join:${group.id}`, title: group.name })),
-              { id: "group:new", title: gt`New group…`, image: "plus" },
-            ],
-          },
-      ...(grouped ? [{ id: "group:remove", title: gt`Remove from group`, image: "minus" }] : []),
-    ];
-  }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
+  const colorMenuItems = useMemo<MenuAction[]>(
+    () =>
+      canOperateThread
+        ? [
+            {
+              id: "thread-color",
+              title: gt`Thread color`,
+              image: "paintpalette",
+              subactions: threadColorOptions(thread.threadColor).map(({ id, label, image }) => ({
+                id,
+                title: m(label),
+                image,
+              })),
+            },
+          ]
+        : [],
+    [canOperateThread, gt, m, thread.threadColor],
+  );
   const canMarkUnread = canMarkThreadUnread(thread);
   const secondaryMetaItems = useMemo<MenuAction[]>(
     () => [
@@ -1946,9 +1932,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
     // iOS MenuView encodes only three menu levels, so More > Organize > group
     // submenu would lose its children there.
-    const groupsUnderMore = Platform.OS === "ios";
+    const colorsUnderMore = Platform.OS === "ios";
     const organizeBase: MenuAction[] = [
-      ...(groupsUnderMore ? [] : groupMenuItems),
+      ...(colorsUnderMore ? [] : colorMenuItems),
       ...(canMoveWorkspace
         ? [
             {
@@ -2001,7 +1987,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
     const shared = {
-      secondary: groupsUnderMore ? [...secondaryMetaItems, ...groupMenuItems] : secondaryMetaItems,
+      secondary: colorsUnderMore ? [...secondaryMetaItems, ...colorMenuItems] : secondaryMetaItems,
       handOff: handOffActions,
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
@@ -2050,7 +2036,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       {
         ...shared,
         direct: [
-          localized(CARD_MENU_ACTIONS[0]!),
+          archiveAction,
           ...(swipeActions.secondary === "snooze"
             ? [
                 {
@@ -2065,8 +2051,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ...quickTail,
         ],
         organize: [...organizeBase, ...reorderMenuItems],
-        trailing: trailingWithArchive,
-        destructive: [localized(CARD_MENU_ACTIONS[1]!)],
+        trailing: [...copyActions, ...autoSettleMenuItems],
+        destructive: [localized(LEGACY_MENU_ACTIONS[1]!)],
       },
       m,
     );
@@ -2076,7 +2062,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
-    groupMenuItems,
+    colorMenuItems,
     onStartMultiSelect,
     thread.runtime,
     canUnsettle,
@@ -2098,11 +2084,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         return;
       }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
-      if (nativeEvent.event === "group:new") addThreadToNewGroup(thread, m);
-      if (nativeEvent.event === "group:remove") removeThreadFromGroup(thread, m);
-      if (nativeEvent.event.startsWith("group:join:")) {
-        const id = nativeEvent.event.slice("group:join:".length);
-        joinThreadGroup(thread, id, m);
+      const threadColor = parseThreadColorAction(nativeEvent.event);
+      if (threadColor !== undefined) {
+        void updateMetadata({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, threadColor },
+        });
+        return;
       }
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
@@ -2207,6 +2195,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       handleUnsettle,
       handleUnsnooze,
       markThreadUnread,
+      updateMetadata,
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,
@@ -2630,9 +2619,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         {...rowPress(close)}
         style={cardStyle}
       >
-        {props.outline?.color ? (
-          <ThreadGroupTint color={props.outline.color} end={props.groupEnd === true} />
-        ) : null}
+        {thread.threadColor ? <ThreadGroupTint color={thread.threadColor} heading end /> : null}
         {grouped ? (
           <ThreadGroupRail
             end={props.groupEnd === true}
@@ -2685,12 +2672,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           className={cn(
             "flex-row items-center gap-2",
             inFolder
-              ? cn(
-                  "min-h-[38px] py-1.5",
-                  sidebarPane
-                    ? THREAD_LIST_SIDEBAR_FOLDER_ROW_CONTENT_CLASS_NAME
-                    : THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME,
-                )
+              ? sidebarPane
+                ? cn("min-h-[38px] py-1.5", THREAD_LIST_SIDEBAR_FOLDER_ROW_CONTENT_CLASS_NAME)
+                : THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME
               : cn("min-h-[44px] py-2", THREAD_LIST_ROW_CONTENT_CLASS_NAME, sidebarPane && "px-3"),
           )}
         >
@@ -2699,6 +2683,22 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ) : (
             <>
               {selectionCheckbox}
+              {inFolder && !sidebarPane && !selectionMode ? (
+                <View className="w-5 items-center" accessible={false}>
+                  <SymbolView
+                    name="bubble.left"
+                    size={16}
+                    type="monochrome"
+                    tintColor={
+                      thread.threadColor
+                        ? PROJECT_ICON_COLORS[thread.threadColor]
+                        : isUnread
+                          ? theme["--color-primary"]
+                          : theme["--color-foreground-muted"]
+                    }
+                  />
+                </View>
+              ) : null}
               {!inFolder &&
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
@@ -2721,7 +2721,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               className={cn(
                 "text-base",
                 inFolder && !recede && "font-t3-medium",
-                inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
+                inFolder && !sidebarPane && !selected
+                  ? rowAppearance.foregroundClassName
+                  : inFolder || selected
+                    ? titleColor
+                    : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}
               numberOfLines={1}
@@ -2807,7 +2811,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ) : (
             <Text
               className={cn(
-                inFolder ? "text-xs tabular-nums" : "font-mono text-sm tabular-nums",
+                inFolder ? "text-[13px] tabular-nums" : "font-mono text-sm tabular-nums",
                 selected
                   ? selectedThreadRowColors.mutedForegroundClassName
                   : rowAppearance.tertiaryForegroundClassName,

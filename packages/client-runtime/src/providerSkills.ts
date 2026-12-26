@@ -102,13 +102,21 @@ export function dedupeSlashMenuItems<
     readonly skill?: ServerProviderSkill;
   },
 >(items: T[]): T[] {
+  const local = new Set<string>();
   const commands = new Set<string>();
   for (const item of items) {
+    if (item.type === "model-picker") local.add("model");
+    if (typeof item.command === "string") local.add(providerSkillSearchText(item.command));
     if (item.type === "provider-slash-command" && typeof item.command === "object") {
       commands.add(skillNameKey(item.command));
     }
   }
-  return items.filter((item) => !item.skill || !commands.has(skillNameKey(item.skill)));
+  return items.filter((item) => {
+    if (item.type === "provider-slash-command" && typeof item.command === "object") {
+      return !local.has(skillNameKey(item.command));
+    }
+    return !item.skill || !commands.has(skillNameKey(item.skill));
+  });
 }
 
 export function resolveProviderSkillSourceKind(

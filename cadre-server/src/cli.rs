@@ -39,7 +39,7 @@ fn base_dir(home: Option<PathBuf>, dev: bool) -> Result<PathBuf> {
     Ok(if dev {
         home.join(".cadre/dev")
     } else {
-        home.join(".cadre-rust-preview")
+        home.join(".cadre")
     })
 }
 
@@ -246,7 +246,7 @@ struct Import {
 
 pub(super) fn import() -> Result<()> {
     let input = Import::parse_from(env::args_os().skip(1));
-    let dir = base_dir(input.base_dir, true)?.join("rust-preview");
+    let dir = base_dir(input.base_dir, true)?.join("data");
     fs::create_dir_all(&dir)?;
     ensure!(
         dir.symlink_metadata()?.is_dir(),
@@ -346,7 +346,7 @@ pub(super) async fn request() -> Result<()> {
     let command = Request::parse();
     let home = base_dir(command.base_dir, false)?;
     let runtime: Value = serde_json::from_slice(
-        &fs::read(home.join("rust-preview/server-runtime.json"))
+        &fs::read(home.join("data/server-runtime.json"))
             .context("Start Cadre before issuing commands")?,
     )?;
     let port = runtime["port"].as_u64().context("Invalid Cadre runtime")?;
@@ -359,12 +359,17 @@ pub(super) async fn request() -> Result<()> {
         ["auth", "session", "issue"] => "session",
         ["auth", "pairing", "create"] | ["pair"] => "pair",
         ["doctor"] => "doctor",
+        ["workflow", "list"] => "workflow.list",
+        ["workflow", "start", _] => "workflow.start",
+        ["workflow", "show", _] => "workflow.show",
+        ["workflow", "resume", _] => "workflow.resume",
+        ["workflow", "cancel", _] => "workflow.cancel",
         ["project", "add", _] => "project.add",
         ["thread", "start", _, _] => "thread.start",
         ["thread", "send", _, _] => "thread.send",
         ["thread", "show", _] => "thread.show",
         _ => bail!(
-            "Expected pair, auth pairing create, auth session issue, project add, thread start/send/show or doctor"
+            "Expected pair, auth pairing create, auth session issue, project add, thread start/send/show, workflow list/start/show/cancel/resume or doctor"
         ),
     };
     let mut target = cmd.get(2).map(|x| x.to_string());

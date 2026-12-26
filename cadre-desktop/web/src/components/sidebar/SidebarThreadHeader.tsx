@@ -6,6 +6,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarBrand, SidebarQuickLinks } from "./SidebarChrome";
 
 export interface SidebarThreadHeaderProps {
+  projectsExpanded: boolean;
+  onToggleProjects: () => void;
   onAddProject: () => void;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
@@ -17,6 +19,8 @@ export interface SidebarThreadHeaderProps {
 }
 
 export function SidebarThreadHeader({
+  projectsExpanded,
+  onToggleProjects,
   onAddProject,
   projectScope,
   onNewThread,
@@ -60,7 +64,7 @@ export function SidebarThreadHeader({
           <button
             type="button"
             aria-label={gt`New thread`}
-            className="mt-1 flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-sidebar-row-hover disabled:opacity-50"
+            className="flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-sidebar-row-hover disabled:opacity-50"
             disabled={newThreadDisabled}
             onClick={onNewThread}
           />
@@ -73,16 +77,25 @@ export function SidebarThreadHeader({
         </span>
       </SharedTooltipTrigger>
       <SidebarQuickLinks />
-      <div className="mx-1 mt-4 flex items-center justify-between ps-2 text-xs font-medium text-muted-foreground">
-        {gt`Projects`}
-        <Button
-          size="icon-sm"
-          variant="ghost-muted"
-          aria-label={gt`Add project`}
-          onClick={onAddProject}
+      <div className="group/projects mx-1 mt-4 flex items-center justify-between ps-2 text-xs font-medium text-muted-foreground">
+        <button
+          type="button"
+          aria-expanded={projectsExpanded}
+          onClick={onToggleProjects}
+          className="h-8 flex-1 cursor-pointer rounded-md text-start outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <PlusIcon />
-        </Button>
+          {gt`Projects`}
+        </button>
+        <span className="opacity-0 group-hover/projects:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`Add project`}
+            onClick={onAddProject}
+          >
+            <PlusIcon />
+          </Button>
+        </span>
       </div>
     </div>
   );

@@ -300,7 +300,7 @@ describe("mobile model options", () => {
     ).toBeNull();
   });
 
-  describe("project-aware enablement", () => {
+  describe("environment-wide enablement", () => {
     const projectId = ProjectId.make("project-a");
     const instanceId = ProviderInstanceId.make("codex_work");
 
@@ -321,7 +321,7 @@ describe("mobile model options", () => {
       } as unknown as ServerConfig;
     }
 
-    it("refuses to send a non-Antigravity model the project turned off", () => {
+    it("keeps the same model available across projects", () => {
       const settings: ServerSettings = {
         ...DEFAULT_SERVER_SETTINGS,
         providerInstances: {
@@ -333,11 +333,11 @@ describe("mobile model options", () => {
       };
       const selection = { instanceId, model: "model-a" };
 
-      expect(isModelSelectionUnavailable(configWith(settings), selection, projectId)).toBe(true);
+      expect(isModelSelectionUnavailable(configWith(settings), selection, projectId)).toBe(false);
       expect(isModelSelectionUnavailable(configWith(settings), selection, null)).toBe(false);
     });
 
-    it("hides an instance the project disables even though the machine enables it", () => {
+    it("lists an enabled instance despite obsolete project flags", () => {
       const settings: ServerSettings = {
         ...DEFAULT_SERVER_SETTINGS,
         providerInstances: {
@@ -348,7 +348,7 @@ describe("mobile model options", () => {
         },
       };
 
-      expect(buildModelOptions(configWith(settings), null, undefined, projectId)).toEqual([]);
+      expect(buildModelOptions(configWith(settings), null, undefined, projectId)).toHaveLength(1);
     });
   });
 });

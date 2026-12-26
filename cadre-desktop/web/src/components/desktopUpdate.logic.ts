@@ -12,7 +12,7 @@ import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "oxxultus/ox-cadre";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {
@@ -286,23 +286,9 @@ export function getDesktopUpdateDisabledReason(
 ): string | null {
   if (managedDenial !== undefined) return managedDenial;
   if (!state || state.status !== "disabled") return null;
-  return (
-    state.message?.trim() || resolve(msg("Automatic updates are not available in this build."))
-  );
-}
-
-export function getDesktopUpdateIdleTooltip(
-  state: DesktopUpdateState | null,
-  managedDenial?: string,
-  resolve: MessageResolver = mSource,
-) {
-  const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial, resolve);
-  if (disabledReason) {
-    return { title: resolve(msg("Updates unavailable")), detail: disabledReason };
-  }
-  return {
-    title: resolve(msg("Check for updates")),
-    // A failed check leaves no offer to show, so the idle button says why.
-    detail: state?.status === "error" ? getDesktopUpdateButtonTooltip(state, resolve) : null,
-  };
+  const reason = state.message?.trim();
+  return reason &&
+    reason !== "Automatic updates are not available because no update feed is configured."
+    ? reason
+    : resolve(msg("Automatic updates are not available in this build."));
 }

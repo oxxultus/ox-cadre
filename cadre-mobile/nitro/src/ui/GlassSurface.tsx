@@ -34,7 +34,7 @@ export function GlassSurface(props: {
       layout={{ ...props.layout, borderWidth: 1 }}
       style={{
         background: theme.glassFallback,
-        borderColor: theme.border,
+        borderColor: theme.panel.borderColor,
         cornerRadius: props.cornerRadius,
       }}
     >

@@ -95,7 +95,7 @@ enum Read {
     Projects,
     Shell(bool),
     Detail(detail::Request, bool),
-    Page(String, Option<String>),
+    Page(String, Option<String>, detail::wire::Options),
     Native(String),
     Item(String, String),
     Titles(Vec<String>, bool),
@@ -110,7 +110,7 @@ enum ReadFailure {
 async fn query(app: &App, read: Read) -> Result<Value, Value> {
     let thread_id = match &read {
         Read::Detail(req, _) => Some(req.thread_id.clone()),
-        Read::Page(id, _) => Some(id.clone()),
+        Read::Page(id, ..) => Some(id.clone()),
         Read::Native(id) => {
             let id = id.clone();
             return read_data(app,read).await.map_err(|_|json!({"_tag":"Fail","error":{"_tag":"OrchestrationV2GetNativeChildWorkError","threadId":id}}));
@@ -135,7 +135,10 @@ async fn query(app: &App, read: Read) -> Result<Value, Value> {
 }
 
 async fn read_data(app: &App, read: Read) -> Result<Value, ReadFailure> {
-    let snapshot = matches!(&read, Read::Shell(_) | Read::Detail(_, true));
+    let snapshot = matches!(
+        &read,
+        Read::Shell(_) | Read::Detail(_, true) | Read::Page(_, None, _)
+    );
     let permit = app
         .readers
         .clone()
@@ -146,7 +149,7 @@ async fn read_data(app: &App, read: Read) -> Result<Value, ReadFailure> {
         let app = worker;
         let _permit = permit;
         match read {
-            Read::Page(id, cursor) => app.store.bounded(id, cursor.as_deref()),
+            Read::Page(id, cursor, options) => app.store.page(id, cursor.as_deref(), options),
             Read::Detail(request, snapshot) => app.store.projection(&request, snapshot),
             Read::Native(id) => crate::native::read(&app, &id),
             Read::Item(id, item) => app.store.item(&id, &item),

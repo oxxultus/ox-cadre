@@ -45,7 +45,7 @@ export function ReviewCommentScreen() {
 
   if (target === null) {
     return (
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
         <NavigationBar title={{ text: m(msg("Add comment")) }} />
         <ListMessage
           icon="text.bubble"
@@ -96,7 +96,7 @@ export function ReviewCommentScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Add comment")), subtitle: selectionLabel }} />
       <ScrollPage
         lazy

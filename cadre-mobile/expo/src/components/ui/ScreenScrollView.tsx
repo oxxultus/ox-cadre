@@ -1,3 +1,4 @@
+import { useCadreCanvas } from "./useCadreSurface";
 import { createContext, use, type ComponentProps } from "react";
 import { Platform } from "react-native";
 import { cn } from "../../lib/cn";
@@ -13,6 +14,7 @@ export const ScreenScrollViewSurface = createContext<string | undefined>(undefin
 export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
   const bottomInset = use(ScreenScrollViewBottomInset);
   const surface = use(ScreenScrollViewSurface);
+  const canvas = useCadreCanvas();
   return (
     <ScrollView
       {...props}
@@ -22,6 +24,7 @@ export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
         Platform.OS === "ios" ? (props.refreshControl ?? <></>) : props.refreshControl
       }
       className={Platform.OS === "ios" && surface ? cn(surface, props.className) : props.className}
+      style={Platform.OS === "ios" && surface ? [canvas, props.style] : props.style}
       contentInset={
         Platform.OS === "ios" && bottomInset > 0
           ? { ...props.contentInset, bottom: (props.contentInset?.bottom ?? 0) + bottomInset }

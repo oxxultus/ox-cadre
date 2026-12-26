@@ -1,6 +1,6 @@
 {
   "1157f2653a96e3d0": "Cadre failed to start",
-  "eb7a98801da6a8d7": "This T3 home is unavailable",
+  "ac29036c03fee6f0": "This Cadre home is unavailable",
   "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Switching will close ", ["runningApp"], ". Commands in local terminals will stop, and running agents may be interrupted."],
   "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],

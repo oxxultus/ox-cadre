@@ -102,7 +102,7 @@ export function PullRequestInlineCommentScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{
           text: saved ? m(msg("Edit review comment")) : m(msg("Review comment")),

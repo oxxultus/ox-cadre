@@ -5,6 +5,7 @@ import { useTheme } from "../../hooks/useTheme";
 
 import {
   getThemeDefinition,
+  singleAppearanceOf,
   subscribeToCustomThemes,
   type ThemeAppearance,
   type ThemeDefinition,
@@ -28,7 +29,7 @@ export function ThemeEditorHost() {
   const m = useMessages();
   const session = useThemeEditorStore((store) => store.session);
   const closeThemeEditor = useThemeEditorStore((store) => store.closeThemeEditor);
-  const { theme, setTheme, themeHalves, refreshTheme } = useTheme();
+  const { theme, setTheme, setThemeHalf, themeHalves, refreshTheme } = useTheme();
   const editingTheme = useThemeDefinition(session?.editingThemeId);
   const seedTheme = useThemeDefinition(session?.seedThemeId);
 
@@ -36,20 +37,7 @@ export function ThemeEditorHost() {
     savedTheme: ThemeDefinition,
     { created, mergedAppearance }: { created: boolean; mergedAppearance?: ThemeAppearance },
   ) => {
-    if (mergedAppearance) {
-      if (!setTheme(savedTheme.id)) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: m(msg("Could not save your theme")),
-            description: m(msg("Browser storage is unavailable, so the change was not kept.")),
-          }),
-        );
-        return false;
-      }
-      return true;
-    }
-    if (!created) {
+    if (!created && !mergedAppearance) {
       // Reapply the palette without setTheme, which would clear a mix containing the edited theme.
       const wasActive =
         getThemeDefinition(theme)?.id === savedTheme.id ||
@@ -59,7 +47,9 @@ export function ThemeEditorHost() {
       return true;
     }
 
-    if (!setTheme(savedTheme.id)) {
+    const half = singleAppearanceOf(savedTheme);
+    const applied = half ? setThemeHalf(half, savedTheme.id) : setTheme(savedTheme.id);
+    if (!applied) {
       toastManager.add(
         stackedThreadToast({
           type: "error",

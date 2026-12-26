@@ -153,7 +153,7 @@ export function PullRequestReviewScreen() {
           : m(msg("Submit review"))
       : m(msg("Post comment"));
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{
           text: reviewing ? m(msg("Submit review")) : m(msg("Add comment")),

@@ -26,7 +26,7 @@ export const startCadre = Effect.fn("voiceCleanup.startCadre")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const dir = path.join(home, "rust-preview");
+  const dir = path.join(home, "data");
   yield* fs.makeDirectory(dir, { recursive: true });
   yield* fs.writeFileString(
     path.join(dir, "settings.json"),

@@ -213,7 +213,7 @@ export function withOption(
 }
 
 /**
- * cadre-mobile/expo's isModelSelectionUnavailable: the selection's provider is off for the project,
+ * cadre-mobile/expo's isModelSelectionUnavailable: the selection's provider is disabled,
  * barred by policy, or an Antigravity model it can no longer run.
  */
 export function isModelSelectionUnavailable(
@@ -225,13 +225,6 @@ export function isModelSelectionUnavailable(
   const provider = config.providers.find(
     (candidate) => candidate.instanceId === selection.instanceId,
   );
-  const projectOverride =
-    projectId && config.settings
-      ? config.settings.projectSettingsOverrides[projectId]?.providerInstances?.[
-          selection.instanceId
-        ]?.enabled
-      : undefined;
-  if (projectOverride === false) return true;
   if (
     provider !== undefined &&
     !(config.settings

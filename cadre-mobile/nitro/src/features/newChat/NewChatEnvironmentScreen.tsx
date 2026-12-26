@@ -202,7 +202,7 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
       />
     ));
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar title={{ text: m(msg("Environment")) }} />
       <ScrollPage paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
         {pinnedTargets.length > 0 ? (

@@ -56,3 +56,6 @@ node_modules/
 
 /packages/ssh/.ssh-launcher-test-*/
 .cadre/
+
+# Local OpenPencil source files, separate from published artwork.
+/design/

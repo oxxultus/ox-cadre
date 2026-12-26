@@ -89,21 +89,11 @@ pub(super) async fn call(
         } else {
             "light"
         };
-        return tokio::time::timeout(Duration::from_secs(30),async {
-            let mut browser=pipe::Browser::new(binary).await?;
-            browser.request("Network.enable",json!({})).await?;
-            browser.request("Network.setBlockedURLs",json!({"urls":["http://*","https://*","file://*","ws://*","wss://*"]})).await?;
-            browser.request("Emulation.setDeviceMetricsOverride",json!({"width":width,"height":80,"deviceScaleFactor":1,"mobile":false})).await?;
-            browser.request("Emulation.setEmulatedMedia",json!({"features":[{"name":"prefers-color-scheme","value":appearance}]})).await?;
-            let tree=browser.request("Page.getFrameTree",json!({})).await?;
-            browser.request("Page.setDocumentContent",json!({"frameId":tree["frameTree"]["frame"]["id"],"html":source})).await?;
-            let size=browser.request("Runtime.evaluate",json!({"expression":"Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{}))).then(()=>document.fonts.ready).then(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(document.documentElement.scrollHeight))))","awaitPromise":true,"returnByValue":true})).await?;
-            let height=size["result"]["value"].as_u64().context("Invalid content height")?;
-            let h=height.clamp(80,2000);
-            let img=browser.request("Page.captureScreenshot",json!({"format":"png","captureBeyondViewport":true,"clip":{"x":0,"y":0,"width":width,"height":h,"scale":1}})).await?;
-            browser.close().await;
-            Ok(json!({"width":width,"capturedHeight":h,"contentHeight":height,"_cadrePng":required(&img,"data")?}))
-        }).await?;
+        return tokio::time::timeout(
+            Duration::from_secs(30),
+            preview(binary, &source, width, appearance),
+        )
+        .await?;
     }
     let title = required(args, "title")?
         .chars()
@@ -134,4 +124,67 @@ pub(super) async fn call(
     })?;
     guard.committed();
     Ok(output)
+}
+
+async fn preview(binary: &Path, source: &str, width: u64, appearance: &str) -> Result<Value> {
+    let mut browser = pipe::Browser::new(binary).await?;
+    browser.request("Network.enable", json!({})).await?;
+    browser
+        .request(
+            "Network.setBlockedURLs",
+            json!({"urls":["http://*","https://*","file://*","ws://*","wss://*"]}),
+        )
+        .await?;
+    browser
+        .request(
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width":width,"height":80,"deviceScaleFactor":2,"mobile":false}),
+        )
+        .await?;
+    browser
+        .request(
+            "Emulation.setEmulatedMedia",
+            json!({"features":[{"name":"prefers-color-scheme","value":appearance}]}),
+        )
+        .await?;
+    let tree = browser.request("Page.getFrameTree", json!({})).await?;
+    browser
+        .request(
+            "Page.setDocumentContent",
+            json!({"frameId":tree["frameTree"]["frame"]["id"],"html":source}),
+        )
+        .await?;
+    let size=browser.request("Runtime.evaluate",json!({"expression":"Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{}))).then(()=>document.fonts.ready).then(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(document.documentElement.scrollHeight))))","awaitPromise":true,"returnByValue":true})).await?;
+    let height = size["result"]["value"]
+        .as_u64()
+        .context("Invalid content height")?;
+    let h = height.clamp(80, 2000);
+    // Keep CSS layout stable and leave room for base64 and framing on the 16 MiB CDP pipe.
+    let scale = (2_900_000.0 / (4 * width * h) as f64).sqrt().min(1.0);
+    let img=browser.request("Page.captureScreenshot",json!({"format":"png","captureBeyondViewport":true,"clip":{"x":0,"y":0,"width":width,"height":h,"scale":scale}})).await?;
+    browser.close().await;
+    Ok(
+        json!({"width":width,"capturedHeight":h,"contentHeight":height,"_cadrePng":required(&img,"data")?}),
+    )
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn html_preview_keeps_css_width_at_retina_density() -> Result<()> {
+    let Some(binary) = stream::Host::detect(None).binary else {
+        return Ok(());
+    };
+    let page = preview(
+        &binary,
+        "<!doctype html><style>body{height:120px;margin:0}</style>Cadre 한글",
+        509,
+        "light",
+    )
+    .await?;
+    assert_eq!(page["width"], 509);
+    assert_eq!(page["capturedHeight"], 120);
+    let png = STANDARD.decode(required(&page, "_cadrePng")?)?;
+    assert_eq!(&png[16..20], &1018u32.to_be_bytes());
+    assert_eq!(&png[20..24], &240u32.to_be_bytes());
+    Ok(())
 }

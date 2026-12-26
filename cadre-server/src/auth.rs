@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::App;
 
-const OPERATE: &str = "orchestration:operate";
+pub(crate) const OPERATE: &str = "orchestration:operate";
 const READ: &str = "orchestration:read";
 const TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 const BOOTSTRAP: &str = "urn:t3:params:oauth:token-type:environment-bootstrap";
@@ -547,7 +547,7 @@ pub async fn local_command(
         }
         Some("pair") => false,
         Some("session") => true,
-        Some("project.add" | "thread.start" | "thread.send" | "thread.show") => {
+        Some("workflow.list" | "workflow.start" | "workflow.show" | "workflow.resume" | "workflow.cancel" | "project.add" | "thread.start" | "thread.send" | "thread.show") => {
             return match crate::rpc::local::local(&app, &input).await {
                 Ok(value) => Json(value).into_response(),
                 Err(error) => (

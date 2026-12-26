@@ -1,3 +1,4 @@
+import { useCadreCanvas } from "../../../components/ui/useCadreSurface";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
@@ -8,7 +9,7 @@ export function WorkspaceNoTabs() {
   const gt = useGT();
   const navigation = useNavigation();
   return (
-    <View className="flex-1 items-center justify-center bg-screen">
+    <View className="flex-1 items-center justify-center px-5" style={useCadreCanvas()}>
       <EmptyState
         title={gt`All sections are hidden`}
         detail={gt`Show a section to add it back to navigation.`}

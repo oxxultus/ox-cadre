@@ -122,6 +122,7 @@ fn directory(
     key: &Key,
     requested: &Path,
     worktree: Option<&Path>,
+    allow_draft: bool,
 ) -> Result<(PathBuf, Option<PathBuf>), Value> {
     let cwd = requested
         .canonicalize()
@@ -130,21 +131,44 @@ fn directory(
         return Err(json!({"_tag":"TerminalCwdNotDirectoryError","cwd":requested}));
     }
     let db = store.connection().map_err(|_| missing(key))?;
-    let root: String = db
-        .query_row(
-            "SELECT p.workspace_root FROM orchestration_v2_projection_threads t
+    let root = db.query_row(
+        "SELECT p.workspace_root FROM orchestration_v2_projection_threads t
          JOIN projection_projects p ON t.project_id=p.project_id
          WHERE t.thread_id=?1 AND t.deleted_at IS NULL AND t.archived_at IS NULL
          AND p.deleted_at IS NULL AND p.archived_at IS NULL",
-            [&key.0],
-            |row| row.get(0),
-        )
-        .map_err(|_| missing(key))?;
+        [&key.0],
+        |row| row.get::<_, String>(0),
+    );
+    // Draft IDs are local until the first send. Only allow an exact registered
+    // root, never a worktree, shared scratch area, or a retired thread.
+    let scratch = crate::project::managed::scratch(&db).map_err(|_| missing(key))?;
+    if matches!(root, Err(rusqlite::Error::QueryReturnedNoRows))
+        && allow_draft
+        && worktree.is_none()
+        && Uuid::parse_str(&key.0).is_ok_and(|id| id.get_version_num() == 4)
+    {
+        db.query_row(
+            "SELECT 1 FROM projection_projects
+             WHERE workspace_root = ?1 AND deleted_at IS NULL AND archived_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ?2)",
+            [cwd.to_str().ok_or_else(|| missing(key))?, &key.0],
+            |_| Ok(()),
+        ).map_err(|_| missing(key))?;
+        if cwd == scratch {
+            let folder = crate::project::managed::draft_terminal(&scratch, &key.0)
+                .map_err(|_| missing(key))?;
+            return Ok((folder.clone(), Some(folder)));
+        }
+        return Ok((cwd, None));
+    }
+    let root = root.map_err(|_| missing(key))?;
+    let shared_root = Path::new(&root) == scratch && cwd == scratch;
     let thread = crate::detail::thread(&db, &key.0).map_err(|_| missing(key))?;
     let root = crate::project::managed::cwd(&db, &thread, root, false).map_err(|_| missing(key))?;
     drop(db);
     let root = Path::new(&root).canonicalize().map_err(|_| missing(key))?;
     let folder = thread["worktreePath"].as_str().map(PathBuf::from);
+    let cwd = if shared_root { root.clone() } else { cwd };
     if !cwd.starts_with(root) || worktree.is_some_and(|p| Some(p) != folder.as_deref()) {
         return Err(missing(key));
     }
@@ -178,7 +202,7 @@ pub async fn call(
         app.terminals
             .as_ref()
             .unwrap()
-            .request(&app, &viewer, &method, payload)
+            .request(&app, &viewer, &method, payload, access.editable)
     })
     .await
     .unwrap_or_else(|_| Err(json!({"_tag":"TerminalProcessChangedError"})))
@@ -325,6 +349,7 @@ impl Manager {
         viewer: &Arc<()>,
         method: &str,
         payload: Value,
+        editable: bool,
     ) -> Response {
         let mut state = self
             .state
@@ -382,7 +407,20 @@ impl Manager {
                     &key,
                     input.cwd.as_deref().ok_or_else(|| missing(&key))?,
                     input.worktree_path.as_deref(),
+                    editable
+                        && app.store.can_edit()
+                        && existing.is_none_or(|s| {
+                            input.cwd.as_ref() == Some(&s.cwd)
+                                || s.worktree.as_ref() == Some(&s.cwd)
+                                    && s.cwd.parent() == input.cwd.as_deref()
+                        }),
                 )?;
+                if worktree.as_ref() == Some(&cwd) && input.cwd.as_deref() == cwd.parent() {
+                    input.env.insert(
+                        "T3CODE_PROJECT_ROOT".into(),
+                        cwd.to_string_lossy().into_owned(),
+                    );
+                }
                 let unset = if let Some(id) = &input.provider_instance_id {
                     let agent = crate::provider::find(app,id).ok_or_else(||
                         json!({"_tag":"TerminalProviderInstanceNotFoundError","providerInstanceId":id}))?;
@@ -767,4 +805,64 @@ fn exited(state: &Shared, key: &Key, id: Uuid) {
             s.announce(metadata);
         }
     }
+}
+
+#[test]
+fn draft_terminal_requires_an_active_registered_root() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    std::fs::create_dir(&data)?;
+    let store = Store::editable(&data.canonicalize()?)?;
+    let root = tempfile::tempdir()?;
+    let cwd = root.path().canonicalize()?;
+    let key = (Uuid::new_v4().to_string(), "term-1".to_owned());
+    assert!(directory(&store, &key, &cwd, None, true).is_err());
+    store.mutate_project(&json!({"type":"project.create","commandId":"new","projectId":"p","title":"Draft","workspaceRoot":cwd}))?;
+    assert!(directory(&store, &key, &cwd, None, true).is_ok());
+    assert!(directory(&store, &key, &cwd, None, false).is_err());
+    assert!(directory(&store, &key, &cwd, Some(&cwd), true).is_err());
+    let child = cwd.join("child");
+    std::fs::create_dir(&child)?;
+    assert!(directory(&store, &key, &child, None, true).is_err());
+    store.connection()?.execute(
+        "UPDATE projection_projects SET archived_at='2026-01-01' WHERE project_id='p'",
+        [],
+    )?;
+    assert!(directory(&store, &key, &cwd, None, true).is_err());
+    Ok(())
+}
+
+#[test]
+fn scratch_terminal_keeps_private_folder_after_first_message() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let home = tmp.path().canonicalize()?;
+    let data = home.join("data");
+    let scratch = home.join("scratch");
+    std::fs::create_dir(&data)?;
+    std::fs::create_dir(&scratch)?;
+    let store = Store::editable(&data)?;
+    store.mutate_project(&json!({"type":"project.create","commandId":"scratch","projectId":"p","title":"No project","workspaceRoot":scratch}))?;
+    let key = (Uuid::new_v4().to_string(), "term-1".to_owned());
+    assert!(directory(&store, &key, &scratch, None, false).is_err());
+    let (cwd, folder) = directory(&store, &key, &scratch, None, true).unwrap();
+    assert_eq!(cwd.parent(), Some(scratch.as_path()));
+    assert_eq!(folder.as_ref(), Some(&cwd));
+    std::fs::write(cwd.join("notes"), b"draft")?;
+    store.dispatch(&json!({"type":"thread.create","commandId":"first","threadId":key.0,"projectId":"p","title":"First","createdBy":"user","creationSource":"web","modelSelection":{"instanceId":"test","model":"test"},"runtimeMode":"auto","interactionMode":"default","branch":null,"worktreePath":null}))?;
+    assert_eq!(
+        directory(&store, &key, &scratch, None, false).unwrap().0,
+        cwd
+    );
+    assert_eq!(
+        directory(&store, &key, &cwd, Some(&cwd), false).unwrap().0,
+        cwd
+    );
+    assert_eq!(std::fs::read(cwd.join("notes"))?, b"draft");
+    let other = (Uuid::new_v4().to_string(), "term-1".to_owned());
+    assert!(directory(&store, &other, &cwd, None, true).is_err());
+    assert_ne!(
+        directory(&store, &other, &scratch, None, true).unwrap().0,
+        cwd
+    );
+    Ok(())
 }

@@ -201,35 +201,105 @@ fn cursor(root: &str, source: &str, until: i64) -> String {
     URL_SAFE_NO_PAD.encode(serde_json::to_vec(&(root, source, until)).unwrap())
 }
 fn count_before(db: &Connection, s: &Segment, upper: i64) -> Result<u64> {
+    if s.runs.is_none() {
+        // Count the ordinal range from the index; only inspect item bodies for held user inputs.
+        return Ok(db.prepare_cached("SELECT
+            (SELECT count(*) FROM orchestration_v2_projection_turn_items WHERE thread_id=?1 AND ordinal<?2)
+            - coalesce(sum(CASE WHEN r.status='rolled_back' THEN
+                (SELECT count(*) FROM orchestration_v2_projection_turn_items i
+                 WHERE i.thread_id=?1 AND i.run_id=r.run_id AND i.ordinal<?2)
+              ELSE
+                (SELECT count(*) FROM orchestration_v2_projection_turn_items i
+                 WHERE i.thread_id=?1 AND i.run_id=r.run_id AND i.type='user_message'
+                   AND i.ordinal<?2 AND json_extract(i.payload_json,'$.inputIntent') IS 'queued_turn')
+              END),0)
+            FROM orchestration_v2_projection_runs r
+            WHERE r.thread_id=?1 AND (r.status IN ('rolled_back','queued')
+              OR (r.status='cancelled' AND json_extract(r.payload_json,'$.startedAt') IS NULL))")?
+            .query_row(params![s.id(),upper], |r|r.get(0))?);
+    }
     Ok(db.query_row("SELECT count(*) FROM orchestration_v2_projection_turn_items i
         LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=i.run_id AND r.thread_id=i.thread_id
-        WHERE i.thread_id=?1 AND i.ordinal<?2 AND (i.run_id IS NULL OR CASE WHEN ?3 IS NULL
-          THEN r.status IS NOT 'rolled_back' ELSE i.run_id IN (SELECT value FROM json_each(?3)) END)
+        WHERE i.thread_id=?1 AND i.ordinal<?2 AND (i.run_id IS NULL OR i.run_id IN (SELECT value FROM json_each(?3)))
         AND NOT (i.type='user_message' AND json_extract(i.payload_json,'$.inputIntent') IS 'queued_turn'
           AND (r.status='queued' OR (r.status='cancelled' AND json_extract(r.payload_json,'$.startedAt') IS NULL)))",
         params![s.id(),upper,s.runs],|r|r.get(0))?)
 }
+pub(super) struct Window {
+    pub items: Vec<Value>,
+    pub cost: usize,
+}
+
+struct Budget {
+    left: usize,
+    bytes: usize,
+    empty: bool,
+    compact: bool,
+    older: bool,
+}
+
+impl Budget {
+    fn new(compact: bool, older: bool) -> Self {
+        // Keep first paint small. History pages only send one copy of each item.
+        let (left, bytes) = match (compact, older) {
+            (true, true) => (900, 2_700_000),
+            (true, false) => (96, 480_000),
+            _ => (LIMIT, BUDGET),
+        };
+        Self {
+            left,
+            bytes,
+            empty: true,
+            compact,
+            older,
+        }
+    }
+}
+
 fn window(
     db: &Connection,
     s: &Segment,
     until: i64,
-    budget: &mut usize,
-    left: &mut usize,
-) -> Result<(i64, bool)> {
-    let mut stmt=db.prepare_cached("SELECT ordinal,length(CAST(payload_json AS BLOB)) FROM orchestration_v2_projection_turn_items
+    budget: &mut Budget,
+) -> Result<(i64, bool, Window)> {
+    let mut stmt=db.prepare_cached("SELECT ordinal,payload_json FROM orchestration_v2_projection_turn_items
         WHERE thread_id=?1 AND ordinal<?2 AND (?4 IS NULL OR run_id IS NULL OR run_id IN (SELECT value FROM json_each(?4))) ORDER BY ordinal DESC LIMIT ?3")?;
-    let mut rows = stmt.query(params![s.id(), until, *left + 1, s.runs])?;
+    let mut rows = stmt.query(params![s.id(), until, budget.left + 1, s.runs])?;
     let mut lower = until;
+    let mut page = Window {
+        items: Vec::new(),
+        cost: 0,
+    };
+    let mut more = false;
     while let Some(row) = rows.next()? {
-        let cost: usize = row.get(1)?;
-        if *left == 0 || cost > *budget && *left != LIMIT {
-            return Ok((lower, true));
+        if budget.left == 0 {
+            more = true;
+            break;
+        }
+        let bytes = row.get_ref(1)?.as_str()?.as_bytes();
+        let mut item: Value = serde_json::from_slice(bytes)?;
+        ensure!(item.is_object(), "Invalid projection record");
+        let size = if budget.compact && wire::defer_output(&mut item) {
+            serde_json::to_vec(&item)?.len()
+        } else {
+            bytes.len()
+        };
+        if size > budget.bytes && !budget.empty {
+            more = true;
+            break;
         }
         lower = row.get(0)?;
-        *budget = budget.saturating_sub(cost);
-        *left -= 1;
+        budget.bytes = budget.bytes.saturating_sub(size);
+        budget.left -= 1;
+        budget.empty = false;
+        page.cost += if budget.older { size } else { size * 2 + 192 };
+        if item["type"] == "checkpoint" {
+            trim_files(&mut item, false);
+        }
+        page.items.push(item);
     }
-    Ok((lower, false))
+    page.items.reverse();
+    Ok((lower, more, page))
 }
 fn sequence(db: &Connection, id: &str) -> Result<u64> {
     Ok(db.query_row(
@@ -268,14 +338,15 @@ pub(super) fn read(
     let mut items = Vec::new();
     let mut messages = Vec::new();
     let mut subagents = Vec::new();
-    let (mut budget, mut left) = (BUDGET, LIMIT);
+    let mut budget = Budget::new(request.compact, raw.is_some());
     let mut next = None;
     let mut offset = 0u64;
     for (index, s) in segments.iter().enumerate().skip(start) {
-        let (lower, more) = if bounded {
-            window(db, s, until, &mut budget, &mut left)?
+        let (lower, more, page) = if bounded {
+            let (lower, more, page) = window(db, s, until, &mut budget)?;
+            (lower, more, Some(page))
         } else {
-            (0, false)
+            (0, false, None)
         };
         let bounds = (s.runs.is_some() || bounded && (more || until != i64::MAX)).then_some((
             lower,
@@ -283,7 +354,7 @@ pub(super) fn read(
             s.runs.as_deref(),
         ));
         let mut part = if index == 0 && raw.is_none() {
-            request.projection(db, bounds)?
+            request.projection(db, bounds, page)?
         } else {
             let mut subset = Request::full(s.id().to_owned());
             subset.fields = Some(
@@ -292,7 +363,7 @@ pub(super) fn read(
                     .map(str::to_owned)
                     .collect(),
             );
-            let mut part = subset.projection(db, bounds)?;
+            let mut part = subset.projection(db, bounds, page)?;
             if s.runs.is_some() {
                 for r in part["runs"].as_array_mut().unwrap() {
                     if r["status"] == "rolled_back" {
@@ -358,8 +429,11 @@ pub(super) fn read(
         row["position"] = json!(offset + i as u64);
     }
     if raw.is_some() {
-        return Ok(json!({"snapshotSequence":sequence(db,id)?,"items":items,
-        "messages":messages,"subagents":subagents,"nextCursor":next,"hasMoreHistory":next.is_some()}));
+        let mut result = json!({"snapshotSequence":sequence(db,id)?, "nextCursor":next,"hasMoreHistory":next.is_some()});
+        result["items"] = Value::Array(items);
+        result["messages"] = Value::Array(messages);
+        result["subagents"] = Value::Array(subagents);
+        return Ok(result);
     }
     local["visibleTurnItems"] = Value::Array(items);
     if !snapshot {

@@ -2,8 +2,8 @@
 mod config;
 mod dispatch;
 pub(crate) use dispatch::launch_notice;
+mod commands;
 mod execution;
-pub(crate) mod skills;
 mod text;
 mod thread;
 mod title;
@@ -11,7 +11,7 @@ mod title;
 pub use config::Options;
 use config::{installed_cli, installed_codex};
 pub(crate) use dispatch::{
-    Launcher, deliver, dispatch, dispatch_scheduled, dispatch_watch, normalize_launch, preflight,
+    Launcher, deliver, dispatch, dispatch_workflow, dispatch_scheduled, dispatch_watch, normalize_launch, preflight,
     recover,
 };
 pub(crate) use thread::{Stop, force_stop, forget_thread, with_workspace_change};
@@ -86,6 +86,7 @@ struct LiveSession {
     client: Session,
     routes: mcp::Routes,
     server_revision: u64,
+    extension_versions: Vec<String>,
     requests: Option<crate::requests::Session>,
 }
 type CachedSession = Arc<tokio::sync::Mutex<Option<LiveSession>>>;
@@ -101,6 +102,12 @@ struct Idle {
     since: Instant,
 }
 
+struct PendingApproval {
+    key: String,
+    answer: oneshot::Sender<Decision>,
+    project_grant: Option<Value>,
+}
+
 #[derive(Default)]
 struct Pool {
     setup: setup::State,
@@ -108,7 +115,7 @@ struct Pool {
     workflow_stops: HashMap<String, mpsc::Sender<claude::StopRequest>>,
     idle: HashMap<String, Idle>,
     running: HashMap<String, oneshot::Sender<()>>,
-    approvals: HashMap<String, (String, oneshot::Sender<Decision>)>,
+    approvals: HashMap<String, PendingApproval>,
     // Keep the forced stop available while a cooperative cancellation drains.
     workers: HashMap<String, tokio::task::AbortHandle>,
 }
@@ -158,6 +165,22 @@ fn thread_provider(app: &App, id: &str) -> Result<Option<Arc<Provider>>> {
 }
 
 impl Provider {
+    fn display_label(&self) -> &str {
+        let label = self
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.instance);
+        if self.driver == Driver::Codex
+            && self.instance == "localCodex"
+            && label.eq_ignore_ascii_case("localCodex")
+        {
+            "Codex"
+        } else {
+            label
+        }
+    }
     pub(crate) fn uses_local_login(&self) -> bool {
         self.use_local_codex_login || self.local_cli.is_some()
     }
@@ -314,11 +337,39 @@ pub(crate) async fn isolated_text(
         Session::Claude(c) => c.open_text(cwd.path(), model).await?,
         Session::Acp(c) => c.open(cwd.path(), model, None, &[]).await?,
     }
-    if let Some((key, value)) = crate::command::reasoning(&selection)? {
-        client.select_reasoning(&key, &value).await?;
-    }
+    client
+        .select_options(&crate::command::model_options(&selection)?)
+        .await?;
     let usage_id = format!("{purpose}:{}", uuid::Uuid::new_v4());
-    let text = text::generate(&mut client, prompt, schema, |usage| {
+    let send = |tx| async move {
+        if let Session::Codex(c) = &mut client {
+            return c
+                .prompt_with_schema(
+                    vec![json!({"type":"text","text":prompt})],
+                    tx,
+                    false,
+                    &Value::Null,
+                    schema,
+                )
+                .await;
+        }
+        let text = if schema.is_null() {
+            prompt
+        } else {
+            format!(
+                "{prompt}\nReturn only a JSON object matching this schema, without Markdown.\n{schema}"
+            )
+        };
+        client
+            .prompt(
+                vec![json!({"type":"text","text":text})],
+                tx,
+                false,
+                &Value::Null,
+            )
+            .await
+    };
+    let text = text::generate(send, schema, |usage| {
         crate::diagnostics::usage::record_generation(app, &usage_id, usage)
     })
     .await?;

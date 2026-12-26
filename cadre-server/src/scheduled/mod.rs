@@ -268,7 +268,7 @@ fn configure(
     ensure!(
         input["interactionMode"] == "default"
             && input["workspaceStrategy"] == json!({"type":"root"})
-            && crate::command::reasoning(&input["modelSelection"]).is_ok(),
+            && crate::command::model_options(&input["modelSelection"]).is_ok(),
         TaskError("Use the project root and a configured model.")
     );
     for flag in ["unbindThread", "requireExisting", "enabled"] {

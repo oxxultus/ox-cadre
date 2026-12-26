@@ -73,7 +73,7 @@ export function IssueEditScreen() {
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.canvas }}>
       <NavigationBar
         title={{
           text: isTitle ? m(msg("Edit title")) : m(msg("Edit description")),

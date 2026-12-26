@@ -70,12 +70,6 @@ export function SettingsLabsRouteScreen() {
           setting="backgroundCompactionEnabled"
           description={m(backgroundCompactionDescription)}
         />
-        <MachineFeatureSection
-          title={gt`MCP gateway`}
-          icon="server.rack"
-          setting="mcpGatewayEnabled"
-          description={gt`Cadre handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once Cadre knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.`}
-        />
       </ScrollView>
     </SettingsScreen>
   );
@@ -166,17 +160,17 @@ export function AutoSettleSettingsRows(props: {
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt`Auto-settle`}>
+      <SettingsSection title={gt`Auto-archive`}>
         <SettingsSwitchRow
           icon="arrow.triangle.branch"
-          label={gt`Auto-settle merged threads`}
+          label={gt`Auto-archive merged threads`}
           value={referenceSettings.sidebarAutoSettleOnMerge}
           disabled={disabledFor("sidebarAutoSettleOnMerge")}
           onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
         />
         <SettingsSwitchRow
           icon="clock"
-          label={gt`Auto-settle inactive threads`}
+          label={gt`Auto-archive inactive threads`}
           value={afterDays !== null}
           disabled={disabledFor("sidebarAutoSettleAfterDays")}
           onValueChange={(value) =>
@@ -201,13 +195,13 @@ export function AutoSettleSettingsRows(props: {
         <SettingsSection title={gt`Across environments`}>
           <View className="gap-3 p-4">
             <Text className="text-base text-foreground">
-              <T>Auto-settle defaults differ</T>
+              <T>Auto-archive defaults differ</T>
             </Text>
             <Text className="text-sm text-foreground-muted">
               {mismatches.map((mismatch) => mismatch.label).join(", ")}
             </Text>
             <Button
-              label={gt`Apply auto-settle defaults`}
+              label={gt`Apply auto-archive defaults`}
               tone="secondary"
               disabled={disabledFor("sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays")}
               onPress={() => writeToAll(autoSettlePatch)}
@@ -271,7 +265,7 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineFeatureSetting = "backgroundCompactionEnabled" | "mcpGatewayEnabled";
+type MachineFeatureSetting = "backgroundCompactionEnabled";
 
 /** One switch per connected machine that offers the feature, since each machine's own setting decides. */
 function MachineFeatureSection({
