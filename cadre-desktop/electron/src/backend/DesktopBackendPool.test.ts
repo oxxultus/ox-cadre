@@ -149,7 +149,7 @@ function layerPool(
           runningUnderArm64Translation: false,
         }).pipe(
           Layer.provide(
-            Layer.mergeAll(Path.layer, DesktopConfig.layerTest({ T3CODE_HOME: "/test-home" })),
+            Layer.mergeAll(Path.layer, DesktopConfig.layerTest({ CADRE_HOME: "/test-home" })),
           ),
           Layer.orDie,
         ),
@@ -242,7 +242,7 @@ function layerPool(
 }
 
 const markerPath = "/test-home/runtime/desktop-update-in-progress";
-const runtimePath = "/test-home/userdata/server-runtime.json";
+const runtimePath = "/test-home/data/server-runtime.json";
 
 const makeUpdateMarkerFixture = () =>
   Effect.gen(function* () {

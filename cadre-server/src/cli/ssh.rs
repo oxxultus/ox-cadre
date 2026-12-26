@@ -107,7 +107,15 @@ pub(crate) async fn run() -> Result<()> {
                     .send()
                     .await
                 {
-                    Ok(response) if response.status().is_success() => return Ok(()),
+                    Ok(mut response) if response.status().is_success() => {
+                        // An interrupted desktop restart can close the socket after the headers.
+                        while let Ok(chunk) = response.chunk().await {
+                            if chunk.is_none() {
+                                return Ok(());
+                            }
+                        }
+                        refused = false;
+                    }
                     Err(e) if e.is_connect() && !e.is_timeout() => {}
                     _ => refused = false,
                 }

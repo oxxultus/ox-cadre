@@ -207,9 +207,13 @@ describe("ssh tunnel scripts", () => {
   );
 
   it("retries when a readiness reply is cut off mid-body", async () => {
-    const launch = SshTunnel.buildRemoteLaunchScript({ nodeScriptPath: "/fake/server.ts" });
-    const waitReady = /node - "\$REMOTE_PORT"[^\n]*<<'NODE'\n([\s\S]*?)\nNODE\n/.exec(launch)?.[1];
-    assert.isDefined(waitReady);
+    const helper = NodePath.resolve(
+      import.meta.dirname,
+      "../../..",
+      process.env.CARGO_TARGET_DIR || "cadre-server/target",
+      "debug",
+      "cadre-server",
+    );
     let requests = 0;
     const server = NodeHttp.createServer((_request, response) => {
       requests += 1;
@@ -225,13 +229,13 @@ describe("ssh tunnel scripts", () => {
       const { port } = server.address() as NodeNet.AddressInfo;
       const exitCode = await new Promise<number | null>((resolve, reject) => {
         const child = NodeChildProcess.spawn(
-          process.execPath,
-          ["-", String(port), "5000", "500", "127.0.0.1"],
+          helper,
+          ["__ssh-helper", "wait-ready", String(port), "5000", "500", "127.0.0.1"],
           { stdio: ["pipe", "ignore", "ignore"] },
         );
         child.once("error", reject);
         child.once("exit", resolve);
-        child.stdin.end(waitReady);
+        child.stdin.end();
       });
       // Ready only after a second probe gets a complete reply.
       assert.strictEqual(exitCode, 0);
