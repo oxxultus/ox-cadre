@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cadre · Mac에서 함께 일하는 코딩 에이전트</title>
+    <meta
+      name="description"
+      content="Codex와 Claude Code에 작업을 나눠 맡기고, 변경 사항을 검토하고, 승인까지 한 곳에서. Apple Silicon Mac용 오픈소스 데스크톱 앱입니다."
+    />
+    <meta name="theme-color" content="#f7f9fc" />
+    <meta property="og:title" content="Cadre · 여러 코딩 에이전트를 한 프로젝트에서" />
+    <meta
+      property="og:description"
+      content="Mac에서 병렬로 작업하고, 연결한 휴대폰에서 진행 상황을 확인하세요."
+    />
+    <meta property="og:image" content="https://oxxultus.github.io/ox-cadre/workflow.png" />
+    <link rel="icon" href="icon.png" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <header class="wrap">
+      <a class="wordmark" href="#top"><i aria-hidden="true"></i>Cadre</a>
+      <nav aria-label="주요 메뉴">
+        <a href="#tour">둘러보기</a>
+        <a href="#release">업데이트</a>
+        <a href="#start">설치 방법</a>
+        <a href="https://github.com/oxxultus/ox-cadre">GitHub ↗</a>
+      </nav>
+    </header>
+    <main id="top">
+      <div class="wrap hero">
+        <div class="intro">
+          <a class="edition" href="#release"
+            ><b>0.1.65</b> 워크플로 업데이트 <span aria-hidden="true">→</span></a
+          >
+          <h1>한 프로젝트에서 <br />여러 에이전트와<br /><em>함께 개발하세요.</em></h1>
+          <p>
+            Codex에 테스트를, Claude Code에 리뷰를 맡겨 보세요. 같은 창에서 변경 사항을 비교하고
+            다음 단계를 승인할 수 있습니다.
+          </p>
+          <a
+            class="download"
+            href="https://github.com/oxxultus/ox-cadre/releases/latest/download/Cadre-mac-arm64.zip"
+          >
+            <svg
+              aria-hidden="true"
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+            </svg>
+            Mac용 Cadre 다운로드
+          </a>
+          <small>Apple Silicon · macOS · ZIP</small>
+        </div>
+        <figure id="tour">
+          <div class="window">
+            <div class="bar" aria-hidden="true">
+              <span></span><span></span><span></span><b>Cadre</b>
+            </div>
+            <a id="zoom" href="workflow.png" aria-label="선택한 화면 원본 보기">
+              <img
+                id="shot"
+                src="workflow.png"
+                width="2360"
+                height="1560"
+                alt="워크플로 편집기에서 테스트와 코드 리뷰 뒤에 출시 승인 단계를 연결한 모습"
+              />
+            </a>
+          </div>
+          <figcaption>
+            <div role="group" aria-label="워크플로 화면 선택">
+              <button
+                aria-pressed="true"
+                data-file="workflow"
+                data-description="테스트와 코드 리뷰 뒤에 출시 승인 단계를 연결한 워크플로 편집기"
+              >
+                단계 구성
+              </button>
+              <button
+                aria-pressed="false"
+                data-file="review"
+                data-description="테스트와 리뷰를 마치고 승인 또는 보류를 선택하는 화면"
+              >
+                승인 대기
+              </button>
+              <button
+                aria-pressed="false"
+                data-file="complete"
+                data-description="승인 후 릴리스 노트까지 완료한 실행 기록"
+              >
+                실행 결과
+              </button>
+            </div>
+          </figcaption>
+        </figure>
+      </div>
+      <section class="wrap features" aria-label="주요 기능">
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <path d="M8 6v12m4-8 2 2-2 2m4 0h2" />
+          </svg>
+          <h2>내 Mac에서 바로 시작</h2>
+          <p>
+            기존 Git 폴더를 그대로 열어 대화하세요. 내장 Rust 서버가 파일, 터미널, 브라우저를 한
+            프로젝트에 연결합니다.
+          </p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="6" rx="2" />
+            <rect x="2" y="16" width="6" height="6" rx="2" />
+            <rect x="16" y="16" width="6" height="6" rx="2" />
+            <path d="M12 8v4H7q-2 0-2 2v2m7-4h5q2 0 2 2v2" />
+          </svg>
+          <h2>반복 작업은 워크플로로</h2>
+          <p>
+            단계마다 모델을 고르고, 독립적인 작업은 동시에 실행하세요. 승인 결과에 따라 다음 단계를
+            진행하거나 건너뜁니다.
+          </p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="3" />
+            <path d="M10 5h4m-3 14h2M9 12l2 2 4-5" />
+          </svg>
+          <h2>자리 밖에서도 이어서</h2>
+          <p>
+            Mac에서 만든 QR 코드를 모바일 앱으로 스캔하세요. 연결된 기기에서 실행 기록을 열고 승인
+            요청에 답할 수 있습니다.
+          </p>
+        </article>
+      </section>
+      <section id="release" class="wrap row">
+        <div>
+          <p class="eyebrow">RELEASE NOTES</p>
+          <h2>Cadre 0.1.65</h2>
+          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.65"
+            >릴리스 노트와 체크섬 ↗</a
+          >
+        </div>
+        <div class="copy">
+          <h3>실행 중 바뀐 부분만 전송합니다</h3>
+          <p>
+            워크플로를 처음 열거나 다시 연결할 때는 전체 상태를 받습니다. 이후에는 새로 시작한
+            작업이나 답변을 마친 승인 요청처럼 달라진 항목만 받아 목록에 반영합니다.
+          </p>
+          <div
+            class="graph"
+            role="img"
+            aria-label="워크플로 상태 갱신 전송량. 0.1.64는 194,509 바이트, 0.1.65는 2,585 바이트입니다."
+          >
+            <div><span>0.1.64</span><b>194,509 B</b></div>
+            <div class="track"><span></span></div>
+            <div><span>0.1.65</span><b>2,585 B</b></div>
+            <div class="track"><span></span></div>
+          </div>
+          <small
+            >실행 기록 100건이 있는 테스트 환경에서 시작, 대기, 승인, 완료 알림 네 건의 합계입니다.
+            최초 연결은 제외했습니다.</small
+          >
+        </div>
+      </section>
+      <section id="start" class="wrap row">
+        <div>
+          <p class="eyebrow">QUICK START</p>
+          <h2>첫 프로젝트 열기</h2>
+          <a class="detail" href="https://github.com/oxxultus/ox-cadre#첫-워크플로-실행하기"
+            >워크플로 따라 하기 ↗</a
+          >
+        </div>
+        <ol>
+          <li>
+            <strong>앱 설치</strong>
+            <p>
+              ZIP을 풀고 Cadre.app을 응용 프로그램 폴더로 옮겨 실행하세요. 기존 사용자는 Mac 상단
+              메뉴에서 Cadre → 업데이트 확인…을 선택하세요.
+            </p>
+          </li>
+          <li>
+            <strong>에이전트 연결</strong>
+            <p>
+              설정에서 사용할 프로바이더를 연결하세요. 프로바이더별 로그인이 필요하며 모델 사용료는
+              각 서비스의 요금제를 따릅니다.
+            </p>
+          </li>
+          <li>
+            <strong>로컬 폴더 선택</strong>
+            <p>
+              프로젝트를 추가하고 새 채팅을 여세요. “이 프로젝트의 실행 방법과 테스트 명령을
+              찾아줘”로 시작해 보세요.
+            </p>
+          </li>
+        </ol>
+      </section>
+      <section class="wrap row">
+        <div>
+          <p class="eyebrow">FAQ</p>
+          <h2>자주 묻는 질문</h2>
+        </div>
+        <div>
+          <details>
+            <summary>별도 서버가 필요한가요?</summary>
+            <p>
+              Mac 앱에 서버가 내장되어 있습니다. 휴대폰으로 연결하려면 Mac이 깨어 있고 Cadre가 실행
+              중이어야 합니다. 외부 AI에 보낸 내용은 해당 서비스가 처리합니다.
+            </p>
+          </details>
+          <details>
+            <summary>iPhone에서도 설치할 수 있나요?</summary>
+            <p>
+              이번 다운로드는 Apple Silicon Mac용입니다.
+              <a href="https://github.com/oxxultus/ox-cadre/tree/main/cadre-mobile"
+                >모바일 클라이언트</a
+              >는 소스에서 따로 빌드합니다. Tailscale 주소로 연결하려면 두 기기 모두 같은 Tailscale
+              네트워크에 연결하세요.
+            </p>
+          </details>
+          <details>
+            <summary>기존 T3 Code를 함께 써도 되나요?</summary>
+            <p>
+              Cadre는 대화와 설정을 별도 홈에 저장합니다. 같은 작업 폴더를 열면 Git 변경 사항은
+              공유되니 동시에 같은 파일을 편집할 때 주의하세요.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a href="#top" class="wordmark"><i aria-hidden="true"></i>Cadre</a>
+      <p>
+        <a href="https://github.com/pingdotgg/t3code">T3 Code</a> 기반 비공식 포크 · T3 Tools,
+        Inc.와 제휴 관계가 없습니다.
+      </p>
+      <a href="https://github.com/oxxultus/ox-cadre/blob/main/docs/user/cadre-privacy.md"
+        >개인정보 처리</a
+      ><a href="https://github.com/oxxultus/ox-cadre/blob/main/LICENSE">MIT</a>
+    </footer>
+    <script>
+      const choices = document.querySelectorAll("button[data-file]");
+      const shot = document.getElementById("shot");
+      const zoom = document.getElementById("zoom");
+      for (const button of choices) {
+        button.addEventListener("click", () => {
+          for (const other of choices) other.setAttribute("aria-pressed", String(button === other));
+          const file = button.dataset.file + ".png";
+          shot.src = file;
+          shot.alt = button.dataset.description;
+          zoom.href = file;
+        });
+      }
+    </script>
+  </body>
+</html>
