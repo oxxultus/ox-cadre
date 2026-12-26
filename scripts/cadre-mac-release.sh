@@ -15,6 +15,11 @@ grep -qx 'owner: oxxultus' "$feed"
 grep -qx 'repo: ox-cadre' "$feed"
 codesign --verify --deep --strict "$app"
 xcrun stapler validate "$app"
+server_version=$("$app/Contents/Resources/cadre-server" --version)
+if [[ "$server_version" != "cadre $version" ]]; then
+  echo "Version mismatch between Cadre.app ($version) and bundled server ($server_version)" >&2
+  exit 1
+fi
 
 # Hash the final stapled archive, never the ZIP sent for notarization.
 mkdir "$out"
