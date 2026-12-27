@@ -324,6 +324,10 @@ impl Config {
             };
             plan.entries.insert(name.clone(), target);
         }
+        if let Some(tools) = job.switches["agentTools"].as_array() {
+            plan.entries
+                .retain(|name, _| tools.contains(&json!(format!("mcp:{name}"))));
+        }
         for spec in extensions {
             let name = required(&spec, "name")?;
             ensure!(

@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "cadre-server"
-version = "0.1.72"
+version = "0.1.73"
 dependencies = [
  "anyhow",
  "axum",

@@ -1,3 +1,4 @@
+pub(crate) mod access;
 mod conversation;
 mod definition;
 mod engine;
@@ -165,6 +166,10 @@ pub async fn call(
                 json!({"_tag":"OrchestrationGetWorkflowScriptError","reason":reason,"scriptPath":path})
             });
         }
+        if tag=="workflows.start" && input["input"].get("miniApp").is_some() {
+            if !access.file_read {return Err(denied("filesystem:read"))}
+            if input["input"]["append"]==true && !access.terminal_operate {return Err(denied("terminal:operate"))}
+        }
         invoke(&app,current,&tag,&input)
             .map_err(|err|json!({"_tag":"WorkflowRequestError","message":err.to_string()}))
     }).await.map_err(|_|denied("orchestration:operate"))?
@@ -250,6 +255,14 @@ fn chat_request(db: &Connection, project: &str, model: &Value, args: &Value) -> 
         return Ok(list);
     }
     let name = required(args, "name")?;
+    if conversation::kind(name).is_some() {
+        ensure!(action == "start", "Manage agent profiles in Agents");
+        ensure!(
+            args["input"].get("miniApp").is_none()
+                && args["input"].get("projectId").is_none_or(|p| p == project),
+            "Use the current project"
+        );
+    }
     let existing: Option<String> = db
         .query_row(
             "SELECT source FROM cadre_flow_definitions WHERE name=?1",
@@ -350,6 +363,14 @@ mod tests {
             )
         };
         assert!(save(&room, json!([a])).is_err());
+        let mut a = a;
+        let mut b = b;
+        a["id"] = json!(format!("cadre-agent-{}", Uuid::new_v4()));
+        b["id"] = json!(format!("cadre-agent-{}", Uuid::new_v4()));
+        save(a["id"].as_str().unwrap(), json!([a]))?;
+        b["after"] = json!([]);
+        save(b["id"].as_str().unwrap(), json!([b]))?;
+        b["after"] = json!([a["id"]]);
         save(&room, json!([a, b]))?;
         let v = definition::revision(&db)?;
         assert!(send(&room, v + 1, "wrong", 1).is_err());
@@ -360,7 +381,7 @@ mod tests {
         let mut state = engine::load(&db, &id)?;
         assert_eq!(
             state["definition"]["steps"][3]["after"],
-            json!(["a", "b", "round2-0"])
+            json!([a["id"], b["id"], "round2-0"])
         );
         state["run"]["status"] = json!("completed");
         state["steps"] = json!([{"name":"Beta","result":"room only","status":"completed"}]);
@@ -372,6 +393,51 @@ mod tests {
         let isolated = engine::load(&db, &send(&other, v2, "separate", 1)?)?;
         assert_eq!(isolated["input"], json!([]));
         assert_eq!(history::get(&db, &id)?["agentMessage"], "hello");
+        db.execute_batch("INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES('q','second','/tmp','[]','2026-01-01','2026-01-01');")?;
+        let agent = a["id"].as_str().unwrap();
+        let share = |all: bool, project: &str, grant: &str| -> Result<i64> {
+            let access = json!({"allProjects":all,"projectIds":[project],"board":grant,"notes":"off","tools":{"q":["cadre"]}});
+            let source = json!({"title":"Alpha","steps":[a],"projectId":"p","access":access});
+            definition::change(
+                &db,
+                &json!({"name":agent,"source":source.to_string()}),
+                false,
+            )?;
+            definition::revision(&db)
+        };
+        let v3 = share(false, "q", "read")?;
+        assert!(send(&room, v, "removed", 1).is_err());
+        assert!(send(agent, v3, "wrong-project", 1).is_err());
+        let post = |version: i64, append: bool| {
+            engine::create(
+                &db,
+                agent,
+                &json!({"projectId":"q","miniApp":"board","appRevision":0,"append":append,"version":version,"message":"demo"}),
+                "app",
+            )
+        };
+        assert!(post(v3, true).is_err());
+        let v4 = share(true, "p", "write")?;
+        let app_id = post(v4, true)?;
+        let mut state = engine::load(&db, &app_id)?;
+        assert_eq!(state["run"]["tags"], json!(["q"]));
+        let thread = json!({"projectId":"q","agentProfile":{"name":agent,"projectId":"q"},"providerInstanceId":"devReplay"});
+        assert_eq!(
+            access::switches(&db, &thread)?["agentTools"],
+            json!(["cadre"])
+        );
+        state["run"]["status"] = json!("completed");
+        state["run"]["result"] = json!("Verify update");
+        engine::save(&db, &mut state)?;
+        engine::save(&db, &mut state)?;
+        assert_eq!(
+            access::list(&db)?["q"]["board"]["body"],
+            "- [ ] Verify update"
+        );
+        let other_project = engine::load(&db, &send(agent, v4, "p-again", 1)?)?;
+        assert_eq!(other_project["input"], json!([]));
+        share(false, "p", "off")?;
+        assert!(access::switches(&db, &thread).is_err());
         Ok(())
     }
 }

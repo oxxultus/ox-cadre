@@ -1,6 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   agentPanelState,
+  agentAccessLabels,
+  projectAccess,
+  saveAgentAccess,
+  saveMiniApp,
+  agentToolList,
+  agentTools,
+  toggleAgentKey,
+  boardRows,
+  toggleBoardItem,
+  type AgentTab,
+  type AppData,
+  type MiniApp,
+  type AgentMessageOptions,
   initialAgentDraft,
   agentTitle,
   groupPick,
@@ -8,7 +21,8 @@ import {
   type AgentDraftState,
 } from "@t3tools/client-runtime/workflows";
 import { runAgentPanelAction } from "@t3tools/client-runtime/state/server";
-import type { EnvironmentId, ProjectId, WorkflowRun } from "@t3tools/contracts";
+import { runAtomCommand, atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
+import type { ExtensionReply, EnvironmentId, ProjectId, WorkflowRun } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState, type ReactNode } from "react";
 import { msg } from "gt-react-native";
@@ -58,6 +72,7 @@ export function AgentPanel({
   const [project, setProject] = useState<ProjectId>();
   const current = environments.find((e) => e.environmentId === env) ?? environments[0];
   const projects = useProjects().filter((p) => p.environmentId === current?.environmentId);
+  const [agent, keep] = useState("");
   const selected = projects.find((p) => p.id === project) ?? projects[0];
   return (
     <Stack>
@@ -86,7 +101,10 @@ export function AgentPanel({
             <Tabs
               key={JSON.stringify([current.environmentId, selected.id])}
               environmentId={current.environmentId}
+              initial={agent}
+              keep={keep}
               projectId={selected.id}
+              projects={projects}
             />
           ) : (
             <Label>{m(msg("Open a project to create an agent."))}</Label>
@@ -97,7 +115,13 @@ export function AgentPanel({
   );
 }
 type Target = { environmentId: EnvironmentId; projectId: ProjectId };
-function Tabs({ environmentId, projectId }: Target) {
+function Tabs({
+  environmentId,
+  projectId,
+  projects,
+  initial,
+  keep,
+}: Target & { initial: string; keep: (v: string) => void; projects: EditProps["projects"] }) {
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -107,12 +131,13 @@ function Tabs({ environmentId, projectId }: Target) {
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
   );
   const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
-  const [draft, set] = useState(() => initialAgentDraft());
+  const [draft, set] = useState(() => initialAgentDraft(initial));
   const [id, newId] = useState(randomUUID);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const update = (p: Partial<AgentDraftState>) => set((old) => ({ ...old, ...p }));
   const show = (tab: string) => {
+    keep(tab.startsWith("cadre-agent-") ? tab : "");
     set(initialAgentDraft(tab));
     newId(randomUUID());
     setError("");
@@ -129,6 +154,8 @@ function Tabs({ environmentId, projectId }: Target) {
     );
   const panel = agentPanelState(config, projectId, source.files, feed.runs, draft, id);
   const { tabs, people, active, room, turns, current, catalog, save } = panel;
+  const selection = draft.access ?? projectAccess(projectId);
+  const l = agentAccessLabels(m);
   const act = async (action: "delete" | "stop" | "send" | "save") => {
     if (busy) return;
     setBusy(true);
@@ -147,7 +174,7 @@ function Tabs({ environmentId, projectId }: Target) {
     if (result.error) setError(result.error);
     if (result.show !== undefined) show(result.show);
     if (result.sent) {
-      update({ text: "" });
+      update({ text: "", options: {} });
       newId(randomUUID());
     }
   };
@@ -175,7 +202,18 @@ function Tabs({ environmentId, projectId }: Target) {
       {active ? (
         <Stack>
           <Label>{agentTitle(active, config?.providers ?? [])}</Label>
-          {turns
+          <AccessPanel
+            key={active.id + active.version}
+            tab={active}
+            projectId={projectId}
+            environmentId={environmentId}
+            projects={projects}
+            apps={source.miniApps?.[projectId] ?? {}}
+            canEdit={!!canEdit}
+            options={draft.options ?? {}}
+            choose={(options) => update({ options })}
+          />
+          {(draft.options?.fresh ? [] : turns)
             .slice(0, 6)
             .reverse()
             .map((run) => (
@@ -190,7 +228,7 @@ function Tabs({ environmentId, projectId }: Target) {
               />
             </>
           ) : null}
-          {canSend ? (
+          {canSend && (active.allowed || current) ? (
             current ? (
               <Button
                 tone="danger"
@@ -275,6 +313,36 @@ function Tabs({ environmentId, projectId }: Target) {
                 change={(role) => update({ role })}
                 placeholder={m(msg("Role and instructions"))}
               />
+              <Label>{l.projects}</Label>
+              <Button
+                tone={selection.allProjects ? "primary" : "secondary"}
+                label={l.all}
+                onPress={() => update({ access: { ...selection, allProjects: true } })}
+              />
+              <Button
+                tone={!selection.allProjects ? "primary" : "secondary"}
+                label={l.some}
+                onPress={() => update({ access: { ...selection, allProjects: false } })}
+              />
+              {selection.allProjects ? (
+                <Label>{l.scope}</Label>
+              ) : (
+                projects.map((p) => (
+                  <Button
+                    key={p.id}
+                    label={p.title}
+                    tone={selection.projectIds.includes(p.id) ? "primary" : "secondary"}
+                    onPress={() =>
+                      update({
+                        access: {
+                          ...selection,
+                          projectIds: toggleAgentKey(selection.projectIds, p.id),
+                        },
+                      })
+                    }
+                  />
+                ))
+              )}
               <Button
                 label={
                   catalog.selected
@@ -342,6 +410,247 @@ function Reply({ environmentId, run }: { environmentId: EnvironmentId; run: Work
         label={m(msg("Workflows"))}
         onPress={() => navigation.navigate("WorkflowRun", { environmentId, runId: run.runId })}
       />
+    </Stack>
+  );
+}
+type EditProps = Target & {
+  tab: AgentTab;
+  apps: AppData;
+  canEdit: boolean;
+  options: AgentMessageOptions;
+  choose: (options: AgentMessageOptions) => void;
+  projects: readonly { id: ProjectId; title: string }[];
+};
+function AccessPanel({
+  environmentId,
+  projectId,
+  tab,
+  apps,
+  canEdit,
+  projects,
+  options,
+  choose,
+}: EditProps) {
+  const m = useMessages(),
+    l = agentAccessLabels(m);
+  const registry = useContext(RegistryContext);
+  const [access, set] = useState(tab.access);
+  const [view, open] = useState<"settings" | "apps" | "tools" | null>(null);
+  const [library, loaded] = useState<ExtensionReply>();
+  const [err, fail] = useState(""),
+    [busy, pending] = useState(false);
+  const [doc, edit] = useState({ kind: "board" as MiniApp, body: "", revision: 0 });
+  const allowed = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
+  const load = async () => {
+    pending(true);
+    fail("");
+    const result = await runAtomCommand(registry, serverEnvironment.extensions, {
+      environmentId,
+      input: { action: "list", project: projectId },
+    });
+    pending(false);
+    if (result._tag === "Success") {
+      loaded(result.value);
+      open("tools");
+    } else fail(atomCommandFailureMessage(result, m));
+  };
+  const submit = async (
+    input: ReturnType<typeof saveAgentAccess> | ReturnType<typeof saveMiniApp>,
+  ) => {
+    pending(true);
+    const result = await runAtomCommand(registry, serverEnvironment.saveWorkflowDefinition, {
+      environmentId,
+      input,
+    });
+    pending(false);
+    if (result._tag !== "Success") fail(atomCommandFailureMessage(result, m));
+    else if (!result.value.changed) fail(result.value.problems.map((p) => p.message).join("\n"));
+    else {
+      open(null);
+      fail("");
+    }
+  };
+  const rows = library ? agentToolList(tab, library) : [],
+    keys = rows.map((r) => r.key),
+    included = access.tools[projectId];
+  const attach = (append: boolean) => {
+    choose({ fresh: !!options.fresh, miniApp: doc.kind, append, appRevision: doc.revision });
+    open(null);
+  };
+  if (view === "settings" || view === "tools")
+    return (
+      <Stack>
+        <Label>{l.projects}</Label>
+        <Button
+          tone={access.allProjects ? "primary" : "secondary"}
+          label={l.all}
+          onPress={() => set({ ...access, allProjects: true })}
+        />
+        <Button
+          tone={!access.allProjects ? "primary" : "secondary"}
+          label={l.some}
+          onPress={() => set({ ...access, allProjects: false })}
+        />
+        {access.allProjects ? (
+          <Label>{l.scope}</Label>
+        ) : (
+          projects.map((p) => (
+            <Button
+              label={p.title}
+              key={p.id}
+              tone={access.projectIds.includes(p.id) ? "primary" : "secondary"}
+              onPress={() =>
+                set({ ...access, projectIds: toggleAgentKey(access.projectIds, p.id) })
+              }
+            />
+          ))
+        )}
+        <Label>{l.mini}</Label>
+        {(["board", "notes"] as const).map((k) => (
+          <Stack key={k}>
+            <Label>{l[k]}</Label>
+            {(["off", "read", "write"] as const).map((v) => (
+              <Button
+                key={v}
+                label={l[v]}
+                tone={v === access[k] ? "primary" : "secondary"}
+                onPress={() => set({ ...access, [k]: v })}
+              />
+            ))}
+          </Stack>
+        ))}
+        <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load()} />
+        {view === "tools" ? (
+          <>
+            <Label>{l.hint}</Label>
+            <Button
+              tone={!included ? "primary" : "secondary"}
+              label={l.inherit}
+              onPress={() => set(agentTools(access, projectId, included ? null : keys))}
+            />
+            {rows.map((r) => (
+              <Stack key={r.key}>
+                <Button
+                  label={r.name}
+                  tone={(included ?? keys).includes(r.key) ? "primary" : "secondary"}
+                  onPress={() =>
+                    set(agentTools(access, projectId, toggleAgentKey(included ?? keys, r.key)))
+                  }
+                />
+                <Label>{r.info}</Label>
+              </Stack>
+            ))}
+          </>
+        ) : null}
+        {err ? <Label>{err}</Label> : null}
+        <Button
+          label={m(msg("Save"))}
+          disabled={busy}
+          onPress={() =>
+            void submit(
+              saveAgentAccess(tab, {
+                ...access,
+                projectIds: access.projectIds.filter((id) => projects.some((p) => p.id === id)),
+              }),
+            )
+          }
+        />
+        <Button
+          label={m(msg("Cancel"))}
+          onPress={() => {
+            open(null);
+            fail("");
+          }}
+        />
+      </Stack>
+    );
+  if (view === "apps")
+    return (
+      <Stack>
+        <Label>{l[doc.kind] + " · " + l[tab.access[doc.kind]]}</Label>
+        {doc.kind === "board"
+          ? boardRows(doc.body).map((r) => (
+              <Button
+                key={r.index}
+                disabled={!canEdit}
+                tone={r.checked ? "primary" : "secondary"}
+                label={r.title}
+                onPress={() => edit({ ...doc, body: toggleBoardItem(doc.body, r.index) })}
+              />
+            ))
+          : null}
+        {canEdit ? (
+          <Field
+            text={doc.body}
+            change={(body) => edit({ ...doc, body })}
+            placeholder={l[doc.kind]}
+          />
+        ) : (
+          <Label>{doc.body}</Label>
+        )}
+        {doc.body !== (apps[doc.kind]?.body ?? "") ? (
+          <Button
+            label={m(msg("Save"))}
+            disabled={busy || !canEdit}
+            onPress={() => void submit(saveMiniApp(projectId, doc.kind, doc.body, doc.revision))}
+          />
+        ) : (
+          <>
+            <Button label={l.attach} onPress={() => attach(false)} />
+            {canEdit && tab.access[doc.kind] === "write" ? (
+              <Button label={l.append} onPress={() => attach(true)} />
+            ) : null}
+          </>
+        )}
+        {err ? <Label>{err}</Label> : null}
+        <Button
+          label={m(msg("Close"))}
+          onPress={() => {
+            open(null);
+            fail("");
+          }}
+        />
+      </Stack>
+    );
+  return (
+    <Stack>
+      {canEdit && !tab.room ? (
+        <Button
+          label={l.settings}
+          onPress={() => {
+            open("settings");
+            set(tab.access);
+          }}
+        />
+      ) : null}
+      {tab.allowed ? (
+        <>
+          <Button
+            label={options.fresh ? l.resume : l.fresh}
+            onPress={() => choose({ ...options, fresh: !options.fresh })}
+          />
+          {(["board", "notes"] as const)
+            .filter((k) => tab.access[k] !== "off")
+            .map((k) => (
+              <Button
+                key={k}
+                label={l[k]}
+                onPress={() => {
+                  edit({ kind: k, body: apps[k]?.body ?? "", revision: apps[k]?.revision ?? 0 });
+                  open("apps");
+                }}
+              />
+            ))}
+          {options.miniApp ? (
+            <Button
+              label={l[options.miniApp] + " · " + (options.append ? l.append : l.read) + " ×"}
+              onPress={() => choose({ fresh: !!options.fresh })}
+            />
+          ) : null}
+        </>
+      ) : (
+        <Label>{l.denied}</Label>
+      )}
     </Stack>
   );
 }

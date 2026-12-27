@@ -260,6 +260,7 @@ impl Store {
             );
             CREATE INDEX IF NOT EXISTS cadre_flow_active ON cadre_flow_runs(status);
             CREATE INDEX IF NOT EXISTS cadre_flow_recent ON cadre_flow_runs(started DESC);
+            CREATE TABLE IF NOT EXISTS cadre_mini_apps (project TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(project,kind));
             CREATE TABLE IF NOT EXISTS cadre_flow_revision (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL);
             INSERT OR IGNORE INTO cadre_flow_revision VALUES (1,0);
             CREATE TABLE IF NOT EXISTS cadre_tasks (

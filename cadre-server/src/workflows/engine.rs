@@ -26,6 +26,10 @@ pub(super) fn create(db: &Connection, name: &str, input: &Value, delivery: &str)
         .context("Unknown workflow")?;
     let mut d: Flow = serde_json::from_str(&text)?;
     d.validate()?;
+    let profiles = conversation::kind(name)
+        .map(|room| access::bind(db, name, &mut d, input, room))
+        .transpose()?
+        .unwrap_or_default();
     d.target(db)?;
     let active: i64 = db.query_row(
         "SELECT count(*) FROM cadre_flow_runs WHERE status IN ('running','waiting','paused')",
@@ -65,10 +69,13 @@ pub(super) fn create(db: &Connection, name: &str, input: &Value, delivery: &str)
         }
     }
     let history = conversation::kind(name)
-        .map(|room| conversation::prepare(db, name, version, &mut d, input, room))
+        .map(|room| conversation::prepare(db, name, version, &mut d, input, room, &profiles))
         .transpose()?;
     let mut state = json!({"run":run,"definition":d,"input":input,"steps":[],"questions":[],"references":refs,"skipped":[]});
     if let Some(history) = history {
+        state["profiles"] = profiles;
+        state["fresh"] = json!(input["fresh"] == true);
+        state["miniApp"] = access::attachment(db, &d, input)?;
         state["agentMessage"] = input["message"].clone();
         state["input"] = history;
     }
@@ -95,6 +102,16 @@ pub(super) fn save(db: &Connection, s: &mut Value) -> Result<()> {
         .map(|v| v.to_utc() + chrono::Duration::milliseconds(1))
         .unwrap_or(timestamp);
     s["run"]["updatedAt"] = json!(crate::scheduled::time::iso(timestamp.max(updated)));
+    let tx = if s["run"]["status"] == "completed" && s["miniApp"]["append"] == true {
+        let tx = db.unchecked_transaction()?;
+        if let Err(e) = access::append(&tx, s) {
+            s["run"]["detail"] = json!(e.to_string());
+            s["miniApp"]["append"] = json!(false);
+        }
+        Some(tx)
+    } else {
+        None
+    };
     let mut summary = s["run"].clone();
     summary["result"] = Value::Null;
     db.execute(
@@ -106,6 +123,9 @@ pub(super) fn save(db: &Connection, s: &mut Value) -> Result<()> {
             required(&summary, "runId")?
         ],
     )?;
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
     Ok(())
 }
 fn complete(step: &mut Value, result: Value) {
@@ -143,6 +163,9 @@ fn rendered(s: &Value, node: &definition::Node) -> String {
         }).collect();
         context.insert("$replies".into(), json!(replies));
         context.insert("$history".into(), s["input"].clone());
+        if let Some(kind) = s["miniApp"]["kind"].as_str() {
+            context.insert(format!("$miniApp.{kind}"), s["miniApp"]["body"].clone());
+        }
     } else {
         for dep in &node.after {
             if let Some(i) = find(s, dep) {
@@ -175,7 +198,21 @@ fn launch(app: &App, s: &mut Value, d: &Flow, node: &definition::Node, idx: usiz
     s["steps"][idx]["messageId"] = json!(message);
     // Persist the intent first. An interrupted attempt is reconciled by its message, never blindly replayed.
     save(&*app.store.connection()?, s)?;
-    let meta = json!({"projectId":d.project_id,"origin":{"environmentId":app.config["environment"]["environmentId"],"runId":s["run"]["runId"],"workflow":s["run"]["workflow"],"step":node.name}});
+    let mut profile = Value::Null;
+    if let Some(rows) = s["profiles"].as_array() {
+        profile = rows[idx % rows.len()].clone();
+        profile["projectId"] = json!(d.project_id);
+        let (_, v) = access::profile(
+            &*app.store.connection()?,
+            required(&profile, "name")?,
+            &d.project_id,
+        )?;
+        ensure!(
+            profile["version"] == v,
+            "Agent settings changed. Stop and restart."
+        );
+    }
+    let meta = json!({"projectId":d.project_id,"agentProfile":profile,"origin":{"environmentId":app.config["environment"]["environmentId"],"runId":s["run"]["runId"],"workflow":s["run"]["workflow"],"step":node.name}});
     let cmd = json!({"threadId":thread,"commandId":format!("workflow-{message}"),"title":node.name,"projectId":d.project_id,"generateTitle":false,"modelSelection":node.model_selection,"workspaceStrategy":{"type":"root"},"runtimeMode":"approval-required","interactionMode":"default","creationSource":"web","initialMessage":{"messageId":message,"text":rendered(s,node),"attachments":[]}});
     if let Err(err) = crate::provider::dispatch_workflow(app.clone(), cmd, &meta) {
         fail(&mut s["steps"][idx], &err.to_string());

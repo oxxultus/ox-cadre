@@ -2304,7 +2304,7 @@ export async function runAgentPanelAction(
   if (action === "send" && !current && draft.text.trim()) {
     const result = await runAtomCommand(registry, server.startWorkflow, {
       environmentId,
-      input: agentSend(active, draft.text, draft.twice ? 2 : 1, requestId),
+      input: agentSend(active, draft.text, draft.twice ? 2 : 1, requestId, draft.options),
     });
     return result._tag === "Success"
       ? { sent: true }

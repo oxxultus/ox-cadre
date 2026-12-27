@@ -144,6 +144,20 @@ impl LocalCli {
         )?))
     }
 
+    pub(super) async fn limits(self, provider: &Provider) -> Result<Value> {
+        ensure!(self == Self::Antigravity, "Expected Antigravity");
+        let output = timeout(
+            Duration::from_secs(10),
+            self.command(provider)?.args(["usage", "--json"]).output(),
+        )
+        .await??;
+        ensure!(
+            output.status.success() && output.stdout.len() <= 1_048_576,
+            "Usage unavailable"
+        );
+        antigravity_limits(&serde_json::from_slice(&output.stdout)?)
+    }
+
     pub(super) async fn login(self, provider: &Provider) -> Result<()> {
         let mut child = self
             .command(provider)?
@@ -322,4 +336,73 @@ fn antigravity_catalog_uses_acp_model_ids_and_preserves_named_variants() {
     let sonnet = &catalog.reasoning["claude-sonnet-5-5"];
     assert_eq!(sonnet["currentValue"], "medium");
     assert_eq!(sonnet["options"].as_array().unwrap().len(), 2);
+}
+
+fn antigravity_limits(status: &Value) -> Result<Value> {
+    ensure!(
+        status["status"] == "SUCCESS",
+        "Antigravity usage unavailable"
+    );
+    let mut windows = Vec::new();
+    let groups = status["command"]["data"]["groups"]
+        .as_array()
+        .context("Missing usage groups")?;
+    for bucket in groups
+        .iter()
+        .filter_map(|g| g["buckets"].as_array())
+        .flatten()
+    {
+        let Some(id) = bucket["id"].as_str() else {
+            continue;
+        };
+        let Some((prefix, period)) = id.split_once('-') else {
+            continue;
+        };
+        let family = match prefix {
+            "gemini" => "Gemini",
+            "3p" => "Claude & GPT",
+            _ => continue,
+        };
+        let (kind, label, mins) = match period {
+            "5h" => ("session", "5h", 300),
+            "weekly" => ("weekly", "Weekly", 10080),
+            _ => continue,
+        };
+        let remaining = bucket["remaining_fraction"]
+            .as_f64()
+            .filter(|f| (0.0..=1.0).contains(f))
+            .context("Invalid remaining fraction")?;
+        let mut row = json!({"id":id,"kind":kind,"label":format!("{family} · {label}"),"windowDurationMins":mins,"usedPercent":100.-remaining*100.});
+        if let Some(at) = bucket["reset_time"]
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        {
+            row["resetsAt"] = json!(at.to_utc());
+        }
+        windows.push(row);
+    }
+    ensure!(!windows.is_empty(), "No reported Antigravity limits");
+    windows.sort_by_key(|w| {
+        (
+            w["id"].as_str().is_none_or(|s| !s.starts_with("gemini-")),
+            w["windowDurationMins"].as_u64(),
+        )
+    });
+    Ok(json!({"windows":windows,"checkedAt":chrono::Utc::now()}))
+}
+
+#[test]
+fn antigravity_separates_quota_groups_and_omits_unknown_resets() {
+    let mut value = json!({"status":"SUCCESS","command":{"data":{"groups":[
+       {"buckets":[{"id":"gemini-weekly","remaining_fraction":0.88},{"id":"gemini-5h","remaining_fraction":0.25,"reset_time":"2026-12-27T04:12:00Z"}]},
+       {"buckets":[{"id":"3p-weekly","remaining_fraction":0.0},{"id":"3p-5h","remaining_fraction":1.0}]}]}}});
+    let result = antigravity_limits(&value).unwrap();
+    let rows = &result["windows"];
+    assert_eq!(rows[0]["usedPercent"], 75.0);
+    assert_eq!(rows[0]["resetsAt"], "2026-12-27T04:12:00Z");
+    assert_eq!(rows[2]["usedPercent"], 0.0);
+    assert_eq!(rows[3]["usedPercent"], 100.0);
+    assert!(rows[2].get("resetsAt").is_none());
+    value["command"]["data"]["groups"][0]["buckets"][0]["remaining_fraction"] = Value::Null;
+    assert!(antigravity_limits(&value).is_err());
 }

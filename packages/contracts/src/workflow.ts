@@ -166,7 +166,23 @@ export const WorkflowDefinitionFile = Schema.Struct({
 export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 
 /** The files that define this server's workflows. */
+const AppGrant = Schema.Literals(["off", "read", "write"]);
+export const AgentAccess = Schema.Struct({
+  allProjects: Schema.Boolean,
+  projectIds: Schema.Array(Schema.String),
+  tools: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+  board: AppGrant,
+  notes: AppGrant,
+});
+export type AgentAccess = typeof AgentAccess.Type;
+const AppState = Schema.Struct({ body: Schema.String, revision: Schema.Number });
 export const WorkflowDefinitionFiles = Schema.Struct({
+  miniApps: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ board: Schema.optionalKey(AppState), notes: Schema.optionalKey(AppState) }),
+    ),
+  ),
   /** The folder the files are in. */
   directory: Schema.String,
   /** The server was pointed at one file: no file can be added beside it or taken away. */
@@ -181,6 +197,14 @@ export type WorkflowDefinitionFiles = typeof WorkflowDefinitionFiles.Type;
 export const WorkflowDefinitionGetInput = Schema.Struct({});
 /** A file by its name in the folder. Saving a name that is not there yet makes the file. */
 export const WorkflowDefinitionSaveInput = Schema.Struct({
+  expectedVersion: Schema.optionalKey(Schema.Number),
+  miniApp: Schema.optionalKey(
+    Schema.Struct({
+      ...AppState.fields,
+      projectId: Schema.String,
+      kind: Schema.Literals(["board", "notes"]),
+    }),
+  ),
   name: Schema.String,
   source: Schema.String,
 });

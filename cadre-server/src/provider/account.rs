@@ -1,4 +1,4 @@
-//! Account operations use the isolated Codex home and never accept a native thread id from a client.
+//! Account operations use the configured provider identity.
 use super::{App, Driver, Provider, Session, required, thread_provider};
 use crate::{auth, settings};
 use anyhow::{Context, Result, ensure};
@@ -81,7 +81,21 @@ pub(super) fn snapshot(response: &Value) -> Result<Value> {
 
 impl Provider {
     pub(super) async fn refresh_limits(&self) -> Result<()> {
-        if self.driver != Driver::Codex || !self.installed() || !self.usage_allowed {
+        if !self.installed() || !self.usage_allowed {
+            return Ok(());
+        }
+        if let Some(cli @ super::LocalCli::Antigravity) = self.local_cli {
+            let _probe = timeout(Duration::from_secs(20), self.probe.lock()).await?;
+            let _session = self.sessions.try_read()?;
+            if self.local_login_current().await? {
+                return self.update_agi_limits(cli).await;
+            }
+            let mut pool = self.lock()?;
+            pool.setup.limits = None;
+            pool.setup.publish(self);
+            return Ok(());
+        }
+        if self.driver != Driver::Codex {
             return Ok(());
         }
         let _probe = timeout(Duration::from_secs(20), self.probe.lock()).await?;

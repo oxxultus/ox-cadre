@@ -179,7 +179,11 @@ async fn open(
             .connect_for_prompt(cwd, false, job.suggestions, job.mode)
             .await?;
         let (mut servers, routes) = plan.session().await?;
-        let requests = if matches!(&session,Session::Acp(client) if !client.supports_http_mcp()) {
+        let requests = if job.switches["agentTools"]
+            .as_array()
+            .is_some_and(|tools| !tools.contains(&json!("cadre")))
+            || matches!(&session,Session::Acp(client) if !client.supports_http_mcp())
+        {
             ensure!(!job.structured, "Structured responses require HTTP MCP");
             None
         } else {

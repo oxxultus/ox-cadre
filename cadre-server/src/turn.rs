@@ -313,6 +313,9 @@ fn launch(
         thread["lineage"] = json!({"parentThreadId":parent["id"],"rootThreadId":parent["lineage"]["rootThreadId"],"relationshipToParent":"subagent"});
         thread["createdBy"] = request["createdBy"].clone();
         thread["creationSource"] = request["creationSource"].clone();
+        if let Some(profile) = parent.get("agentProfile") {
+            thread["agentProfile"] = profile.clone();
+        }
         if let Some(overrides) = parent.get("toolOverrides") {
             thread["toolOverrides"] = overrides.clone();
         }
@@ -320,6 +323,9 @@ fn launch(
     if let Some(Origin::Workflow(meta)) = origin {
         thread["lineage"]["workflowStep"] = json!(true);
         thread["workflowRun"] = meta["origin"].clone();
+        if meta["agentProfile"].is_object() {
+            thread["agentProfile"] = meta["agentProfile"].clone();
+        }
     }
     if matches!(
         origin,
@@ -856,7 +862,7 @@ fn prepare_job(
         structured,
         instance: required(thread, "providerInstanceId")?.to_owned(),
         project: required(thread, "projectId")?.to_owned(),
-        switches: thread["toolOverrides"].clone(),
+        switches: crate::workflows::access::switches(db, thread)?,
         disabled_skills: Vec::new(),
         requested_skills: requested_skills(message),
         slash_command: message["text"]

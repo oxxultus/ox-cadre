@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Flow {
     pub project_id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<access::Access>,
     #[serde(default)]
     pub trigger: Trigger,
     pub steps: Vec<Node>,
@@ -185,7 +187,7 @@ pub(super) fn files(db: &Connection, source: bool) -> Result<Value> {
         return Ok(json!(list));
     }
     Ok(
-        json!({"directory":"Cadre","single":false,"files":list,"problems":[],"problem":null,"revision":revision(db)?}),
+        json!({"directory":"Cadre","single":false,"files":list,"miniApps":access::list(db)?,"problems":[],"problem":null,"revision":revision(db)?}),
     )
 }
 pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()> {
@@ -193,7 +195,23 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
     ensure!(valid_id(name), "Invalid workflow ID");
     let tx = db.unchecked_transaction()?;
     let version = revision(&tx)? + 1;
-    if delete {
+    if let Some(expected) = input.get("expectedVersion") {
+        let prior: Option<i64> = tx
+            .query_row(
+                "SELECT version FROM cadre_flow_definitions WHERE name=?1",
+                [name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        ensure!(
+            prior == expected.as_i64() && prior.is_some(),
+            "Agent changed. Reopen settings."
+        );
+    }
+    if let Some(app) = input.get("miniApp") {
+        ensure!(!delete && name == "cadre-mini-app", "Invalid mini app");
+        access::save_app(&tx, app, version)?;
+    } else if delete {
         ensure!(
             tx.execute("DELETE FROM cadre_flow_definitions WHERE name=?1", [name])? == 1,
             "Workflow not found"
@@ -203,7 +221,18 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
         ensure!(source.len() <= 65536, "Definition exceeds 64 KiB");
         let d: Flow = serde_json::from_str(source)?;
         d.validate()?;
-        d.target(&tx)?;
+        if let Some(access) = &d.access {
+            ensure!(
+                conversation::kind(name) == Some(false),
+                "Only agent profiles can have access settings"
+            );
+            access.validate(&tx)?;
+        } else {
+            d.target(&tx)?;
+        }
+        if conversation::kind(name) == Some(true) {
+            access::bind(&tx, name, &mut d.clone(), &Value::Null, true)?;
+        }
         if let Some(room) = conversation::kind(name) {
             conversation::validate(&d, room)?;
         }

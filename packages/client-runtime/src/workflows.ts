@@ -5,6 +5,9 @@ import { sameData } from "./state/sameData.ts";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 import {
+  AgentAccess,
+  type ExtensionReply,
+  type WorkflowDefinitionFiles,
   type IssueRef,
   type ServerProvider,
   type ProjectId,
@@ -1099,6 +1102,7 @@ const FlowNodeSchema = Schema.Struct({
   ),
 });
 const FlowSchema = Schema.Struct({
+  access: Schema.optionalKey(AgentAccess),
   title: Schema.String,
   projectId: Schema.String,
   trigger: Schema.Union([
@@ -1193,6 +1197,10 @@ export type AgentTab = {
   readonly id: string;
   readonly version: number;
   readonly room: boolean;
+  readonly access: AgentAccess;
+  readonly projectId: string;
+  readonly allowed: boolean;
+  readonly flow: WorkflowDraft;
   readonly title: string;
   readonly members: readonly WorkflowNode[];
 };
@@ -1205,21 +1213,26 @@ export function agentTabs(
   files: readonly { name: string; source: string; workflows: readonly string[] }[],
   projectId: string,
 ): AgentTab[] {
-  return files
+  const tabs = files
     .flatMap(({ name, source, workflows }) => {
       if (!isAgentTab(name)) return [];
       const flow = workflowDraft(source);
       const version = Number(workflows[0]?.split("@")[1]);
       if (
         !flow ||
-        flow.projectId !== projectId ||
+        (name.startsWith("cadre-room-") && flow.projectId !== projectId) ||
         !Number.isSafeInteger(version) ||
         !flow.steps.length ||
         flow.steps.some((s) => s.kind !== "agent" || !s.modelSelection)
       )
         return [];
+      const access = flow.access ?? projectAccess(flow.projectId);
       return [
         {
+          access,
+          projectId,
+          flow,
+          allowed: access.allProjects || access.projectIds.includes(projectId),
           id: name,
           version,
           title: flow.title,
@@ -1229,6 +1242,19 @@ export function agentTabs(
       ];
     })
     .sort((a, b) => a.version - b.version);
+  const people = new Map(tabs.filter((t) => !t.room).map((t) => [t.id, t]));
+  return tabs.map((t) => {
+    if (!t.room) return t;
+    const members = t.members.map((n) => people.get(n.id));
+    const allowed = members.every((m) => m?.allowed);
+    const grant = (key: MiniApp) =>
+      !allowed || members.some((m) => m?.access[key] === "off")
+        ? "off"
+        : members.every((m) => m?.access[key] === "write")
+          ? "write"
+          : "read";
+    return { ...t, allowed, access: { ...t.access, board: grant("board"), notes: grant("notes") } };
+  });
 }
 
 function createAgentTab(
@@ -1238,6 +1264,7 @@ function createAgentTab(
   role: string,
   model: ModelSelection | null,
   members: readonly AgentTab[],
+  access: AgentAccess,
 ) {
   const label = title.trim();
   const room = members.length > 0;
@@ -1263,19 +1290,37 @@ function createAgentTab(
         after: members.slice(0, i).map((m) => m.id),
       }))
     : [{ id, kind: "agent", name: label, prompt: role.trim(), modelSelection: model, after: [] }];
-  const flow: WorkflowDraft = { projectId, title: label, trigger: { type: "manual" }, steps };
+  const flow: WorkflowDraft = {
+    projectId,
+    ...(!room ? { access } : {}),
+    title: label,
+    trigger: { type: "manual" },
+    steps,
+  };
   return { name: id, source: JSON.stringify(flow) };
 }
 
 export function agentTurns(tab: AgentTab, runs: readonly WorkflowRun[]) {
-  return runs.filter((run) => run.workflow === tab.id && run.version === tab.version);
+  return runs.filter((run) => run.workflow === tab.id && run.tags?.[0] === tab.projectId);
 }
 
-export function agentSend(tab: AgentTab, message: string, rounds: number, requestId: string) {
+export function agentSend(
+  tab: AgentTab,
+  message: string,
+  rounds: number,
+  requestId: string,
+  options: AgentMessageOptions = {},
+) {
   return {
     name: tab.id,
     requestId,
-    input: { version: tab.version, message: message.trim(), rounds: tab.room ? rounds : 1 },
+    input: {
+      ...options,
+      projectId: tab.projectId,
+      version: tab.version,
+      message: message.trim(),
+      rounds: tab.room ? rounds : 1,
+    },
   };
 }
 
@@ -1344,6 +1389,7 @@ export function agentDraft(
   title: string,
   role: string,
   model: ModelSelection | null,
+  access = projectAccess(project),
 ) {
   const chosen = ids.flatMap((id) => tabs.filter((t) => t.id === id && !t.room));
   if (
@@ -1351,7 +1397,7 @@ export function agentDraft(
     (room && (chosen.length < 2 || chosen.length !== ids.length))
   )
     return null;
-  return createAgentTab(uuid, project, title, role, model, room ? chosen : []);
+  return createAgentTab(uuid, project, title, role, model, room ? chosen : [], access);
 }
 
 export type AgentDraftState = {
@@ -1364,6 +1410,8 @@ export type AgentDraftState = {
   twice: boolean;
   confirm: boolean;
   picking: boolean;
+  options?: AgentMessageOptions;
+  access?: AgentAccess;
 };
 export function initialAgentDraft(tabId = ""): AgentDraftState {
   return {
@@ -1387,7 +1435,7 @@ export function agentPanelState(
   id: string,
 ) {
   const tabs = agentTabs(files, project);
-  const people = tabs.filter((t) => !t.room);
+  const people = tabs.filter((t) => !t.room && t.allowed);
   const active =
     tabs.find((t) => t.id === draft.tabId) ?? (draft.tabId === "" ? tabs[0] : undefined);
   const room = draft.tabId === "room";
@@ -1403,6 +1451,97 @@ export function agentPanelState(
     draft.name,
     draft.role,
     catalog.selected,
+    draft.access,
   );
   return { tabs, people, active, room, turns, current, catalog, save };
+}
+
+export type MiniApp = "board" | "notes";
+export type AppData = NonNullable<WorkflowDefinitionFiles["miniApps"]>[string];
+export type AgentMessageOptions = {
+  fresh?: boolean;
+  miniApp?: MiniApp;
+  append?: boolean;
+  appRevision?: number;
+};
+export function projectAccess(projectId: string): AgentAccess {
+  return { allProjects: false, projectIds: [projectId], tools: {}, board: "off", notes: "off" };
+}
+export function saveAgentAccess(tab: AgentTab, access: AgentAccess) {
+  return {
+    name: tab.id,
+    expectedVersion: tab.version,
+    source: JSON.stringify({ ...tab.flow, access }),
+  };
+}
+export function saveMiniApp(projectId: string, kind: MiniApp, body: string, revision: number) {
+  return { name: "cadre-mini-app", source: "", miniApp: { projectId, kind, body, revision } };
+}
+export function toggleAgentKey(values: readonly string[], id: string) {
+  return values.includes(id) ? values.filter((k) => k !== id) : [...values, id];
+}
+export function agentToolList(tab: AgentTab, library: ExtensionReply) {
+  const id = tab.members[0]?.modelSelection?.instanceId;
+  if (!id || library.mcp?.project !== tab.projectId) return [];
+  return [
+    { key: "cadre", name: "Cadre", info: "MCP" },
+    ...(library.items ?? [])
+      .filter((t) => !t.changed && t.assignments[tab.projectId]?.includes(id))
+      .map((t) => ({
+        key: "ext:" + t.id,
+        name: t.name,
+        info: [...t.skills.map((x) => x.name), ...t.servers.map((x) => "MCP · " + x.name)].join(
+          " · ",
+        ),
+      })),
+    ...library.mcp.servers
+      .filter((t) => t.assigned.includes(id) && !t.reason)
+      .map((t) => ({ key: "mcp:" + t.name, name: t.name, info: "MCP · " + t.source })),
+  ];
+}
+export function agentTools(access: AgentAccess, project: string, list: readonly string[] | null) {
+  const tools = { ...access.tools };
+  if (list === null) delete tools[project];
+  else tools[project] = list;
+  return { ...access, tools };
+}
+export function agentAccessLabels(m: M) {
+  return {
+    settings: m(msg("Agent settings")),
+    projects: m(msg("Project access")),
+    all: m(msg("All projects")),
+    some: m(msg("Selected projects")),
+    tools: m(msg("Skills, plugins and MCP")),
+    inherit: m(msg("Use project defaults")),
+    mini: m(msg("Mini apps")),
+    board: m(msg("Release board")),
+    notes: m(msg("Meeting notes")),
+    off: m(msg("Blocked")),
+    read: m(msg("Read")),
+    write: m(msg("Edit")),
+    attach: m(msg("Include in message")),
+    append: m(msg("Add reply to mini app")),
+    denied: m(msg("Choose an allowed project or change agent settings.")),
+    hint: m(msg("Only items enabled in Tools for this project and account are available.")),
+    fresh: m(msg("New thread")),
+    resume: m(msg("Continue conversation")),
+    scope: m(msg("This includes future projects in this environment.")),
+    updated: m(msg("Changes apply to new tasks. Previous threads stay in their projects.")),
+  };
+}
+export function boardRows(body: string) {
+  return body
+    .split("\n")
+    .map((line, index) => ({
+      index,
+      checked: line.startsWith("- [x] "),
+      title: line.replace(/^- \[[ x]\] /u, ""),
+    }))
+    .filter((row) => row.title.trim());
+}
+export function toggleBoardItem(body: string, index: number) {
+  const rows = body.split("\n");
+  const row = boardRows(body).find((r) => r.index === index);
+  if (row) rows[index] = (row.checked ? "- [ ] " : "- [x] ") + row.title;
+  return rows.join("\n");
 }

@@ -470,6 +470,9 @@ impl State {
             self.auth = Value::Null;
             self.owner = None;
         }
+        if !signed_in {
+            self.limits = None;
+        }
         self.authenticated = Some(signed_in);
         self.local_login = true;
         self.logout = false;
@@ -687,6 +690,12 @@ impl Provider {
                         state.publish(self);
                     }
                 }
+                if signed_in
+                    && self.usage_allowed
+                    && (models || self.lock()?.setup.limits.is_none())
+                {
+                    self.update_agi_limits(cli).await?;
+                }
                 if !signed_in || !models {
                     return Ok(());
                 }
@@ -770,6 +779,40 @@ impl Provider {
         pool.idle.clear();
         pool.setup.rotate(&self.directory)?;
         pool.setup.publish(self);
+        Ok(())
+    }
+
+    pub(super) async fn update_agi_limits(&self, cli: LocalCli) -> Result<()> {
+        let result = cli.limits(self).await;
+        let mut pool = self.lock()?;
+        let state = &mut pool.setup;
+        if let Ok(mut limits) = result {
+            for window in limits["windows"]
+                .as_array_mut()
+                .context("Missing windows")?
+            {
+                let gemini = required(window, "id")?.starts_with("gemini-");
+                let models: Vec<_> = state
+                    .models
+                    .iter()
+                    .filter(|m| {
+                        if gemini {
+                            m.id.starts_with("gemini-")
+                        } else {
+                            m.id.starts_with("claude-") || m.id.starts_with("gpt-")
+                        }
+                    })
+                    .map(|m| &m.id)
+                    .collect();
+                window["modelIds"] = json!(models);
+            }
+            state.limits = Some(limits);
+        } else if state.limits.is_none() {
+            state.limits = Some(
+                json!({"windows":[],"checkedAt":now(),"unavailable":{"reason":"probeFailed"}}),
+            );
+        }
+        state.publish(self);
         Ok(())
     }
 

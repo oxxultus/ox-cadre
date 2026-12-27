@@ -4,6 +4,11 @@ import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-tas
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import {
   agentTabs,
+  agentAccessLabels,
+  projectAccess,
+  toggleAgentKey,
+  type AppData,
+  type AgentMessageOptions,
   agentSend,
   agentTurns,
   agentDraft,
@@ -29,6 +34,10 @@ import {
   Square,
   Trash2,
   UsersRound,
+  SlidersHorizontal,
+  LayoutGrid,
+  SquarePen,
+  X,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { randomUUID, cn } from "../../lib/utils";
@@ -49,6 +58,7 @@ import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { FlowSelect } from "./FlowSelect";
 import { AgentModelField } from "./WorkflowEditor";
+import { AgentSettings, MiniApps } from "./AgentAccess";
 import styles from "./workflows.module.css";
 
 export function AgentsPage() {
@@ -60,7 +70,9 @@ export function AgentsPage() {
   const { environments } = useEnvironments();
   const environmentId =
     ids.find((id) => id === (search.env ?? primary)) ?? (!search.env ? ids[0] : undefined);
-  const projects = useProjects().filter((p) => p.environmentId === environmentId);
+  const projects = useProjects().filter(
+    (p) => p.environmentId === environmentId && !p.archivedAt && !p.isScratch,
+  );
   const project = projects.find((p) => p.id === search.project) ?? projects[0];
   const open = (env: string, project?: string, tab?: string) =>
     void navigate({
@@ -95,7 +107,13 @@ export function AgentsPage() {
             label={gt`Project`}
             value={project.id}
             options={projects.map((p) => [p.id, p.title])}
-            onChange={(v) => open(environmentId, v)}
+            onChange={(v) =>
+              open(
+                environmentId,
+                v,
+                search.tab?.startsWith("cadre-agent-") ? search.tab : undefined,
+              )
+            }
           />
         ) : null}
       </header>
@@ -161,7 +179,7 @@ function Workspace({
             <Button
               variant="ghost"
               size="sm"
-              disabled={tabs.filter((t) => !t.room).length < 2}
+              disabled={tabs.filter((t) => !t.room && t.allowed).length < 2}
               onClick={() => open("room")}
             >
               <UsersRound />
@@ -185,7 +203,8 @@ function Workspace({
         )
       ) : active ? (
         <Chat
-          key={active.id}
+          key={active.id + active.version}
+          apps={defs.data.miniApps?.[projectId] ?? {}}
           environmentId={environmentId}
           tab={active}
           turns={agentTurns(active, live.data.runs)}
@@ -241,9 +260,21 @@ function Create({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition);
-  const people = tabs.filter((t) => !t.room);
+  const people = tabs.filter((t) => !t.room && t.allowed);
   const [draftId] = useState(randomUUID);
-  const draft = agentDraft(tabs, selected, room, draftId, projectId, title, role, selection);
+  const [access, setAccess] = useState(() => projectAccess(projectId));
+  const l = agentAccessLabels(messages);
+  const draft = agentDraft(
+    tabs,
+    selected,
+    room,
+    draftId,
+    projectId,
+    title,
+    role,
+    selection,
+    access,
+  );
   const submit = async () => {
     if (!draft || busy) return;
     const input = draft;
@@ -309,6 +340,47 @@ function Create({
               {gt`Role and instructions`}
               <Textarea rows={5} value={role} onChange={(e) => setRole(e.target.value)} />
             </label>
+            <div className="grid gap-3">
+              <strong>{l.projects}</strong>
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                {[true, false].map((all) => (
+                  <button
+                    key={String(all)}
+                    type="button"
+                    aria-pressed={access.allProjects === all}
+                    className="rounded-lg px-2 py-2 text-sm aria-pressed:bg-card aria-pressed:shadow-sm"
+                    onClick={() => setAccess({ ...access, allProjects: all })}
+                  >
+                    {all ? l.all : l.some}
+                  </button>
+                ))}
+              </div>
+              {access.allProjects ? (
+                <small>{l.scope}</small>
+              ) : (
+                <div className="grid max-h-44 gap-1 overflow-auto">
+                  {projects
+                    .filter(
+                      (p) => p.environmentId === environmentId && !p.isScratch && !p.archivedAt,
+                    )
+                    .map((p) => (
+                      <label key={p.id} className="flex items-center gap-2 py-1 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={access.projectIds.includes(p.id)}
+                          onChange={() =>
+                            setAccess({
+                              ...access,
+                              projectIds: toggleAgentKey(access.projectIds, p.id),
+                            })
+                          }
+                        />
+                        {p.title}
+                      </label>
+                    ))}
+                </div>
+              )}
+            </div>
           </>
         )}
         {error ? <p role="alert">{error}</p> : null}
@@ -326,8 +398,16 @@ function Create({
   );
 }
 
-type ChatProps = Pick<Context, "environmentId" | "open"> & { tab: AgentTab; turns: WorkflowRun[] };
-function Chat({ environmentId, tab, turns, open }: ChatProps) {
+type ChatProps = Pick<Context, "environmentId" | "open"> & {
+  tab: AgentTab;
+  turns: WorkflowRun[];
+  apps: AppData;
+};
+function Chat({ environmentId, tab, turns, open, apps }: ChatProps) {
+  const [settings, configure] = useState(false),
+    [mini, showApps] = useState(false);
+  const [options, choose] = useState<AgentMessageOptions>({});
+  const l = agentAccessLabels(useMessages());
   const gt = useGT(),
     messages = useMessages();
   const [value, setValue] = useState(""),
@@ -352,13 +432,20 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
     if (last?.updatedAt) edge.current?.scrollIntoView({ block: "nearest" });
   }, [last?.updatedAt]);
   const send = async () => {
-    if (busy || !canSend || current || !value.trim()) return;
+    if (!tab.allowed || busy || !canSend || current || !value.trim()) return;
     setBusy(true);
     setError("");
-    const r = await start({ environmentId, input: agentSend(tab, value, rounds, randomUUID()) });
+    const r = await start({
+      environmentId,
+      input: agentSend(tab, value, rounds, randomUUID(), options),
+    });
     setBusy(false);
     if (r._tag !== "Success") setError(atomCommandFailureMessage(r, messages));
-    else setValue("");
+    else {
+      setValue("");
+      choose({});
+      showApps(false);
+    }
   };
   const manage = async () => {
     setBusy(true);
@@ -370,6 +457,17 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
     if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
     else if (!current) open();
   };
+  if (settings && canRemove && !tab.room)
+    return (
+      <AgentSettings
+        tab={tab}
+        environmentId={environmentId}
+        close={() => {
+          configure(false);
+          open(tab.id);
+        }}
+      />
+    );
   return (
     <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col">
       <header className="flex items-center gap-3 border-b py-4">
@@ -378,6 +476,17 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
           <h2 className="truncate">{tab.title}</h2>
           <p className="truncate text-xs">{agentTitle(tab, providers)}</p>
         </div>
+        {!tab.room && canRemove ? (
+          <Button
+            variant="ghost"
+            aria-label={l.settings}
+            title={l.settings}
+            onClick={() => configure(true)}
+          >
+            <SlidersHorizontal />
+            <span className="hidden sm:inline">{l.settings}</span>
+          </Button>
+        ) : null}
         {!current && canRemove ? (
           <Button
             size="icon-sm"
@@ -396,14 +505,50 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
           <Button disabled={busy} onClick={() => void manage()}>{gt`Delete`}</Button>
         </div>
       ) : null}
+      {tab.allowed ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button
+            variant={options.fresh ? "outline" : "ghost"}
+            size="sm"
+            onClick={() => choose({ ...options, fresh: !options.fresh })}
+          >
+            <SquarePen />
+            {options.fresh ? l.resume : l.fresh}
+          </Button>
+          {tab.access.board !== "off" || tab.access.notes !== "off" ? (
+            <Button size="sm" variant="ghost" onClick={() => showApps(!mini)}>
+              <LayoutGrid />
+              {l.mini}
+            </Button>
+          ) : null}
+          {options.miniApp ? (
+            <Button variant="outline" size="sm" onClick={() => choose({ fresh: !!options.fresh })}>
+              {l[options.miniApp]} · {options.append ? l.append : l.read}
+              <X />
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="py-4 text-sm">{l.denied}</p>
+      )}
+      {mini && tab.allowed ? (
+        <MiniApps
+          environmentId={environmentId}
+          tab={tab}
+          apps={apps}
+          canEdit={canRemove}
+          close={() => showApps(false)}
+          choose={(v) => choose({ ...v, fresh: !!options.fresh })}
+        />
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both py-4" role="log">
-        {turns.length > limit ? (
+        {!options.fresh && turns.length > limit ? (
           <Button
             variant="ghost"
             onClick={() => setLimit(limit + 6)}
           >{gt`Load earlier messages`}</Button>
         ) : null}
-        {turns.length === 0 ? (
+        {options.fresh || turns.length === 0 ? (
           <div className="mx-auto mt-6 grid max-w-lg gap-3">
             {tab.members.map((m) => (
               <div key={m.id} className="flex gap-3 rounded-2xl border bg-card/50 p-4">
@@ -416,7 +561,7 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
             ))}
           </div>
         ) : null}
-        {turns
+        {(options.fresh ? [] : turns)
           .slice(0, limit)
           .reverse()
           .map((run) => (
@@ -430,7 +575,7 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
           placeholder={tab.room ? gt`Message the group` : gt`Message`}
           value={value}
           rows={2}
-          disabled={!canSend || busy}
+          disabled={!tab.allowed || !canSend || busy}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -464,7 +609,7 @@ function Chat({ environmentId, tab, turns, open }: ChatProps) {
             <Button
               size="icon"
               aria-label={gt`Send`}
-              disabled={!canSend || busy || !value.trim()}
+              disabled={!tab.allowed || !canSend || busy || !value.trim()}
               onClick={() => void send()}
             >
               <ArrowUp />
@@ -515,6 +660,7 @@ function Exchange({ run, environmentId }: { run: WorkflowRun; environmentId: Env
           </div>
         </article>
       ))}
+      {run.status === "completed" && run.detail ? <p role="alert">{run.detail}</p> : null}
       {run.status === "paused" || run.status === "cancelled" ? (
         <Link
           className="text-muted-foreground hover:underline"

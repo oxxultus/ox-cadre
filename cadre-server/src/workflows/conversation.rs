@@ -45,6 +45,7 @@ pub(super) fn prepare(
     d: &mut Flow,
     input: &Value,
     room: bool,
+    profiles: &Value,
 ) -> Result<Value> {
     validate(d, room)?;
     let text = required(input, "message")?.trim();
@@ -74,14 +75,22 @@ pub(super) fn prepare(
     }
     d.validate()?;
     // A change to the membership, provider, role or project starts a fresh context.
+    if input["fresh"] == true {
+        return Ok(json!([]));
+    }
     let mut stmt = db.prepare(
         "SELECT state FROM cadre_flow_runs WHERE name=?1 AND status='completed'
-      AND json_extract(summary,'$.version')=?2 ORDER BY started DESC,rowid DESC LIMIT 4",
+      AND json_extract(summary,'$.version')=?2 AND json_extract(summary,'$.tags[0]')=?3 ORDER BY started DESC,rowid DESC LIMIT 4",
     )?;
     let mut history = Vec::new();
     let mut left = 10000usize;
-    for row in stmt.query_map(params![name, version], |r| r.get::<_, String>(0))? {
+    for row in stmt.query_map(params![name, version, d.project_id], |r| {
+        r.get::<_, String>(0)
+    })? {
         let old: Value = serde_json::from_str(&row?)?;
+        if old["profiles"] != *profiles {
+            break;
+        }
         let mut turn = vec![json!({"user":old["agentMessage"]})];
         for step in old["steps"].as_array().context("No previous replies")? {
             turn.push(json!({"agent":step["name"],"reply":step["result"]}));
@@ -92,6 +101,9 @@ pub(super) fn prepare(
         }
         left -= len;
         history.push(turn);
+        if old["fresh"] == true {
+            break;
+        }
     }
     history.reverse();
     Ok(json!(history))

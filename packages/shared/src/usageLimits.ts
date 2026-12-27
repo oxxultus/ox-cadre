@@ -5,6 +5,7 @@ import {
   type ProjectId,
   resolveProjectProviderInstanceEnabled,
   type UsageLimitsReport,
+  ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
@@ -512,7 +513,14 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
       merge(nativeRowKey(resolveKey, environmentId, provider), {
         key: `${environmentId}:${provider.instanceId}`,
-        driver: provider.driver,
+        driver:
+          provider.driver === "acpRegistry" &&
+          provider.instanceId === "localGoogle" &&
+          provider.usageLimits.windows.some(
+            (w) => w.id.startsWith("gemini-") || w.id.startsWith("3p-"),
+          )
+            ? ProviderDriverKind.make("antigravity")
+            : provider.driver,
         displayName: provider.displayName?.trim() || null,
         namedBy: { environmentId, instanceId: provider.instanceId },
         email: provider.auth.email,

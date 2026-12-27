@@ -38,6 +38,12 @@ impl Manager {
     pub(crate) fn load(&self, job: &Job) -> Result<Active> {
         let mut active = Active::default();
         for entry in self.selected(&job.project, &job.instance)? {
+            if job.switches["agentTools"]
+                .as_array()
+                .is_some_and(|tools| !tools.contains(&json!(format!("ext:{}", entry.id))))
+            {
+                continue;
+            }
             let Ok(files) = entry.checked(&self.home) else {
                 continue;
             };
