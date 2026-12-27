@@ -32,7 +32,7 @@
       <div class="wrap hero">
         <div class="intro">
           <a class="edition" href="#release"
-            ><b>0.1.70</b> Antigravity 모델과 추론 수준 <span aria-hidden="true">→</span></a
+            ><b>0.1.71</b> 에이전트와 단톡방 <span aria-hidden="true">→</span></a
           >
           <h1>한 프로젝트에서 <br />여러 에이전트와<br /><em>함께 개발하세요.</em></h1>
           <p>
@@ -142,23 +142,29 @@
       <section id="release" class="wrap row">
         <div>
           <p class="eyebrow">RELEASE NOTES</p>
-          <h2>Cadre 0.1.70</h2>
-          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.70"
+          <h2>Cadre 0.1.71</h2>
+          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.71"
             >릴리스 노트와 체크섬 ↗</a
           >
         </div>
         <div class="copy">
-          <h3>다시 열어도 모델 목록이 보입니다</h3>
+          <h3>프로젝트에 맞는 에이전트를 만들어 보세요</h3>
           <p>
-            Mac에서 Antigravity에 로그인해 두면 Cadre가 앱을 시작할 때 계정에서 쓸 수 있는 모델을
-            불러옵니다. 목록이 비어 있으면 <strong>설정 → 프로바이더 → 모델 새로 고침</strong>을
-            선택하세요.
+            사이드바의 <strong>에이전트 → 새 에이전트</strong>에서 이름과 역할을 정하고, 연결된
+            프로바이더의 모델과 지원하는 추론 수준을 선택하세요. 개인 탭에서는 해당 에이전트와
+            대화할 수 있습니다.
           </p>
-          <h3>작업에 맞춰 추론 수준을 선택하세요</h3>
+          <h3>여러 모델이 순서대로 답하는 단톡방</h3>
           <p>
-            채팅에서 모델을 고르면 해당 모델이 지원하는 단계만 표시됩니다. 예를 들어 Gemini Neon으로
-            계획을 검토할 때는 높은 단계를, Helium으로 간단한 수정을 할 때는 낮은 단계를 선택할 수
-            있습니다. 추론 단계를 직접 지정할 수 없는 Orchestrator에는 선택기가 표시되지 않습니다.
+            답변할 순서대로 2~6명을 선택하고 한 바퀴 또는 두 바퀴를 지정하세요. 단톡방의 메시지와
+            앞선 답변은 참여한 모델에 전달됩니다. 각 답변은 별도의 모델 호출이며 계정별로 사용량이
+            발생할 수 있습니다.
+          </p>
+          <h3>전체 액세스 대화에서 프로바이더 전환</h3>
+          <p>
+            진행 중인 응답이 끝난 뒤 Antigravity처럼 감독 모드로 연결한 프로바이더를 선택하면
+            Cadre가 해당 대화를 감독 모드로 전환합니다. 원래 모델로 돌아와도 권한은 자동으로
+            높아지지 않습니다.
           </p>
         </div>
       </section>
