@@ -164,10 +164,15 @@ impl OAuth {
             ("response_type", "code"),
             ("redirect_uri", &attempt.redirect),
             ("state", &attempt.state),
-            ("resource", resource),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ]);
+        if chat::gmail(resource) {
+            url.query_pairs_mut()
+                .extend_pairs([("access_type", "offline"), ("prompt", "consent")]);
+        } else {
+            url.query_pairs_mut().append_pair("resource", resource);
+        }
         if !attempt.registration.scopes.is_empty() {
             url.query_pairs_mut()
                 .append_pair("scope", &attempt.registration.scopes.join(" "));

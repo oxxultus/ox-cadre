@@ -6,6 +6,7 @@ import {
   agentNameTaken,
   saveAgentAccess,
   agentToolList,
+  agentToolRequest,
   agentTools,
   toggleAgentKey,
   boardRows,
@@ -180,7 +181,7 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
   const projects = useProjects().filter(
     (p) => p.environmentId === environmentId && !p.archivedAt && !p.isScratch,
   );
-  const [project, select] = useState(tab.projectId);
+  const [project, select] = useState("");
   const [home, changeHome] = useState(tab.projectId);
   const workspaces = projects.filter((p) => access.allProjects || access.projectIds.includes(p.id));
   const scoped = workspaces.find((p) => p.id === home) ?? workspaces[0];
@@ -191,14 +192,14 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
     setLoading(true);
     fail("");
     loaded(undefined);
-    const result = await read({ environmentId, input: { action: "list", project: id } });
+    const result = await read({ environmentId, input: agentToolRequest(id) });
     if (result._tag === "Success") loaded(result.value);
     else fail(atomCommandFailureMessage(result, messages));
     setLoading(false);
   };
   const rows = library ? agentToolList({ ...tab, projectId: project }, library) : [];
   const keys = rows.map((t) => t.key);
-  const included = access.tools[project];
+  const included = access.tools[project] ?? (project ? undefined : []);
   const { submit, busy, error } = useSave(environmentId, close);
   const pages = [
     ["profile", gt`Profile`, UserRound],
@@ -350,12 +351,12 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
             </>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">{l.hint}</p>
+              <p className="text-sm text-muted-foreground">{project ? l.hint : l.personalHint}</p>
               <div className="flex flex-wrap items-center gap-3">
                 <FlowSelect
                   label={gt`Project`}
                   value={project}
-                  options={projects.map((p) => [p.id, p.title])}
+                  options={[["", l.personal], ...workspaces.map((p) => [p.id, p.title] as const)]}
                   onChange={(id) => void load(id)}
                 />
                 <Link className="inline-flex items-center gap-1 text-sm underline" to="/extensions">
@@ -371,14 +372,31 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
                 <p>{gt`Loading…`}</p>
               ) : library ? (
                 <>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={!included}
-                      onChange={() => set(agentTools(access, project, included ? null : keys))}
-                    />
-                    {l.inherit}
-                  </label>
+                  {project ? (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={!included}
+                        onChange={() => set(agentTools(access, project, included ? null : keys))}
+                      />
+                      {l.inherit}
+                    </label>
+                  ) : (
+                    <>
+                      {included?.length ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => set(agentTools(access, "", null))}
+                        >
+                          {l.clearTools}
+                        </Button>
+                      ) : null}
+                      {!rows.length ? (
+                        <p className="text-sm text-muted-foreground">{l.toolEmpty}</p>
+                      ) : null}
+                    </>
+                  )}
                   {rows.map((t) => (
                     <label key={t.key} className="flex items-center gap-3 border-t pt-4 text-sm">
                       <span className="grid min-w-0 flex-1">

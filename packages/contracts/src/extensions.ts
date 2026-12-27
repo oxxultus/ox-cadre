@@ -8,6 +8,7 @@ export const ExtensionRequest = Schema.Struct({
   action: Schema.Literals([
     "list",
     "listMcp",
+    "listChatTools",
     "assignMcp",
     "setProjectAgents",
     "setToolAgents",

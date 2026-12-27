@@ -82,6 +82,7 @@ pub(crate) fn validate_overrides(value: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(crate) mod chat;
 mod gateway;
 pub(super) use gateway::Routes;
 pub(crate) fn validate_url(url: &str) -> Result<()> {

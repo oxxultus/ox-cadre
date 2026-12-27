@@ -66,6 +66,8 @@ import {
   type agentPanelState,
   type AgentDraftState,
   agentSend,
+  saveGroupLeader,
+  removeGroupMember,
   agentReplyPlan,
   allWorkflowRunNodes,
   groupWorkflowRuns,
@@ -2297,20 +2299,33 @@ export async function runAgentPanelAction(
     "saveWorkflowDefinition" | "deleteWorkflowDefinition" | "startWorkflow" | "cancelWorkflowRun"
   >,
   environmentId: EnvironmentId,
-  action: "delete" | "stop" | "send" | "save",
+  action: "delete" | "stop" | "send" | "save" | { leader: string } | { remove: string },
   { save, active, current, tabs }: ReturnType<typeof agentPanelState>,
   draft: AgentDraftState,
   requestId: string,
   m: Parameters<typeof atomCommandFailureMessage>[1],
 ): Promise<{ error?: string; show?: string; sent?: boolean }> {
-  if (action === "save" && save) {
+  if (action === "save" || typeof action === "object") {
+    const input =
+      action === "save"
+        ? save
+        : !active
+          ? null
+          : "remove" in action
+            ? removeGroupMember(active, action.remove)
+            : !current
+              ? saveGroupLeader(active, action.leader)
+              : null;
+    if (!input) return {};
     const result = await runAtomCommand(registry, server.saveWorkflowDefinition, {
       environmentId,
-      input: save,
+      input,
     });
     if (result._tag !== "Success") return { error: atomCommandFailureMessage(result, m) };
     return result.value.changed
-      ? { show: save.name }
+      ? action === "save"
+        ? { show: input.name }
+        : {}
       : { error: result.value.problems.map((p) => p.message).join("\n") };
   }
   if (!active) return {};

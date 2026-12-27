@@ -1248,7 +1248,7 @@ export function agentTabs(
       if (
         !flow ||
         !Number.isSafeInteger(version) ||
-        !flow.steps.length ||
+        (!flow.steps.length && !name.startsWith("cadre-room-")) ||
         flow.steps.some((s) => s.kind !== "agent" || !s.modelSelection)
       )
         return [];
@@ -1266,7 +1266,7 @@ export function agentTabs(
           projectId: project,
           projectIds: allowed,
           flow,
-          allowed: allowed.includes(project),
+          allowed: !project || allowed.includes(project),
           id: name,
           version,
           title: flow.title,
@@ -1280,9 +1280,11 @@ export function agentTabs(
   return tabs.map((t) => {
     if (!t.room) return t;
     const members = t.members.map((n) => people.get(n.id));
-    const allowed = members.every((m) => m?.projectIds.includes(t.projectId));
+    const allowed =
+      members.length > 0 &&
+      members.every((m) => m && (!t.projectId || m.projectIds.includes(t.projectId)));
     const grant = (key: MiniApp) =>
-      !allowed || members.some((m) => m?.access[key] === "off")
+      !t.projectId || !allowed || members.some((m) => m?.access[key] === "off")
         ? "off"
         : members.every((m) => m?.access[key] === "write")
           ? "write"
@@ -1319,7 +1321,7 @@ function createAgentTab(
   const room = members.length > 0;
   const id = (room ? "cadre-room-" : "cadre-agent-") + uuid;
   const bytes = (text: string) => new TextEncoder().encode(text).length;
-  if (!projectId || !label || bytes(label) > 80 || !isAgentTab(id)) return null;
+  if (!label || bytes(label) > 80 || !isAgentTab(id)) return null;
   if (
     room
       ? members.length < 2 ||
@@ -1387,9 +1389,10 @@ export function agentReplyPlan(
   const text = task ? normal.replace(/^\/\S+\s*/u, "") : normal;
   const options: AgentMessageOptions = task ? { projectTask: true } : {};
   const invalid = { options, rounds: 1, error: true };
+  if (task && !tab.projectId) return invalid;
   const direct = (id: string): AgentReplyPlan => {
     const agent = tabs.find((t) => t.id === id && !t.room);
-    if (!agent || !agent.projectIds.includes(tab.projectId)) return invalid;
+    if (!agent || (tab.projectId && !agent.projectIds.includes(tab.projectId))) return invalid;
     if (agent.id === tab.id) return { options, rounds: 1 };
     if (tab.room && !tab.members.some((m) => m.id === id)) return invalid;
     return {
@@ -1442,7 +1445,7 @@ export function agentReplyPlan(
       for (const id of targets) return direct(id);
     }
   }
-  if (!tab.room) return { options, rounds: 1 };
+  if (!tab.room || tab.members.length < 2) return { options, rounds: 1 };
   if (
     !negated &&
     /의논|논의|토론|토의|상의(?:해|하|를|할|해서)|합의|반론|반박|교차\s*검토|서로.{0,20}(?:검토|의견|대화)|\b(?:discuss|debate|deliberate|consensus)\b/u.test(
@@ -1466,7 +1469,7 @@ export function agentReplyHint(m: M, tab: AgentTab, plan: AgentReplyPlan, create
   if (createApp) return tab.room && tab.members[0] ? "→ " + tab.members[0].name : null;
   if (plan.options.discussion) return m(msg("Discussion"));
   if (plan.options.parallel) return m(msg("In parallel"));
-  return m(msg("Use /project for project work."));
+  return tab.projectId ? m(msg("Use /project for project work.")) : null;
 }
 
 export function agentSend(
@@ -1528,7 +1531,7 @@ export function agentTitle(tab: AgentTab, providers: readonly ServerProvider[]) 
 
 function agentModelChoices(
   config: ScheduledTaskModelSource | null | undefined,
-  project: ProjectId,
+  project: ProjectId | null,
   model: ModelSelection | null,
 ) {
   const all = config ? taskModelChoices(config, project) : [];
@@ -1554,12 +1557,59 @@ function agentModelChoices(
   return { choices, efforts, selected: active ? model : null };
 }
 
+// Room order is independent of tab order. The first profile chairs discussions.
+export function leaderFirst(ids: readonly string[], leader: string) {
+  return ids.includes(leader) ? [leader, ...ids.filter((id) => id !== leader)] : [...ids];
+}
+
+export function leaderChoices(tabs: readonly AgentTab[], ids: readonly string[]) {
+  return ids.flatMap((id) => {
+    const member = tabs.find((t) => t.id === id && !t.room);
+    return member ? [[id, member.title] as const] : [];
+  });
+}
+
+export function saveGroupLeader(tab: AgentTab, leader: string) {
+  if (
+    !tab.room ||
+    !tab.allowed ||
+    tab.members[0]?.id === leader ||
+    !tab.members.some((m) => m.id === leader)
+  )
+    return null;
+  const ids = leaderFirst(
+    tab.members.map((m) => m.id),
+    leader,
+  );
+  const steps = ids.map((id, i) => ({
+    ...tab.flow.steps.find((node) => node.id === id)!,
+    after: ids.slice(0, i),
+  }));
+  return {
+    name: tab.id,
+    expectedVersion: tab.version,
+    source: JSON.stringify({ ...tab.flow, steps }),
+  };
+}
+
+export function removeGroupMember(tab: AgentTab, member: string) {
+  if (!tab.room || !tab.members.some((m) => m.id === member)) return null;
+  return { name: tab.id, expectedVersion: tab.version, removeMemberId: member, source: "" };
+}
+
+export function groupMemberLabel(tab: AgentTab, leader: string) {
+  return tab.members
+    .map((member, i) => (i === 0 ? `${member.name} (${leader})` : member.name))
+    .join(" · ");
+}
+
 export function groupPick(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((i) => i !== id) : ids.length < 6 ? [...ids, id] : ids;
 }
 export function commonAgentProject(chosen: readonly AgentTab[], fallback: string) {
   const first = chosen[0];
   if (!first) return fallback;
+  if (chosen.some((t) => !t.projectId)) return "";
   return [first.projectId, fallback, ...first.projectIds].find((id) =>
     chosen.every((t) => t.projectIds.includes(id)),
   );
@@ -1574,13 +1624,17 @@ export function agentDraft(
   title: string,
   role: string,
   model: ModelSelection | null,
-  access = projectAccess(project),
+  access = projectAccess(""),
 ) {
   const chosen = ids.flatMap((id) => tabs.filter((t) => t.id === id && !t.room));
   if (agentNameTaken(tabs, title) || (room && (chosen.length < 2 || chosen.length !== ids.length)))
     return null;
-  const shared = room ? commonAgentProject(chosen, project) : project;
-  if (!shared) return null;
+  const shared = room
+    ? commonAgentProject(chosen, project)
+    : access.allProjects || access.projectIds.length
+      ? project
+      : "";
+  if (shared === undefined) return null;
   return createAgentTab(uuid, shared, title, role, model, room ? chosen : [], access);
 }
 
@@ -1610,28 +1664,29 @@ export function initialAgentDraft(tabId = ""): AgentDraftState {
 }
 export function agentPanelState(
   config: ScheduledTaskModelSource | null | undefined,
-  project: ProjectId,
+  project: ProjectId | null,
   files: Parameters<typeof agentTabs>[0],
   runs: readonly WorkflowRun[],
   draft: AgentDraftState,
   id: string,
   projectIds?: readonly string[],
 ) {
-  const tabs = agentTabs(files, project, projectIds);
+  const tabs = agentTabs(files, project ?? "", projectIds);
   const people = tabs.filter((t) => !t.room && t.allowed);
   const active =
     tabs.find((t) => t.id === draft.tabId) ?? (draft.tabId === "" ? tabs[0] : undefined);
   const room = draft.tabId === "room";
   const turns = active ? agentTurns(active, runs) : [];
   const current = turns.find((r) => !r.endedAt);
-  const preferred = draft.model ?? scheduledTaskDefaultModel(config ?? null, { id: project });
+  const preferred =
+    draft.model ?? scheduledTaskDefaultModel(config ?? null, project ? { id: project } : null);
   const catalog = agentModelChoices(config, project, preferred);
   const save = agentDraft(
     tabs,
     draft.ids,
     room,
     id,
-    project,
+    project ?? "",
     draft.name,
     draft.role,
     catalog.selected,
@@ -1645,6 +1700,7 @@ export type MiniApp = "board" | "notes";
 export type AppData = NonNullable<WorkflowDefinitionFiles["miniApps"]>[string];
 export type AgentMessageOptions = {
   projectTask?: boolean;
+  chatTools?: boolean;
   createWebApp?: boolean;
   discussion?: boolean;
   fresh?: boolean;
@@ -1658,7 +1714,13 @@ export type AgentMessageOptions = {
   appRevision?: number;
 };
 export function projectAccess(projectId: string): AgentAccess {
-  return { allProjects: false, projectIds: [projectId], tools: {}, board: "off", notes: "off" };
+  return {
+    allProjects: false,
+    projectIds: projectId ? [projectId] : [],
+    tools: {},
+    board: "off",
+    notes: "off",
+  };
 }
 export function saveAgentAccess(
   tab: AgentTab,
@@ -1682,10 +1744,13 @@ export function saveAgentAccess(
       projectId:
         access.allProjects || access.projectIds.includes(tab.projectId)
           ? tab.projectId
-          : (access.projectIds[0] ?? tab.projectId),
+          : (access.projectIds[0] ?? ""),
       title,
       steps,
-      access,
+      access:
+        profile && profile.model.instanceId !== tab.members[0]?.modelSelection?.instanceId
+          ? agentTools(access, "", null)
+          : access,
     }),
   };
 }
@@ -1698,6 +1763,26 @@ export function toggleAgentKey(values: readonly string[], id: string) {
 export function agentToolList(tab: AgentTab, library: ExtensionReply) {
   const id = tab.members[0]?.modelSelection?.instanceId;
   if (!id || library.mcp?.project !== tab.projectId) return [];
+  if (!tab.projectId) {
+    return [
+      ...(library.items ?? [])
+        .filter(
+          (t) => !t.changed && t.skills.length && !t.findings.some((f) => f.level === "block"),
+        )
+        .map((t) => ({
+          key: "ext:" + t.id + ":" + t.digest,
+          name: t.name,
+          info: t.skills.map((s) => s.name).join(" · "),
+        })),
+      ...library.mcp.servers
+        .filter((t) => t.managed && !t.reason && /^https?:/.test(t.summary))
+        .map((t) => ({
+          key: "mcp:" + t.name + ":" + t.digest,
+          name: t.name,
+          info: "MCP · " + t.summary,
+        })),
+    ];
+  }
   return [
     { key: "cadre", name: "Cadre", info: "MCP" },
     ...(library.items ?? [])
@@ -1714,19 +1799,58 @@ export function agentToolList(tab: AgentTab, library: ExtensionReply) {
       .map((t) => ({ key: "mcp:" + t.name, name: t.name, info: "MCP · " + t.source })),
   ];
 }
+export function agentToolRequest(project: string) {
+  return project ? { action: "list" as const, project } : { action: "listChatTools" as const };
+}
+export function canUseChatTools(tab: AgentTab, options: AgentMessageOptions, plan: AgentReplyPlan) {
+  return (
+    !tab.room &&
+    !!tab.access.tools[""]?.length &&
+    !options.webAppId &&
+    !options.miniApp &&
+    !options.createWebApp &&
+    !plan.options.projectTask &&
+    !plan.options.askAgentId
+  );
+}
 export function agentTools(access: AgentAccess, project: string, list: readonly string[] | null) {
   const tools = { ...access.tools };
-  if (list === null) delete tools[project];
+  if (list === null || (!project && !list.length)) delete tools[project];
   else tools[project] = list;
   return { ...access, tools };
 }
 export function agentAccessLabels(m: M) {
   return {
     settings: m(msg("Agent settings")),
+    leader: m(msg("Group leader")),
+    members: m(msg("Group members")),
+    kick: m(msg("Remove from group")),
+    kickHint: m(
+      msg(
+        "Remove this agent from this group only? Past messages stay. If the leader leaves, the next member takes over.",
+      ),
+    ),
+    leaderHint: m(msg("The leader assigns questions and wraps up the discussion.")),
+    removeAgent: m(
+      msg(
+        "Delete this agent from all groups? Messages stay. If this agent leads a group, the next member takes over.",
+      ),
+    ),
+    emptyGroup: m(msg("No members left. This chat is read-only.")),
     projects: m(msg("Project access")),
     all: m(msg("All projects")),
     some: m(msg("Selected projects")),
     tools: m(msg("Skills, plugins and MCP")),
+    personal: m(msg("Personal chat")),
+    personalHint: m(
+      msg(
+        "Choose skills and read-only HTTP MCP tools. Project tools are separate. Use $name for manual skills.",
+      ),
+    ),
+    toolEmpty: m(msg("Add a skill or an environment HTTP MCP server in Tools first.")),
+    useTools: m(msg("Use tools")),
+    lookup: m(msg("Only this message. Results go to this model and the reply is saved in chat.")),
+    clearTools: m(msg("Clear selection")),
     inherit: m(msg("Use project defaults")),
     mini: m(msg("Mini apps")),
     board: m(msg("Release board")),

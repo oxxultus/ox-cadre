@@ -228,7 +228,11 @@ impl Managed {
                     continue;
                 }
                 let spec = entry.get("oauth").cloned().unwrap_or(json!({}));
-                let hash = Sha256::digest(serde_json::to_vec(&(&k, entry))?);
+                let hash = if explicit && entry["url"].as_str().is_some_and(chat::gmail) {
+                    Sha256::digest(serde_json::to_vec(&(&k, entry, "gmail.readonly"))?)
+                } else {
+                    Sha256::digest(serde_json::to_vec(&(&k, entry))?)
+                };
                 let path = self.dir.join(format!("mcp-grant-{hash:x}.json"));
                 let oauth = gateway::OAuth::managed(&spec, path)?;
                 clients.insert(k, Arc::new(oauth));

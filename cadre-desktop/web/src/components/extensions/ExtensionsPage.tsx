@@ -1343,11 +1343,20 @@ function Library({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-muted-foreground">{gt`Project`}</span>
           {active ? (
-            <Choice label={gt`Project`} value={active.id} options={labels} onChange={setProject} />
+            <>
+              <span className="text-muted-foreground">{gt`Project`}</span>
+              <Choice
+                label={gt`Project`}
+                value={active.id}
+                options={labels}
+                onChange={setProject}
+              />
+            </>
           ) : (
-            <span>{gt`Add a project first.`}</span>
+            <span className="text-muted-foreground">
+              {gt`Agent settings`} → {gt`Skills, plugins and MCP`} → {gt`Personal chat`}
+            </span>
           )}
         </div>
         <div className="min-w-40 max-w-xs flex-1">

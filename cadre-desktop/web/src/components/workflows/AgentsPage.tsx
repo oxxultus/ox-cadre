@@ -7,6 +7,7 @@ import {
   agentNameTaken,
   agentReplyHint,
   agentReplyPlan,
+  canUseChatTools,
   commonAgentProject,
   orderAgentTabs,
   agentAccessLabels,
@@ -19,6 +20,11 @@ import {
   agentTitle,
   agentModelLabel,
   groupPick,
+  leaderFirst,
+  leaderChoices,
+  saveGroupLeader,
+  removeGroupMember,
+  groupMemberLabel,
   type AgentTab,
 } from "@t3tools/client-runtime/workflows";
 import type {
@@ -34,11 +40,13 @@ import {
   ArrowUp,
   Bot,
   ChevronRight,
+  Crown,
   MessagesSquare,
   Square,
   Trash2,
   Check,
   SlidersHorizontal,
+  Wrench,
   LayoutGrid,
   NotebookPen,
   SquarePen,
@@ -102,23 +110,27 @@ export function AgentsPage() {
           />
         </div>
       ) : null}
-      {environmentId && project ? (
+      {environmentId ? (
         <Workspace
           key={environmentId}
           projectIds={projects.map((p) => p.id)}
           environmentId={environmentId}
-          projectId={project.id}
+          projectId={project?.id ?? null}
           tabId={search.tab}
-          open={(v) => open(environmentId, project.id, v)}
+          open={(v) => open(environmentId, project?.id, v)}
         />
       ) : (
-        <p>{gt`Open a project to create an agent.`}</p>
+        <p>{gt`Environment`}</p>
       )}
     </main>
   );
 }
 
-type Context = { environmentId: EnvironmentId; projectId: ProjectId; open: (tab?: string) => void };
+type Context = {
+  environmentId: EnvironmentId;
+  projectId: ProjectId | null;
+  open: (tab?: string) => void;
+};
 function Workspace({
   environmentId,
   projectId,
@@ -152,7 +164,10 @@ function Workspace({
     serverEnvironment.webApps({ environmentId, input: panel ? { id: panel } : {} }),
   );
   const catalog = library.data?.apps ?? [];
-  const tabs = orderAgentTabs(agentTabs(defs.data?.files ?? [], projectId, projectIds), order);
+  const tabs = orderAgentTabs(
+    agentTabs(defs.data?.files ?? [], projectId ?? "", projectIds),
+    order,
+  );
   const active = tabs.find((a) => a.id === tabId) ?? (!tabId ? tabs[0] : undefined);
   const canEdit = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
@@ -196,7 +211,7 @@ function Workspace({
             )
           ) : active ? (
             <Chat
-              key={active.id + active.version + active.projectId}
+              key={active.id + (active.room ? "" : active.version) + active.projectId}
               apps={defs.data.miniApps?.[active.projectId] ?? {}}
               environmentId={environmentId}
               tab={active}
@@ -252,6 +267,7 @@ function Create({
   const [title, setTitle] = useState(""),
     [role, setRole] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const l = agentAccessLabels(messages);
   const projects = useProjects();
   const settings = useEnvironmentSettings(environmentId),
     managedPolicy = useManagedPolicy(environmentId),
@@ -268,17 +284,17 @@ function Create({
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition);
   const people = tabs.filter((t) => !t.room && t.allowed);
   const [draftId] = useState(randomUUID);
-  const [access, setAccess] = useState(() => projectAccess(projectId));
+  const [access, setAccess] = useState(() => projectAccess(""));
   const shared = commonAgentProject(
     people.filter((p) => selected.includes(p.id)),
-    projectId,
+    projectId ?? "",
   );
   const draft = agentDraft(
     tabs,
     selected,
     room,
     draftId,
-    projectId,
+    projectId ?? "",
     title,
     role,
     selection,
@@ -340,7 +356,22 @@ function Create({
                 </button>
               ))}
             </div>
-            {!shared ? (
+            {selected.length > 1 ? (
+              <div className="grid gap-1.5">
+                <div className="flex items-center gap-2">
+                  <Crown size={16} aria-hidden="true" />
+                  <span className="shrink-0 text-sm font-medium">{l.leader}</span>
+                  <FlowSelect
+                    label={l.leader}
+                    value={selected[0]!}
+                    options={leaderChoices(tabs, selected)}
+                    onChange={(id) => setSelected(leaderFirst(selected, id))}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">{l.leaderHint}</p>
+              </div>
+            ) : null}
+            {shared === undefined ? (
               <p role="alert">{gt`Choose agents with access to the same project.`}</p>
             ) : null}
           </>
@@ -421,8 +452,15 @@ function Chat({
   const [busy, setBusy] = useState(false),
     [limit, setLimit] = useState(6);
   const [confirm, setConfirm] = useState(false);
+  const [removal, setRemoval] = useState<{ id: string; version: number }>();
+  const removing =
+    removal?.version === tab.version ? tab.members.find((m) => m.id === removal.id) : undefined;
   const start = useAtomCommand(serverEnvironment.startWorkflow);
   const cancel = useAtomCommand(serverEnvironment.cancelWorkflowRun);
+  const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition);
+  const canEdit = useAtomValue(
+    serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
+  );
   const remove = useAtomCommand(serverEnvironment.deleteWorkflowDefinition);
   const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
   const canRemove = useAtomValue(
@@ -447,6 +485,9 @@ function Chat({
     });
   }, []);
   const plan = agentReplyPlan(tab, tabs, value);
+  const mayUseTools = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
+  const offerTools =
+    mayUseTools && !attached && !creatingApp && canUseChatTools(tab, options, plan);
   const ask = !!plan.options.askAgentId;
   const create = creatingApp && !plan.options.projectTask;
   const blocked = plan.error || (ask && !attached && !create && !!options.miniApp);
@@ -465,6 +506,7 @@ function Chat({
             ? { fresh: !!options.fresh, createWebApp: create }
             : options),
         ...plan.options,
+        ...(options.chatTools ? { chatTools: offerTools } : {}),
       }),
     });
     setBusy(false);
@@ -475,6 +517,18 @@ function Chat({
       choose({});
       showApps(false);
     }
+  };
+  const updateMembers = async (member: string, kick: boolean) => {
+    const input = kick ? removeGroupMember(tab, member) : saveGroupLeader(tab, member);
+    if (!input || (kick ? !canSend : !!current) || !canEdit || busy) return;
+    retainOrder();
+    setError("");
+    setBusy(true);
+    const res = await save({ environmentId, input });
+    setBusy(false);
+    if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
+    else if (!res.value.changed) setError(res.value.problems.map((p) => p.message).join("\n"));
+    else configure(false);
   };
   const manage = async () => {
     setBusy(true);
@@ -516,7 +570,7 @@ function Chat({
         <div className="min-w-0 flex-1">
           <h2 className="truncate">{tab.title}</h2>
           <p className="truncate text-xs text-muted-foreground">
-            {tab.room ? tab.members.map((m) => m.name).join(" · ") : agentTitle(tab, providers)}
+            {tab.room ? groupMemberLabel(tab, l.leader) : agentTitle(tab, providers)}
           </p>
           {!tab.room && tab.access.description ? (
             <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
@@ -533,6 +587,22 @@ function Chat({
             onClick={() => choose({ ...options, fresh: !options.fresh })}
           >
             <SquarePen />
+          </Button>
+        ) : null}
+        {tab.room && canEdit && tab.members.length > 0 && (canSend || (!current && tab.allowed)) ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={l.members}
+            aria-label={l.members}
+            aria-expanded={settings}
+            onClick={() => {
+              setConfirm(false);
+              setRemoval(undefined);
+              configure(!settings);
+            }}
+          >
+            <Crown />
           </Button>
         ) : null}
         {!tab.room && canRemove ? (
@@ -554,18 +624,93 @@ function Chat({
             size="icon-sm"
             variant="ghost"
             aria-label={gt`Delete`}
-            onClick={() => setConfirm(!confirm)}
+            onClick={() => {
+              configure(false);
+              setConfirm(!confirm);
+            }}
           >
             <Trash2 />
           </Button>
         ) : null}
       </header>
+      {settings && tab.room && canEdit && tab.members.length > 0 ? (
+        <section
+          aria-label={l.members}
+          className="max-h-[50%] shrink-0 overflow-auto rounded-2xl bg-card/80 p-3"
+        >
+          <div className="flex items-center gap-3">
+            <strong className="mr-auto">{l.members}</strong>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={gt`Close`}
+              onClick={() => configure(false)}
+            >
+              <X />
+            </Button>
+          </div>
+          {removing ? (
+            <div className="grid gap-2" role="alert">
+              <strong>{removing.name}</strong>
+              <p className="text-xs text-muted-foreground">{l.kickHint}</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setRemoval(undefined)}
+                >{gt`Cancel`}</Button>
+                <Button
+                  variant="destructive"
+                  disabled={busy || !canSend}
+                  onClick={() => void updateMembers(removing.id, true)}
+                >
+                  {l.kick}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {!current && tab.allowed && tab.members.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-2 py-2">
+                  <div className="mr-auto grid gap-1">
+                    <span className="text-sm font-medium">{l.leader}</span>
+                    <p className="text-xs text-muted-foreground">{l.leaderHint}</p>
+                  </div>
+                  <FlowSelect
+                    label={l.leader}
+                    value={tab.members[0]!.id}
+                    options={tab.members.map((member) => [member.id, member.name] as const)}
+                    onChange={(id) => void updateMembers(id, false)}
+                  />
+                </div>
+              ) : null}
+              {tab.members.map((member, i) => (
+                <div key={member.id} className="flex items-center gap-2 border-t py-1">
+                  <span className="mr-auto truncate">{member.name}</span>
+                  {i === 0 ? <Crown className="size-4 shrink-0" aria-label={l.leader} /> : null}
+                  {canSend ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={l.kick + " · " + member.name}
+                      disabled={busy}
+                      onClick={() => setRemoval({ id: member.id, version: tab.version })}
+                    >
+                      {l.kick}
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </>
+          )}
+        </section>
+      ) : null}
       {confirm && !current ? (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-card/80 p-3">
           <p className="mr-auto">
             {tab.room
               ? gt`Delete this group, its messages and its execution threads? This cannot be undone.`
-              : gt`Remove this tab? History stays available. Groups need all their members to continue.`}
+              : l.removeAgent}
           </p>
           <Button variant="ghost" onClick={() => setConfirm(false)}>{gt`Cancel`}</Button>
           <Button
@@ -575,7 +720,9 @@ function Chat({
           >{gt`Delete`}</Button>
         </div>
       ) : null}
-      {!tab.allowed ? <p className="py-4 text-sm">{l.denied}</p> : null}
+      {!tab.allowed ? (
+        <p className="py-4 text-sm">{tab.members.length ? l.denied : l.emptyGroup}</p>
+      ) : null}
       {mini && !ask && !attached && tab.allowed ? (
         <MiniApps
           environmentId={environmentId}
@@ -678,7 +825,23 @@ function Chat({
           />
         </div>
         {error ? <p role="alert">{error}</p> : null}
+        {offerTools && options.chatTools ? (
+          <p className="text-xs text-muted-foreground">{l.lookup}</p>
+        ) : null}
         <div className="flex items-center gap-2">
+          {offerTools ? (
+            <Button
+              variant={options.chatTools ? "outline" : "ghost"}
+              size="sm"
+              aria-pressed={!!options.chatTools}
+              disabled={busy || !!current}
+              onClick={() => choose({ ...options, chatTools: !options.chatTools })}
+            >
+              <Wrench />
+              {l.useTools}
+              {options.chatTools ? <Check /> : null}
+            </Button>
+          ) : null}
           <Button variant="ghost" size="sm" onClick={() => show("")}>
             <LayoutGrid />
             {l.mini}
@@ -686,6 +849,7 @@ function Chat({
           {!ask &&
           !attached &&
           !creatingApp &&
+          tab.projectId &&
           (tab.access.board !== "off" || tab.access.notes !== "off") ? (
             <Button
               variant="ghost"

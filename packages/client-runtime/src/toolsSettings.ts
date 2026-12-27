@@ -567,11 +567,10 @@ export const GATEWAY_OFF_MESSAGES: Readonly<
 };
 
 /** A row note's short label and the full explanation behind it. */
-export function mcpServerNoteCopy(
-  note: McpServerNote,
-  /** One of a project's own servers, which only that project's agents get. */
-  project: boolean,
-): { readonly label: string | Msg; readonly detail: string | Msg } {
+export function mcpServerNoteCopy(note: McpServerNote): {
+  readonly label: string | Msg;
+  readonly detail: string | Msg;
+} {
   switch (note.kind) {
     case "signed-in-turned-off":
       return {
@@ -606,16 +605,12 @@ export function mcpServerNoteCopy(
     case "headers":
       return {
         label: msg({ context: "MCP server authenticates via custom HTTP headers" })`Uses headers`,
-        detail: project
-          ? msg("Uses the headers set here. Every agent in this project gets it.")
-          : msg("Uses the headers set here. Every agent gets it."),
+        detail: msg("Uses the headers set here."),
       };
     case "no-sign-in":
       return {
         label: msg({ context: "MCP server needs no OAuth sign-in" })`No sign-in`,
-        detail: project
-          ? msg("Needs no sign-in. Every agent in this project gets it.")
-          : msg("Needs no sign-in. Every agent gets it."),
+        detail: msg("No sign-in is required."),
       };
     case "local":
       return {

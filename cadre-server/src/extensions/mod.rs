@@ -936,6 +936,11 @@ fn local_request(
             return manager.list();
         }
         "remove" => manager.change(id(input, "id")?, required(input, "digest")?, None)?,
+        "listChatTools" => {
+            let mut reply = checked_items()?;
+            reply["mcp"] = crate::provider::mcp::chat::list(app);
+            return Ok(reply);
+        }
         "list" => {
             let mut reply = checked_items()?;
             reply["mcp"] = crate::provider::mcp::sharing::request(app, input)?["mcp"].take();
@@ -967,7 +972,7 @@ pub(crate) async fn call(
         .await
         .map_err(|e| json!({"_tag":"AgentToolsListError","message":e.to_string()}))
 }
-fn authorize(access: auth::Permissions) -> Result<(), Value> {
+pub(crate) fn authorize(access: auth::Permissions) -> Result<(), Value> {
     for (allowed, scope) in [
         (access.providers_manage, auth::PROVIDERS_MANAGE),
         (access.settings_write, auth::SETTINGS_WRITE),

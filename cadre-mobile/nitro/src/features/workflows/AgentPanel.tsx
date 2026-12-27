@@ -13,6 +13,8 @@ import {
   saveAgentAccess,
   saveMiniApp,
   agentToolList,
+  agentToolRequest,
+  canUseChatTools,
   agentTools,
   toggleAgentKey,
   boardRows,
@@ -24,6 +26,9 @@ import {
   initialAgentDraft,
   agentTitle,
   groupPick,
+  leaderFirst,
+  leaderChoices,
+  groupMemberLabel,
   agentModelLabel,
   type AgentDraftState,
 } from "@t3tools/client-runtime/workflows";
@@ -192,29 +197,26 @@ export function AgentPanel({
           ))}
         </Row>
       ) : null}
-      {current && projects[0] ? (
+      {current ? (
         <Tabs
           key={current.environmentId}
           environmentId={current.environmentId}
           initial={last?.environmentId === current.environmentId ? last.tab : ""}
           keep={(tab) => keep({ environmentId: current.environmentId, tab })}
-          projectId={projects[0].id}
+          projectId={projects[0]?.id ?? null}
           projects={projects}
           back={back}
         />
       ) : (
         <>
           {back}
-          <Label>{m(msg("Open a project to create an agent."))}</Label>
-          {current ? (
-            <MiniAppLibrary key={current.environmentId} environmentId={current.environmentId} />
-          ) : null}
+          <Label>{m(msg("Environment"))}</Label>
         </>
       )}
     </Stack>
   );
 }
-type Target = { environmentId: EnvironmentId; projectId: ProjectId };
+type Target = { environmentId: EnvironmentId; projectId: ProjectId | null };
 function Tabs({
   environmentId,
   projectId,
@@ -236,6 +238,7 @@ function Tabs({
   const canEdit = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
   );
+  const mayUseTools = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
   const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
   const canStop = useAtomValue(serverEnvironment.cancelWorkflowRun.permissionAtom(environmentId));
   const canDelete = useAtomValue(
@@ -253,7 +256,8 @@ function Tabs({
   const libraryQuery = useAtomValue(serverEnvironment.webApps({ environmentId, input: {} }));
   const webApps = AsyncResult.getOrElse(libraryQuery, () => null)?.apps ?? [];
   const canChange = useAtomValue(serverEnvironment.changeWebApp.permissionAtom(environmentId));
-  const [mode, setMode] = useState<"chat" | "settings" | "sort" | "advanced">("chat");
+  const [removal, setRemoval] = useState<{ id: string; version: number }>();
+  const [mode, setMode] = useState<"chat" | "settings" | "sort" | "advanced" | "leader">("chat");
   const [attachedProject, bindProject] = useState<string>();
   const [working, selectProject] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -280,7 +284,7 @@ function Tabs({
       </>
     );
   const projectIds = projects.map((p) => p.id);
-  const selection = draft.access ?? projectAccess(projectId);
+  const selection = draft.access ?? projectAccess("");
   const available =
     mode === "settings"
       ? projects.filter((p) => selection.allProjects || selection.projectIds.includes(p.id))
@@ -302,7 +306,7 @@ function Tabs({
     room &&
     commonAgentProject(
       people.filter((p) => draft.ids.includes(p.id)),
-      projectId,
+      projectId ?? "",
     );
   const sorted = orderAgentTabs(
     tabs,
@@ -322,6 +326,8 @@ function Tabs({
         !active?.allowed ||
         active.access[options.miniApp] === "off" ||
         (options.append && (!canEdit || active.access[options.miniApp] !== "write"))));
+  const offerTools =
+    mayUseTools && !requestApp && active && plan && canUseChatTools(active, options, plan);
   const forwarding = !!plan?.options.askAgentId && !!options.miniApp;
   const blocked = !!plan?.error || forwarding || !!invalidApp;
   const choose = (options: AgentMessageOptions) => {
@@ -337,7 +343,7 @@ function Tabs({
     <ModelPicker catalog={catalog} label={modelLabel} picking={draft.picking} update={update} />
   );
   const l = agentAccessLabels(m);
-  const act = async (action: "delete" | "stop" | "send" | "save") => {
+  const act = async (action: Parameters<typeof runAgentPanelAction>[3]) => {
     if (busy || (action === "send" && (blocked || !canSend || !active?.allowed || current))) return;
     setBusy(true);
     setError("");
@@ -349,19 +355,35 @@ function Tabs({
       panel,
       {
         ...draft,
-        options: action === "send" && requestApp ? { ...options, createWebApp: true } : options,
+        options:
+          action === "send" && requestApp
+            ? { ...options, createWebApp: true }
+            : options.chatTools
+              ? { ...options, chatTools: !!offerTools }
+              : options,
       },
       id,
       m,
     );
     setBusy(false);
     if (result.error) setError(result.error);
+    else if (typeof action === "object") setMode("chat");
     if (result.show !== undefined) show(result.show);
     if (result.sent) {
+      if (options.chatTools) choose({});
       update({ text: "" });
       newId(randomUUID());
     }
   };
+  const removing =
+    active && removal?.version === active.version
+      ? active.members.find((m) => m.id === removal.id)
+      : undefined;
+  const canManageGroup =
+    active?.room &&
+    active.members.length > 0 &&
+    canEdit &&
+    (canSend || (active.allowed && !current));
   const actions: Action[] = [];
   const editing = mode === "settings" && active && !active.room && canEdit;
   if (canEdit) {
@@ -370,6 +392,15 @@ function Tabs({
       actions.push({ id: "room", title: m(msg("Group chat")), run: () => show("room") });
   }
   if (active) {
+    if (canManageGroup)
+      actions.push({
+        id: "leader",
+        title: l.members,
+        run: () => {
+          setRemoval(undefined);
+          setMode("leader");
+        },
+      });
     if (canEdit && !active.room)
       actions.push({
         id: "settings",
@@ -402,7 +433,8 @@ function Tabs({
   }
   const sorting = mode === "sort" && !!active && sorted.length > 1;
   const confirming = !!active && canDelete && !current && draft.confirm;
-  const normal = !editing && !library && !confirming && !sorting;
+  const leading = mode === "leader" && canManageGroup;
+  const normal = !editing && !library && !confirming && !sorting && !leading;
   return (
     <>
       {normal ? (
@@ -465,6 +497,58 @@ function Tabs({
           close={() => setMode("chat")}
         />
       ) : null}
+      {leading && active ? (
+        <Stack>
+          <Label>{l.members}</Label>
+          {removing ? (
+            <Stack>
+              <Label>{removing.name}</Label>
+              <Label>{l.kickHint}</Label>
+              <Row>
+                <Button
+                  label={m(msg("Cancel"))}
+                  disabled={busy}
+                  onPress={() => setRemoval(undefined)}
+                />
+                <Button
+                  label={l.kick}
+                  disabled={busy || !canSend}
+                  onPress={() => {
+                    persist(sorted.map((t) => t.id));
+                    void act({ remove: removing.id });
+                  }}
+                />
+              </Row>
+            </Stack>
+          ) : (
+            <Stack>
+              <Label>{l.leaderHint}</Label>
+              {active.members.map((member, i) => (
+                <Row key={member.id}>
+                  <Button
+                    label={i === 0 ? member.name + " · " + l.leader : member.name}
+                    disabled={busy || i === 0 || !!current || !active.allowed}
+                    tone={i === 0 ? "primary" : "secondary"}
+                    onPress={() => {
+                      persist(sorted.map((t) => t.id));
+                      void act({ leader: member.id });
+                    }}
+                  />
+                  {canSend ? (
+                    <Button
+                      tone="text"
+                      label={l.kick}
+                      disabled={busy}
+                      onPress={() => setRemoval({ id: member.id, version: active.version })}
+                    />
+                  ) : null}
+                </Row>
+              ))}
+              <Button label={m(msg("Cancel"))} disabled={busy} onPress={() => setMode("chat")} />
+            </Stack>
+          )}
+        </Stack>
+      ) : null}
       {confirming ? (
         <Stack>
           <Label>{active.title}</Label>
@@ -475,11 +559,7 @@ function Tabs({
                     "Delete this group, its messages and its execution threads? This cannot be undone.",
                   ),
                 )
-              : m(
-                  msg(
-                    "Remove this tab? History stays available. Groups need all their members to continue.",
-                  ),
-                )}
+              : l.removeAgent}
           </Label>
           <Row>
             <Button
@@ -502,7 +582,7 @@ function Tabs({
             tab={active}
             model={
               active.room
-                ? active.members.map((p) => p.name).join(" · ")
+                ? groupMemberLabel(active, l.leader)
                 : agentTitle(active, config?.providers ?? [])
             }
           />
@@ -523,7 +603,11 @@ function Tabs({
               ))
           )}
           {!active.allowed ? (
-            <Label>{m(msg("Check project access in agent settings."))}</Label>
+            <Label>
+              {active.members.length
+                ? m(msg("Check project access in agent settings."))
+                : l.emptyGroup}
+            </Label>
           ) : null}
           {current ? (
             canStop ? (
@@ -536,6 +620,17 @@ function Tabs({
             ) : null
           ) : canSend && active.allowed ? (
             <>
+              {offerTools ? (
+                <>
+                  <Button
+                    label={l.useTools}
+                    tone={options.chatTools ? "primary" : "secondary"}
+                    disabled={busy}
+                    onPress={() => choose({ ...options, chatTools: !options.chatTools })}
+                  />
+                  {options.chatTools ? <Label>{l.lookup}</Label> : null}
+                </>
+              ) : null}
               {requestApp || options.webAppId || options.miniApp ? (
                 <Button
                   label={
@@ -598,7 +693,23 @@ function Tabs({
                     onPress={() => update({ ids: groupPick(draft.ids, p.id) })}
                   />
                 ))}
-                {draft.ids.length >= 2 && !sharedProject ? (
+                {draft.ids.length >= 2 ? (
+                  <Stack>
+                    <Label>{l.leader}</Label>
+                    <Label>{l.leaderHint}</Label>
+                    <Row>
+                      {leaderChoices(people, draft.ids).map(([id, name]) => (
+                        <Button
+                          key={id}
+                          label={name}
+                          tone={draft.ids[0] === id ? "primary" : "secondary"}
+                          onPress={() => update({ ids: leaderFirst(draft.ids, id) })}
+                        />
+                      ))}
+                    </Row>
+                  </Stack>
+                ) : null}
+                {draft.ids.length >= 2 && sharedProject === undefined ? (
                   <Label>{m(msg("Choose agents with access to a shared project."))}</Label>
                 ) : null}
               </>
@@ -834,13 +945,13 @@ function AccessPanel({
     [busy, pending] = useState(false);
   const [doc, edit] = useState({ kind: "board" as MiniApp, body: "", revision: 0 });
   const allowed = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
-  const load = async () => {
-    if (!work || !allowed) return;
+  const load = async (scope: string) => {
+    if (busy || !allowed) return;
     pending(true);
     fail("");
     const result = await runAtomCommand(registry, serverEnvironment.extensions, {
       environmentId,
-      input: { action: "list", project: work.id },
+      input: agentToolRequest(scope),
     });
     pending(false);
     if (result._tag === "Success") {
@@ -865,9 +976,10 @@ function AccessPanel({
       fail("");
     }
   };
-  const rows = library ? agentToolList(selectedTab, library) : [],
+  const scope = library?.mcp?.project ?? "";
+  const rows = library ? agentToolList({ ...selectedTab, projectId: scope }, library) : [],
     keys = rows.map((r) => r.key),
-    included = access.tools[projectId];
+    included = access.tools[scope] ?? (scope ? undefined : []);
   const attach = (append: boolean) => {
     choose({ fresh: !!options.fresh, miniApp: doc.kind, append, appRevision: doc.revision });
     open(null);
@@ -941,22 +1053,47 @@ function AccessPanel({
             </Row>
           </Stack>
         ))}
-        <Button label={l.tools} disabled={busy || !allowed || !work} onPress={() => void load()} />
-        {view === "tools" && work && library?.mcp?.project === work.id && allowed ? (
+        <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load("")} />
+        {view === "tools" && library && (!scope || scope === work?.id) && allowed ? (
           <>
-            <Label>{l.hint}</Label>
-            <Button
-              tone={!included ? "primary" : "secondary"}
-              label={l.inherit}
-              onPress={() => set(agentTools(access, projectId, included ? null : keys))}
-            />
+            <Row>
+              <Button
+                label={l.personal}
+                tone={!scope ? "primary" : "secondary"}
+                disabled={busy}
+                onPress={() => void load("")}
+              />
+              {work ? (
+                <Button
+                  label={work.title}
+                  tone={scope ? "primary" : "secondary"}
+                  disabled={busy}
+                  onPress={() => void load(work.id)}
+                />
+              ) : null}
+            </Row>
+            <Label>{scope ? l.hint : l.personalHint}</Label>
+            {scope ? (
+              <Button
+                tone={!included ? "primary" : "secondary"}
+                label={l.inherit}
+                onPress={() => set(agentTools(access, scope, included ? null : keys))}
+              />
+            ) : (
+              <>
+                {included?.length ? (
+                  <Button label={l.clearTools} onPress={() => set(agentTools(access, "", null))} />
+                ) : null}
+                {!rows.length ? <Label>{l.toolEmpty}</Label> : null}
+              </>
+            )}
             {rows.map((r) => (
               <Stack key={r.key}>
                 <Button
                   label={r.name}
                   tone={(included ?? keys).includes(r.key) ? "primary" : "secondary"}
                   onPress={() =>
-                    set(agentTools(access, projectId, toggleAgentKey(included ?? keys, r.key)))
+                    set(agentTools(access, scope, toggleAgentKey(included ?? keys, r.key)))
                   }
                 />
                 <Label>{r.info}</Label>

@@ -53,6 +53,7 @@ fn form_request<'a>(
     reg: &'a discovery::Registration,
     mut fields: Vec<(&'a str, &'a str)>,
 ) -> Result<reqwest::RequestBuilder> {
+    fields.retain(|(key, value)| *key != "resource" || !chat::gmail(value));
     let mut request = client()?.post(endpoint).timeout(Duration::from_secs(15));
     if let Some(secret) = reg.secret.as_deref()
         && reg.basic

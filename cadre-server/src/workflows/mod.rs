@@ -3,6 +3,8 @@ mod conversation;
 mod definition;
 mod engine;
 mod history;
+mod members;
+pub(crate) use members::repair_rooms;
 mod hooks;
 mod web_apps;
 pub(crate) use web_apps::agent_action;
@@ -169,13 +171,29 @@ pub async fn call(
 ) -> Result<ServiceReply, Value> {
     permissions(access, &tag)?;
     tokio::task::spawn_blocking(move || {
+        if tag == "workflows.saveDefinition" && input.get("removeMemberId").is_some() && !access.editable {
+            return Err(denied("orchestration:operate"));
+        }
+        if let Err(error) = crate::extensions::authorize(access) && (
+            tag == "workflows.start" && input["input"]["chatTools"] == true ||
+            tag == "workflows.resume" && engine::load(
+                &*app.store.connection().map_err(|_|denied("providers:manage"))?,
+                input["runId"].as_str().unwrap_or(""),
+            ).is_ok_and(|s| s["chatTools"] == true) ||
+            tag == "workflows.saveDefinition" && input["source"].as_str()
+            .and_then(|s| serde_json::from_str::<Flow>(s).ok())
+            .and_then(|f| f.access)
+            .is_some_and(|a| !a.chat_tools().is_empty())
+        ) {
+            return Err(error);
+        }
         if tag == "orchestration.getWorkflowScript" {
             let path = input["scriptPath"].as_str().unwrap_or_default();
             return script(path).map(|v| (v, None)).map_err(|reason| {
                 json!({"_tag":"OrchestrationGetWorkflowScriptError","reason":reason,"scriptPath":path})
             });
         }
-        if tag=="workflows.deleteDefinition" && input["name"].as_str().and_then(conversation::kind)==Some(true) && !access.editable {
+        if tag=="workflows.deleteDefinition" && input["name"].as_str().and_then(conversation::kind).is_some() && !access.editable {
             return Err(denied("orchestration:operate"));
         }
         if tag=="workflows.start" && input["input"].get("miniApp").is_some() {
@@ -288,9 +306,11 @@ fn invoke(
         }
         "workflows.saveDefinition" | "workflows.deleteDefinition" => {
             match definition::change(&db, input, tag == "workflows.deleteDefinition") {
-                Ok(()) => {
+                Ok(interrupted) => {
                     streams.changed(&db)?;
-                    json!({"changed":true,"problems":[]})
+                    drop(db);
+                    engine::stop_steps(app, &mut streams, &interrupted)?;
+                    return Ok((json!({"changed":true,"problems":[]}), None));
                 }
                 Err(e) => json!({"changed":false,"problems":[{"message":e.to_string()}]}),
             }
@@ -460,35 +480,21 @@ mod tests {
         let flow: Flow = serde_json::from_value(debate["definition"].clone())?;
         assert_eq!(
             web_apps::chat_author(&debate),
-            Some(flow.steps[3].id.as_str())
+            Some(flow.steps[2].id.as_str())
         );
         assert!(engine::rendered(&debate, &flow.steps[0]).contains("opening"));
-        debate["steps"] = json!([{"id":a["id"],"name":"Alpha","result":"physical AI: field trial A"},{"id":b["id"],"name":"Beta","result":"field trial B"},{"id":"round2-0","name":"Alpha · 2","result":"revised estimate"}]);
+        assert_eq!(flow.steps.len(), 3);
+        assert_eq!(debate["speakers"][2]["name"], a["id"]);
+        debate["steps"] = json!([{"id":a["id"],"name":"Alpha","result":"physical AI: field trial A"},{"id":b["id"],"name":"Beta","result":"revised estimate"}]);
         let response = engine::rendered(&debate, &flow.steps[1]);
         assert!(response.contains("field trial A") && response.contains("challenge"));
-        let last = engine::rendered(&debate, &flow.steps[3]);
+        let last = engine::rendered(&debate, &flow.steps[2]);
         assert!(last.contains("revised estimate") && last.contains("unresolved"));
-        let mut three = flow.clone();
-        three.steps.insert(
-            2,
-            serde_json::from_value(json!({"id":"c","name":"Iris","kind":"agent"}))?,
-        );
-        three.steps.push(serde_json::from_value(
-            json!({"id":"r2-c","name":"Iris · 2","kind":"agent"}),
-        )?);
-        debate["speakers"] = json!(["Alpha", "Beta", "Iris"]);
-        debate["steps"] =
-            json!([{"status":"completed","result":"@Iris, what about field trials?"}]);
-        conversation::handoff(&mut debate, &mut three)?;
-        assert_eq!(debate["speakers"], json!(["Alpha", "Iris", "Beta"]));
-        assert_eq!(three.steps[1].name, "Iris");
-        assert_eq!(three.steps[4].name, "Iris · 2");
-        assert_eq!(three.steps[2].after[1], "c");
         assert!(send(&room, v, "concurrent", 1).is_err());
         let mut state = engine::load(&db, &id)?;
         assert_eq!(
-            state["definition"]["steps"][3]["after"],
-            json!([a["id"], b["id"], "round2-0"])
+            state["definition"]["steps"][2]["after"],
+            json!([a["id"], b["id"]])
         );
         state["run"]["status"] = json!("completed");
         state["steps"] = json!([{"name":"Beta","result":"room only","status":"completed"}]);
@@ -652,6 +658,161 @@ mod tests {
         assert!(engine::load(&db, required(&finished["run"], "runId")?).is_err());
         assert!(engine::load(&db, required(&isolated["run"], "runId")?).is_ok());
         assert!(send(&room, v, "first", 1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn projectless_lookups_are_opt_in_and_confined_to_one_request() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = crate::store::Store::editable(&root.path().canonicalize()?)?;
+        let db = store.connection()?;
+        let name = format!("cadre-agent-{}", Uuid::new_v4());
+        let source = json!({"title":"Solo","projectId":"","steps":[{"kind":"agent","id":name,"name":"Solo","after":[],"modelSelection":{"instanceId":"devReplay","model":"demo"}}],
+          "access":{"allProjects":false,"projectIds":[],"board":"off","notes":"off","tools":{"":["mcp:mail:example"]}}});
+        definition::change(
+            &db,
+            &json!({"name":name,"source":source.to_string()}),
+            false,
+        )?;
+        let version = definition::revision(&db)?;
+        let input = json!({"version":version,"message":"private lookup","chatTools":true});
+        assert!(engine::create(&db, &name, &input, "scheduled:1").is_err());
+        for key in [
+            "projectTask",
+            "createWebApp",
+            "recipientId",
+            "webAppId",
+            "askAgentId",
+        ] {
+            let mut invalid = input.clone();
+            invalid[key] = json!(true);
+            assert!(engine::create(&db, &name, &invalid, "manual:1").is_err());
+        }
+        let id = engine::start_manual(&db, &name, &input, "manual:1", true)?;
+        let mut state = engine::load(&db, &id)?;
+        assert_eq!(state["webAccess"], false);
+        assert_eq!(state["input"], json!([]));
+        state["steps"] =
+            json!([{"id":name,"name":"Solo","status":"completed","result":"private answer"}]);
+        engine::finish(&mut state, "completed");
+        engine::save(&db, &mut state)?;
+        let next = engine::create(
+            &db,
+            &name,
+            &json!({"version":version,"message":"new question"}),
+            "manual:2",
+        )?;
+        let state = engine::load(&db, &next)?;
+        assert_ne!(state["chatTools"], true);
+        assert_eq!(state["input"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn group_leadership_and_removal_preserve_speakers_and_history() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = crate::store::Store::editable(&root.path().canonicalize()?)?;
+        let db = store.connection()?;
+        db.execute_batch("INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+            VALUES('p','project','/tmp','[]','2026-01-01','2026-01-01');")?;
+        let mut members = vec![];
+        let save = |name: &str, title: &str, steps: &[Value]| {
+            let source = json!({"title":title,"projectId":"p","steps":steps}).to_string();
+            definition::change(&db, &json!({"name":name,"source":source}), false)?;
+            definition::revision(&db)
+        };
+        let mut ids = Vec::new();
+        for name in ["Ada", "Bo", "Cam"] {
+            let id = format!("cadre-agent-{}", Uuid::new_v4());
+            let mut member = json!({"kind":"agent","name":name,"id":id,"after":[],"modelSelection":{"instanceId":"devReplay","model":"demo"}});
+            save(&id, name, std::slice::from_ref(&member))?;
+            member["after"] = json!(ids);
+            ids.push(id);
+            members.push(member);
+        }
+        let room = format!("cadre-room-{}", Uuid::new_v4());
+        let pair = format!("cadre-room-{}", Uuid::new_v4());
+        save(&pair, "Pair", &members[..2])?;
+        let version = save(&room, "Team", &members)?;
+        let send = |version, key: &str| {
+            engine::create(
+                &db,
+                &room,
+                &json!({"version":version,"message":"debate","rounds":2}),
+                key,
+            )
+        };
+        let run = send(version, "one")?;
+        let mut s = engine::load(&db, &run)?;
+        let mut flow: Flow = serde_json::from_value(s["definition"].clone())?;
+        assert!(engine::rendered(&s, &flow.steps[0]).contains("assign a specific question"));
+        s["steps"] = json!([{"id":ids[0],"name":"Ada","status":"completed","result":"@Cam, why?"}]);
+        conversation::handoff(&mut s, &mut flow)?;
+        for (i, idx) in [0, 2, 1, 2, 1, 0].into_iter().enumerate() {
+            assert_eq!(s["speakers"][i]["name"], ids[idx]);
+            assert_eq!(flow.steps[i].after.len(), i);
+            assert!(
+                flow.steps[i]
+                    .name
+                    .starts_with(members[idx]["name"].as_str().unwrap())
+            );
+        }
+        s["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":ids[2],"status":"running","messageId":"in-flight"}));
+        engine::save(&db, &mut s)?;
+        let drop_agent = |i: usize| definition::change(&db, &json!({"name":ids[i]}), true);
+        let kick = |member: &str, rev: i64| {
+            definition::change(
+                &db,
+                &json!({"name":room,"source":"","expectedVersion":rev,"removeMemberId": member}),
+                false,
+            )
+        };
+        assert!(kick(&ids[2], version - 1).is_err());
+        assert_eq!(kick(&ids[2], version)?[0]["messageId"], "in-flight");
+        assert!(kick(&ids[1], version).is_err());
+        assert!(kick(&ids[2], definition::revision(&db)?).is_err());
+        assert!(access::profile(&db, &ids[2], "p").is_ok());
+        assert_eq!(access::profile(&db, &pair, "p")?.0.steps.len(), 2);
+        let mut s = engine::load(&db, &run)?;
+        assert_eq!(s["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(s["speakers"].as_array().unwrap().len(), 3);
+        assert_eq!(s["speakers"][2]["name"], ids[0]);
+        assert_eq!(s["speakers"][1]["name"], ids[1]);
+        assert_eq!(s["definition"]["steps"][1]["after"], json!([ids[0]]));
+        kick(&ids[0], definition::revision(&db)?)?;
+        assert_eq!(access::profile(&db, &room, "p")?.0.steps[0].id, ids[1]);
+        assert_eq!(access::profile(&db, &pair, "p")?.0.steps[0].id, ids[0]);
+        let room_version = definition::revision(&db)?;
+        drop_agent(0)?;
+        s = engine::load(&db, &run)?;
+        assert_eq!(s["steps"][0]["result"], "@Cam, why?");
+        assert_eq!(
+            s["speakers"].as_array().unwrap().last().unwrap()["name"],
+            ids[1]
+        );
+        s["run"]["status"] = json!("completed");
+        engine::save(&db, &mut s)?;
+        assert!(send(version, "stale").is_err());
+        let v = definition::revision(&db)?;
+        for group in [&room, &pair] {
+            let (d, rev) = access::profile(&db, group, "p")?;
+            assert_eq!(rev, if group == &room { room_version } else { v });
+            assert_eq!(d.steps.len(), 1);
+            assert_eq!(d.steps[0].id, ids[1]);
+            assert!(d.steps[0].after.is_empty());
+        }
+        let single = send(room_version, "next")?;
+        let next = engine::load(&db, &single)?;
+        assert_eq!(next["input"][0][1]["reply"], "@Cam, why?");
+        assert_eq!(next["definition"]["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(next["discussion"], false);
+        drop_agent(1)?;
+        assert_eq!(engine::load(&db, &single)?["run"]["status"], "cancelled");
+        assert!(send(definition::revision(&db)?, "empty").is_err());
+        assert_eq!(history::get(&db, &run)?["agentMessage"], "debate");
         Ok(())
     }
 }

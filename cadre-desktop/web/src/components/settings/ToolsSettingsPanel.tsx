@@ -829,8 +829,7 @@ function McpGatewayServerRow({
   }, [signInNext, offersSignIn, canManage, begin, onSignInNextHandled]);
 
   const note = mcpServerNote(server, config);
-  const noteBadge =
-    note === null ? null : <McpServerNoteBadge note={note} project={projectId !== undefined} />;
+  const noteBadge = note === null ? null : <McpServerNoteBadge note={note} />;
   const turnedOff = server.unavailable === "turned-off";
 
   const signInControl =
@@ -997,16 +996,9 @@ const NOTE_DOT_CLASSNAME: Readonly<Record<McpServerNoteTone, string>> = {
   error: "bg-destructive",
 };
 
-function McpServerNoteBadge({
-  note,
-  project,
-}: {
-  readonly note: McpServerNote;
-  /** One of a project's own servers, which only that project's agents get. */
-  readonly project: boolean;
-}) {
+function McpServerNoteBadge({ note }: { readonly note: McpServerNote }) {
   const m = useMessages();
-  const copy = mcpServerNoteCopy(note, project);
+  const copy = mcpServerNoteCopy(note);
   const label = m(copy.label);
   const detail = m(copy.detail);
   return (

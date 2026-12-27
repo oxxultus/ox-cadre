@@ -37,7 +37,7 @@ import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 
-/** Adding, editing and importing an environment's MCP servers, which every agent there gets. */
+/** Adding, editing and importing an environment's MCP servers. */
 export function useMcpServerDialog(options: {
   readonly environmentId: EnvironmentId;
   /** The environment's server names. */
@@ -163,11 +163,16 @@ function McpServerForm({
               : gt`Add ${{ server: mode.name }} to Cadre`}
         </DialogTitle>
         <DialogDescription>
+          <T>
+            Project agents get access by default unless limited in Tools. Gmail and personal chats
+            require explicit selection.
+          </T>
           {mode.kind === "import" ? (
-            <T>Every agent gets it from Cadre. The agent's own config stays as it is.</T>
-          ) : (
-            <T>Every agent in this environment gets it.</T>
-          )}
+            <>
+              {" "}
+              <T>The original configuration stays unchanged.</T>
+            </>
+          ) : null}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>

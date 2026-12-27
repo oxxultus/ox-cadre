@@ -24,6 +24,9 @@ enum Grant {
 }
 
 impl Access {
+    pub(super) fn chat_tools(&self) -> &[String] {
+        self.tools.get("").map_or(&[], Vec::as_slice)
+    }
     pub(super) fn allows(&self, project: &str) -> bool {
         self.all_projects || self.project_ids.iter().any(|p| p == project)
     }
@@ -68,9 +71,11 @@ pub(super) fn profile(db: &Connection, name: &str, project: &str) -> Result<(Flo
         .context("Agent unavailable")?;
     let flow: Flow = serde_json::from_str(&text)?;
     ensure!(
-        flow.access
-            .as_ref()
-            .map_or(flow.project_id == project, |a| a.allows(project)),
+        project.is_empty()
+            || flow
+                .access
+                .as_ref()
+                .map_or(flow.project_id == project, |a| a.allows(project)),
         "Project not allowed for this agent"
     );
     Ok((flow, v))
@@ -91,6 +96,12 @@ pub(super) fn bind(
             "Group belongs to another project"
         );
         d.project_id = id.as_str().context("Missing project")?.into();
+    }
+    if d.project_id.is_empty() {
+        ensure!(
+            input["projectTask"] != true && input.get("miniApp").is_none(),
+            "Select a project for project work"
+        );
     }
     let mut profiles = vec![];
     for node in &mut d.steps {

@@ -88,7 +88,8 @@ impl Flow {
         ensure!(
             (1..=32).contains(&self.steps.len())
                 && check_text(&self.title, 200)
-                && check_text(&self.project_id, 160),
+                && (conversation && self.project_id.is_empty()
+                    || check_text(&self.project_id, 160)),
             "Provide a title, project and 1–32 steps"
         );
         if let Trigger::Interval { minutes } = self.trigger {
@@ -193,7 +194,8 @@ pub(super) fn files(db: &Connection, source: bool) -> Result<Value> {
         json!({"directory":"Cadre","single":false,"files":list,"miniApps":access::list(db)?,"problems":[],"problem":null,"revision":revision(db)?}),
     )
 }
-pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()> {
+pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec<Value>> {
+    let mut interrupted = vec![];
     let name = required(input, "name")?;
     ensure!(valid_id(name), "Invalid workflow ID");
     let tx = db.unchecked_transaction()?;
@@ -211,7 +213,22 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
             "Agent changed. Reopen settings."
         );
     }
-    if let Some(app) = input.get("miniApp") {
+    if input.get("removeMemberId").is_some() {
+        ensure!(
+            !delete
+                && input["expectedVersion"].is_i64()
+                && input["source"] == ""
+                && input.get("miniApp").is_none(),
+            "Confirm the current group membership"
+        );
+        members::remove_one(
+            &tx,
+            name,
+            required(input, "removeMemberId")?,
+            version,
+            &mut interrupted,
+        )?;
+    } else if let Some(app) = input.get("miniApp") {
         ensure!(!delete && name == "cadre-mini-app", "Invalid mini app");
         access::save_app(&tx, app, version)?;
     } else if delete {
@@ -223,6 +240,9 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
             tx.execute("DELETE FROM cadre_flow_definitions WHERE name=?1", [name])? == 1,
             "Workflow not found"
         );
+        if conversation::kind(name) == Some(false) {
+            members::remove_missing(&tx, version, &mut interrupted)?;
+        }
     } else {
         let source = input["source"].as_str().context("Missing definition")?;
         ensure!(source.len() <= 65536, "Definition exceeds 64 KiB");
@@ -234,10 +254,13 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
                 "Only agent profiles can have access settings"
             );
             access.validate(&tx)?;
-        } else {
+        } else if !d.project_id.is_empty() || conversation::kind(name).is_none() {
             d.target(&tx)?;
         }
         if conversation::kind(name) == Some(true) {
+            ensure!(d.steps.len() >= 2, "Choose at least two agents");
+            let busy: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM cadre_flow_runs WHERE name=?1 AND status IN ('running','waiting','paused'))", [name], |r|r.get(0))?;
+            ensure!(!busy, "Wait for the current conversation to finish");
             access::bind(&tx, name, &mut d.clone(), &Value::Null, true)?;
         }
         if let Some(room) = conversation::kind(name) {
@@ -265,7 +288,7 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
     }
     tx.execute("UPDATE cadre_flow_revision SET version=?1", [version])?;
     tx.commit()?;
-    Ok(())
+    Ok(interrupted)
 }
 pub(super) fn hook_path(db: &Connection, input: &Value) -> Result<Value> {
     let name = required(input, "name")?;

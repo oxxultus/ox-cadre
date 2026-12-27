@@ -111,6 +111,27 @@ pub(super) fn valid_scopes(scopes: &[String]) -> bool {
 
 impl OAuth {
     pub(super) async fn discover(&self, resource: &str, redirect: &str) -> Result<Registration> {
+        if chat::gmail(resource)
+            && let Some(id) = &self.client_id
+        {
+            ensure!(
+                self.issuer.is_none()
+                    && self.authorization_endpoint.is_none()
+                    && self.token_endpoint.is_none(),
+                "Use Google's endpoints for Gmail"
+            );
+            return Ok(Registration {
+                id: id.clone(),
+                authorize: Url::parse("https://accounts.google.com/o/oauth2/v2/auth")?,
+                token: "https://oauth2.googleapis.com/token".into(),
+                issuer: Some(Url::parse("https://accounts.google.com")?),
+                require_iss: false,
+                scopes: vec!["https://www.googleapis.com/auth/gmail.readonly".into()],
+                secret: self.client_secret.clone(),
+                basic: false,
+                revoke: Some("https://oauth2.googleapis.com/revoke".into()),
+            });
+        }
         if let (Some(id), Some(authorize), Some(token)) = (
             &self.client_id,
             &self.authorization_endpoint,
@@ -257,5 +278,28 @@ impl OAuth {
             basic,
             revoke,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn gmail_uses_read_only_scope_and_fixed_endpoints() -> Result<()> {
+        let resource = "https://gmailmcp.googleapis.com/mcp/v1self";
+        let redirect = "http://127.0.0.1:12345/callback";
+        let mut client: OAuth =
+            serde_json::from_value(json!({"clientId":"example","scopes":["unrelated"]}))?;
+        let reg = client.discover(resource, redirect).await?;
+        assert_eq!(reg.authorize.host_str(), Some("accounts.google.com"));
+        assert_eq!(reg.token, "https://oauth2.googleapis.com/token");
+        assert_eq!(
+            reg.scopes,
+            ["https://www.googleapis.com/auth/gmail.readonly"]
+        );
+        client.token_endpoint = Some("https://example.org/token".into());
+        assert!(client.discover(resource, redirect).await.is_err());
+        Ok(())
     }
 }

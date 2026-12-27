@@ -227,6 +227,7 @@ export const WebMiniAppChange = Schema.Struct({
 export const WorkflowDefinitionGetInput = Schema.Struct({});
 /** A file by its name in the folder. Saving a name that is not there yet makes the file. */
 export const WorkflowDefinitionSaveInput = Schema.Struct({
+  removeMemberId: Schema.optionalKey(Schema.String),
   expectedVersion: Schema.optionalKey(Schema.Number),
   miniApp: Schema.optionalKey(
     Schema.Struct({

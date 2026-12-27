@@ -39,7 +39,9 @@ pub(super) fn start_manual(
         .map(|room| access::bind(db, name, &mut d, input, room))
         .transpose()?
         .unwrap_or_default();
-    d.target(db)?;
+    if !d.project_id.is_empty() || conversation::kind(name).is_none() {
+        d.target(db)?;
+    }
     let active: i64 = db.query_row(
         "SELECT count(*) FROM cadre_flow_runs WHERE status IN ('running','waiting','paused')",
         [],
@@ -78,7 +80,7 @@ pub(super) fn start_manual(
         }
     }
     let history = conversation::kind(name)
-        .map(|room| conversation::prepare(db, name, version, &mut d, input, room, &profiles))
+        .map(|room| conversation::prepare(db, name, version, &d, input, room, &profiles))
         .transpose()?;
     let speakers = if history.is_some() {
         conversation::route(
@@ -93,6 +95,24 @@ pub(super) fn start_manual(
     };
     let mut state = json!({"run":run,"definition":d,"input":input,"steps":[],"questions":[],"references":refs,"skipped":[]});
     if let Some(history) = history {
+        if input["chatTools"] == true {
+            ensure!(
+                delivery.starts_with("manual:")
+                    && conversation::kind(name) == Some(false)
+                    && input["projectTask"] != true
+                    && input["createWebApp"] != true
+                    && ["miniApp", "webAppId", "askAgentId", "recipientId"]
+                        .iter()
+                        .all(|k| input.get(*k).is_none()),
+                "Personal tools require a direct agent message"
+            );
+            let keys = d.access.as_ref().context("No personal tools")?.chat_tools();
+            ensure!(
+                !keys.is_empty() && keys.len() <= 12,
+                "Select up to 12 personal tools"
+            );
+            state["chatTools"] = json!(true);
+        }
         if let Some(id) = input.get("webAppId") {
             ensure!(
                 web_access && input.get("miniApp").is_none(),
@@ -101,7 +121,7 @@ pub(super) fn start_manual(
             web_apps::get(db, id.as_str().context("Invalid app ID")?)?;
             state["webAppId"] = id.clone();
         }
-        state["webAccess"] = json!(web_access);
+        state["webAccess"] = json!(web_access && state["chatTools"] != true);
         let room = conversation::kind(name) == Some(true);
         // Keep the persisted dispatch choice for interrupted runs, independent of group size.
         state["roomChat"] = json!(input["projectTask"] != true);
@@ -117,14 +137,22 @@ pub(super) fn start_manual(
             state["createWebApp"] = json!(true);
         }
         state["group"] = json!(room);
-        state["discussion"] = json!(room && input["rounds"] == 2 && input["parallel"] != true);
+        state["discussion"] = json!(
+            room && input["rounds"] == 2
+                && input["parallel"] != true
+                && profiles.as_array().is_some_and(|p| p.len() > 1)
+        );
         state["speakers"] = speakers;
         state["askAgent"] = json!(input.get("askAgentId").is_some());
         state["profiles"] = profiles;
         state["fresh"] = json!(input["fresh"] == true);
         state["miniApp"] = access::attachment(db, &d, input)?;
         state["agentMessage"] = input["message"].clone();
-        state["input"] = history;
+        state["input"] = if state["chatTools"] == true {
+            json!([])
+        } else {
+            history
+        };
     }
     db.execute("INSERT INTO cadre_flow_runs(id,name,status,started,summary,state,delivery) VALUES(?1,?2,'running',?3,?4,?5,?6)",params![id,name,now,run.to_string(),state.to_string(),delivery])?;
     Ok(id)
@@ -185,7 +213,7 @@ fn fail(step: &mut Value, reason: &str) {
     step["endedAt"] = json!(now());
     step["detail"] = json!(reason.chars().take(600).collect::<String>());
 }
-fn finish(s: &mut Value, status: &str) {
+pub(super) fn finish(s: &mut Value, status: &str) {
     s["run"]["status"] = json!(status);
     s["run"]["endedAt"] = json!(now());
     s["run"]["resumesAt"] = Value::Null;
@@ -314,9 +342,43 @@ fn launch(
         let (send, receiver) = tokio::sync::oneshot::channel();
         let wake = streams.wake.clone();
         let owner = app.clone();
+        let question = s["agentMessage"].clone();
+        let keys = if s["chatTools"] == true {
+            d.access
+                .as_ref()
+                .context("Missing personal tools")?
+                .chat_tools()
+                .to_vec()
+        } else {
+            vec![]
+        };
         let task = tokio::spawn(async move {
-            let request =
-                crate::provider::isolated_text(&owner, selection, text, "agent-room", &Value::Null);
+            let request = async {
+                if !keys.is_empty() {
+                    crate::provider::mcp::chat::augment(
+                        &owner,
+                        &selection,
+                        &keys,
+                        question.as_str().context("Missing question")?,
+                        &mut text,
+                        move |app| {
+                            let (_, v) = access::profile(
+                                &*app.store.connection()?,
+                                required(&profile, "name")?,
+                                "",
+                            )?;
+                            ensure!(
+                                profile["version"] == v,
+                                "Agent settings changed. Stop and restart."
+                            );
+                            Ok(())
+                        },
+                    )
+                    .await?;
+                }
+                crate::provider::isolated_text(&owner, selection, text, "agent-room", &Value::Null)
+                    .await
+            };
             let result = match tokio::time::timeout(Duration::from_secs(600), request).await {
                 Ok(answer) => answer.map(|(_, text)| text),
                 Err(_) => Err(anyhow::anyhow!("Agent reply timed out")),
@@ -608,21 +670,17 @@ pub(super) fn action(
     }
     save(&*app.store.connection()?, &mut s)?;
     if tag == "workflows.cancel" {
-        if s["roomChat"] == true {
-            for step in s["steps"].as_array().unwrap() {
-                if let Some(id) = step["messageId"].as_str() {
-                    streams.replies.remove(id);
-                }
-            }
-        } else {
-            interrupt(app, &s)?;
-        }
+        stop_steps(app, streams, s["steps"].as_array().unwrap())?;
     }
     Ok(())
 }
-fn interrupt(app: &App, s: &Value) -> Result<()> {
-    for step in s["steps"].as_array().unwrap() {
+pub(super) fn stop_steps(app: &App, streams: &mut Streams, steps: &[Value]) -> Result<()> {
+    for step in steps {
         if let Some(msg) = step["messageId"].as_str() {
+            if !step["threadId"].is_string() {
+                streams.replies.remove(msg);
+                continue;
+            }
             let run:Option<String>=app.store.connection()?.query_row("SELECT r.run_id FROM orchestration_v2_projection_runs r JOIN orchestration_v2_projection_messages m USING(thread_id,run_id) WHERE m.message_id=?1 AND r.status NOT IN ('completed','cancelled','interrupted','failed')",[msg],|r|r.get(0)).optional()?;
             if let Some(id) = run {
                 crate::provider::dispatch(

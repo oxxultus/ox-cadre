@@ -189,6 +189,18 @@ fn apply(snapshot: &mut managed::Snapshot, agent: &str, rows: discovery::Rows) -
     versions
 }
 
+// A mailbox is never granted by a project's default provider list.
+fn mail_defaults(access: &mut Value, entries: &Value, agent: &str) {
+    for (name, entry) in entries.as_object().into_iter().flatten() {
+        if entry["url"].as_str().is_some_and(chat::gmail) {
+            let id = format!("cadre:{name}");
+            if access[agent][&id].is_null() {
+                access[agent][id] = json!(false);
+            }
+        }
+    }
+}
+
 // Apply project defaults to Cadre-managed servers only. Imported commands require a pinned grant.
 fn inherit_managed(
     access: &mut Value,
@@ -211,6 +223,7 @@ pub(crate) fn resolve(app: &App, project: &str, agent: &str) -> (managed::Snapsh
     if project.is_empty() {
         snapshot.access = Value::Null;
     }
+    mail_defaults(&mut snapshot.access, &snapshot.entries, agent);
     let defaults = app
         .extensions
         .project_agents(project)
@@ -437,6 +450,9 @@ pub(crate) fn request(app: &App, input: &Value) -> Result<Value> {
         ensure!(state.revision == snapshot.revision, "Refresh the MCP list");
         state.set_access(project, access.clone())?;
     }
+    for agent in &agents {
+        mail_defaults(&mut access, &snapshot.entries, agent);
+    }
     let customized = tools
         .iter()
         .filter(|(id, t)| t.local.is_none() && agents.iter().any(|a| access[a][*id].is_boolean()))
@@ -483,6 +499,17 @@ mod tests {
             json!({"agent":"Codex","file":"~/.codex/config.toml","driver":"codex"}),
         );
         rows
+    }
+
+    #[test]
+    fn mail_access_is_not_inherited_by_project_agents() {
+        let entries = json!({"mail":{"url":"https://gmailmcp.googleapis.com/mcp/v1self"},"docs":{"url":"https://example.org/mcp"}});
+        let mut access = json!({"explicit":{"cadre:mail":true}});
+        mail_defaults(&mut access, &entries, "explicit");
+        mail_defaults(&mut access, &entries, "default");
+        assert_eq!(access["explicit"]["cadre:mail"], true);
+        assert_eq!(access["default"]["cadre:mail"], false);
+        assert!(access["default"]["cadre:docs"].is_null());
     }
 
     #[test]
