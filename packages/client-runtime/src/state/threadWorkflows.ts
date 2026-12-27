@@ -109,6 +109,14 @@ function resolveThreadProviderSession(
   );
 }
 
+export function threadSteersWithImages(projection: Projection | null | undefined): boolean {
+  return (
+    projection != null &&
+    resolveThreadProviderSession(projection)?.capabilities.turns
+      .activeSteeringAcceptsAttachments === true
+  );
+}
+
 export function threadSteersDuringCompaction(projection: Projection | null | undefined): boolean {
   if (projection == null) return false;
   return (

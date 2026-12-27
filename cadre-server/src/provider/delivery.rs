@@ -2,7 +2,30 @@ use super::*;
 use crate::command::Event;
 use rusqlite::Connection;
 
-type Steer = (mpsc::OwnedPermit<(String, String)>, String, String);
+type Steer = (
+    mpsc::OwnedPermit<cadre_codex::SteerInput>,
+    String,
+    turn::queue::Steer,
+);
+
+pub(super) fn send(app: &App, (permit, queued, content): Steer) {
+    // Read claimed images after commit and outside the provider lock. A failed read
+    // must hold the original message, never send just its text.
+    if content.attachments.is_empty() {
+        permit.send((
+            queued,
+            Ok(vec![
+                json!({"type":"text","text":content.text,"text_elements":[]}),
+            ]),
+        ));
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let blocks = crate::assets::prompt(&app, &content.text, &content.attachments, true).await;
+        permit.send((queued, blocks));
+    });
+}
 
 pub(super) struct Delivery {
     pub events: Vec<Event>,
@@ -94,7 +117,9 @@ pub(super) fn active(
     // Keep the new message queued without answering a request the user has not seen.
     let eligible = steerable
         && !pool.approvals.contains_key(&target)
-        && input["attachments"].as_array().is_some_and(Vec::is_empty)
+        && input["attachments"]
+            .as_array()
+            .is_some_and(|items| items.iter().all(|v| v["type"] == "image"))
         && input["freshContext"] != true
         && input.get("outputSchema").is_none()
         && input["text"]

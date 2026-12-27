@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  AuthProvidersManageScope,
+  PROVIDER_DISPLAY_NAMES,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -20,7 +24,7 @@ import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-export function useCheckProviderUpdates() {
+export function useCheckProviderUpdates(target?: EnvironmentId) {
   const m = useMessages();
   const gt = useGT();
   const { environments } = useEnvironments();
@@ -37,6 +41,7 @@ export function useCheckProviderUpdates() {
       environments
         .filter(
           (environment) =>
+            (target === undefined || environment.environmentId === target) &&
             environment.connection.phase === "connected" &&
             manageableIds.has(environment.environmentId),
         )
@@ -97,16 +102,13 @@ export function useCheckProviderUpdates() {
   };
 }
 
-export function useProviderUpdates() {
-  const m = useMessages();
+function useProviderUpdateMachines(target?: EnvironmentId) {
   const { environments } = useEnvironments();
   const manageableIds = useEnvironmentsWithScope(environments, AuthProvidersManageScope);
   const candidatesByEnvironment = useProviderUpdateCandidates();
-  const updateProvider = useAtomCommand(serverEnvironment.updateProvider, {
-    reportFailure: false,
-  });
-  const machines = environments.flatMap((environment) => {
+  return environments.flatMap((environment) => {
     if (
+      (target !== undefined && environment.environmentId !== target) ||
       environment.connection.phase !== "connected" ||
       !manageableIds.has(environment.environmentId)
     ) {
@@ -117,7 +119,19 @@ export function useProviderUpdates() {
       ? [{ environmentId: environment.environmentId, label: environment.label, candidates }]
       : [];
   });
+}
 
+export function useProviderUpdateCount() {
+  return useProviderUpdateMachines().reduce(
+    (count, machine) => count + machine.candidates.length,
+    0,
+  );
+}
+
+export function useProviderUpdates(target?: EnvironmentId) {
+  const m = useMessages();
+  const machines = useProviderUpdateMachines(target);
+  const updateProvider = useAtomCommand(serverEnvironment.updateProvider, { reportFailure: false });
   const updateAll = async ({
     quiet = false,
     onMachineFinished,
@@ -134,6 +148,7 @@ export function useProviderUpdates() {
           candidates.map(async (candidate): Promise<ProviderUpdateRun> => ({
             environmentId,
             machineLabel: label,
+            displayName: candidate.displayName,
             driver: candidate.driver,
             instanceId: candidate.instanceId,
             result: await updateProvider({
@@ -162,43 +177,58 @@ export function useProviderUpdates() {
   return { machines, updateAll };
 }
 
-export function ProviderUpdatesAction() {
-  const { machines, updateAll } = useProviderUpdates();
+export function ProviderUpdatesAction({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const check = useCheckProviderUpdates(environmentId);
+  const { machines, updateAll } = useProviderUpdates(environmentId);
   const pending = useRef(false);
-  const [isPending, setIsPending] = useState(false);
-  if (machines.length === 0 && !isPending) {
-    return null;
-  }
-
-  const handleUpdate = async () => {
+  const [isPending, setIsPending] = useState<"check" | "update" | null>(null);
+  const run = async (kind: "check" | "update") => {
     if (pending.current) return;
     pending.current = true;
-    setIsPending(true);
-    await settlePromise(() => updateAll());
+    setIsPending(kind);
+    if (kind === "check") await settlePromise(() => check());
+    else await settlePromise(() => updateAll());
     pending.current = false;
-    setIsPending(false);
+    setIsPending(null);
   };
-
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          disabled={isPending}
-          onClick={() => void handleUpdate()}
-        >
-          {isPending ? <T>Updating…</T> : <T>Update all</T>}
-        </Button>
-      }
-      label={machines.map((machine) => (
-        <div key={machine.environmentId}>
-          {machine.label}:{" "}
-          {machine.candidates
-            .map((candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver)
-            .join(", ")}
-        </div>
-      ))}
-    />
+    <>
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        disabled={isPending !== null}
+        aria-busy={isPending === "check"}
+        onClick={() => void run("check")}
+      >
+        {isPending === "check" ? gt`Checking…` : gt`Check for Updates`}
+      </Button>
+      {machines.length > 0 || isPending === "update" ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={isPending !== null}
+              onClick={() => void run("update")}
+            >
+              {isPending === "update" ? <T>Updating…</T> : <T>Update all</T>}
+            </Button>
+          }
+          label={machines.map((machine) => (
+            <div key={machine.environmentId}>
+              {machine.label}:{" "}
+              {machine.candidates
+                .map(
+                  (candidate) =>
+                    candidate.displayName ||
+                    (PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver),
+                )
+                .join(", ")}
+            </div>
+          ))}
+        />
+      ) : null}
+    </>
   );
 }

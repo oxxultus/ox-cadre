@@ -241,7 +241,13 @@ pub(crate) async fn call(
     if tag == "server.updateProvider" {
         let _lock = registry.installs.lock().await;
         let failure = |reason: &str| json!({"_tag":"ServerProviderUpdateError","provider":input["provider"],"reason":reason});
-        if input["provider"] != "acpRegistry" {
+        if input["provider"] != "acpRegistry"
+            || input["instanceId"] == "localGoogle"
+                && app
+                    .providers
+                    .get("localGoogle")
+                    .is_some_and(|p| p.local_cli == Some(LocalCli::Antigravity))
+        {
             return updates::update_local(app, input).await
                 .map_err(|_|failure("Could not update this CLI. Check the installation and stop active sessions before retrying."));
         }

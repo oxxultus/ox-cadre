@@ -1042,8 +1042,8 @@ export function EnvironmentProviderSettings({
         variant="plain"
         headerAction={
           // The ghost button's padding would inset its label, so pull the text to the card edge.
-          <div className="-me-2 flex min-w-0 items-center gap-2">
-            <ProviderUpdatesAction />
+          <div className="-me-2 flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            {canManageProviders ? <ProviderUpdatesAction environmentId={environmentId} /> : null}
             <SharedTooltipTrigger
               render={
                 <Button
@@ -1135,6 +1135,34 @@ export function EnvironmentProviderSettings({
       ) : null}
 
       <SettingsSection title={gt`Advanced`}>
+        <SettingsRow
+          settingKeys={["enableProviderUpdateChecks"]}
+          {...searchableSetting("provider-update-checks")}
+          description={gt`Check for provider updates at startup and every 12 hours.`}
+          resetAction={
+            settings.enableProviderUpdateChecks !==
+            DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset provider update checks to default`}
+                onClick={() =>
+                  updateSettings({
+                    enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              disabled={readOnly || !canManageProviders}
+              checked={settings.enableProviderUpdateChecks}
+              onCheckedChange={(checked) =>
+                updateSettings({ enableProviderUpdateChecks: Boolean(checked) })
+              }
+              aria-label={gt`Check provider versions`}
+            />
+          }
+        />
         <SettingsRow
           {...searchableSetting("provider-auto-update")}
           settingKeys={["autoUpdateProviders"]}

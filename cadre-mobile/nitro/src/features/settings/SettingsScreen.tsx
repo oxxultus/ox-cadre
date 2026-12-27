@@ -1,3 +1,6 @@
+import { countProviderUpdates } from "@t3tools/client-runtime/state/provider-instance-display";
+import { environmentPresentations } from "../../state/environments.ts";
+import { settingsTargetsAtom } from "./EnvironmentPicker.tsx";
 import { connectConfigured } from "../../cloud/config.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, type Msg } from "gt-i18n";
@@ -154,6 +157,7 @@ const OVERFLOW_ROUTE: Readonly<
 /** cadre-mobile/expo's settings list, in its groups. Terms mirror its settings search keywords. */
 function settingsSections(input: {
   readonly overflowTabs: ReadonlyArray<NavigationTab>;
+  readonly providerUpdates: number;
   readonly environmentCount: number;
   readonly accountLabel: string;
   readonly accountLoaded: boolean;
@@ -381,6 +385,9 @@ function settingsSections(input: {
           id: "providers",
           icon: "person.crop.circle",
           title: m(msg("Providers")),
+          ...(input.providerUpdates
+            ? { detail: m(msg("Update available")) + " · " + input.providerUpdates }
+            : {}),
           disabled: noServer,
           terms: [
             msg({ context: "settings search keyword" })`provider accounts`,
@@ -509,7 +516,7 @@ function settingsSections(input: {
         {
           id: "about",
           icon: "info.circle",
-          title: m(msg("About")),
+          title: m(msg("Software and Updates")),
           terms: [
             msg({ context: "settings search keyword" })`version`,
             msg({ context: "settings search keyword" })`client storage`,
@@ -568,12 +575,17 @@ export function SettingsScreen() {
       ? m(msg("Sign in"))
       : (account.email ?? m(msg("Signed in")));
   const environmentCount = catalog.entries.size;
+  const providerUpdates = countProviderUpdates(
+    useAtomValue(settingsTargetsAtom),
+    useAtomValue(environmentPresentations.providersByEnvironmentAtom),
+  );
   const { noServerTargets, hasAgentFeedback } = environmentMenu;
   const allSections = useMemo(
     () =>
       settingsSections({
         overflowTabs,
         environmentCount,
+        providerUpdates,
         accountLabel,
         accountLoaded,
         noServerTargets,
@@ -583,6 +595,7 @@ export function SettingsScreen() {
     [
       overflowTabs,
       environmentCount,
+      providerUpdates,
       accountLabel,
       accountLoaded,
       noServerTargets,

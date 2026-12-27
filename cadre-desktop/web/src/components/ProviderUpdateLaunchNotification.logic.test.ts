@@ -63,6 +63,38 @@ function updateCandidate(input: Parameters<typeof provider>[0]): ProviderUpdateC
 }
 
 describe("provider update launch notification logic", () => {
+  it("keeps independent ACP installations separate from the Mac Google CLI", () => {
+    const google = provider({
+      driver: driver("acpRegistry"),
+      instanceId: instanceId("localGoogle"),
+      updateCommand: null,
+    });
+    const agent = provider({
+      driver: driver("acpRegistry"),
+      instanceId: instanceId("other"),
+      updateCommand: null,
+    });
+    expect(reuseProviderUpdateCandidates(null, [google, agent]).map((p) => p.instanceId)).toEqual([
+      "localGoogle",
+      "other",
+    ]);
+    expect(
+      reuseProviderUpdateCandidates(null, [
+        google,
+        {
+          ...agent,
+          updateState: {
+            status: "running",
+            startedAt: checkedAt,
+            finishedAt: null,
+            message: null,
+            output: null,
+          },
+        },
+      ]),
+    ).toEqual([google]);
+  });
+
   it("keeps update targets across check-time refreshes until the chosen instance changes", () => {
     const a = provider({ driver: driver("codex"), instanceId: instanceId("codex-a") });
     const b = provider({ driver: driver("codex"), instanceId: instanceId("codex-b") });

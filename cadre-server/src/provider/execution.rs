@@ -317,7 +317,8 @@ async fn drive(
     context: String,
 ) -> Result<End> {
     let (tx, mut rx) = mpsc::channel(8);
-    let mut blocks = crate::assets::prompt(app, job, client.supports_images()).await?;
+    let mut blocks =
+        crate::assets::prompt(app, &job.prompt, &job.attachments, client.supports_images()).await?;
     // Providers parse a slash command only at the beginning of the user input.
     let command = job
         .slash_command
@@ -472,7 +473,7 @@ async fn run(
     job: Arc<Job>,
     cached: Option<CachedSession>,
     mut stop: oneshot::Receiver<()>,
-    steering: Option<mpsc::Receiver<(String, String)>>,
+    steering: Option<mpsc::Receiver<cadre_codex::SteerInput>>,
     suggestion: Option<Suggestion>,
 ) {
     let startup = tokio::select! {

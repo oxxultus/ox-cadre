@@ -264,7 +264,7 @@ export function SettingsTab() {
         name="About"
         component={StandardAboutScreen}
         getId={() => "About"}
-        options={{ title: m(msg("About")) }}
+        options={{ title: m(msg("Software and Updates")) }}
       />
       <SettingsStack.Screen
         name="ClientStorage"

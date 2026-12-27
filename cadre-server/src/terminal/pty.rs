@@ -209,6 +209,21 @@ impl Process {
             Some(status) => status,
             None => {
                 let _ = child.kill();
+                #[cfg(unix)]
+                {
+                    // A macOS shell may still be exiting after portable-pty's grace period.
+                    // Release the master before waiting on that child, even during shutdown.
+                    let Some(status) = child.try_wait().ok()? else {
+                        let _ = std::thread::Builder::new()
+                            .name("cadre-pty-reap".into())
+                            .spawn(move || {
+                                let _ = child.wait();
+                            });
+                        return None;
+                    };
+                    status
+                }
+                #[cfg(not(unix))]
                 child.wait().ok()?
             }
         };

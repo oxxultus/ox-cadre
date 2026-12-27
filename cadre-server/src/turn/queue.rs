@@ -265,12 +265,17 @@ pub(crate) fn command(
     Ok((events, job))
 }
 
+pub(crate) struct Steer {
+    pub text: String,
+    pub attachments: Vec<Value>,
+}
+
 pub(crate) fn promote(
     db: &Connection,
     id: &str,
     input: &Value,
     now: &str,
-) -> Result<(Vec<Event>, Option<String>)> {
+) -> Result<(Vec<Event>, Option<Steer>)> {
     command::allow_only(input, &["queuedRunId", "targetRunId", "unattended"])?;
     let target = required(input, "targetRunId")?;
     let queued = required(input, "queuedRunId")?;
@@ -290,13 +295,16 @@ pub(crate) fn promote(
     let pos = index(&queue, queued)?;
     let mut run = queue.remove(pos);
     let (message, _) = inputs(db, id, &run)?;
+    let attachments = message["attachments"]
+        .as_array()
+        .context("Missing attachments")?;
     ensure!(
         run["freshContext"] != true
             && run["outputSchema"].is_null()
             && run["modelSelection"] == active["modelSelection"]
             && run["providerInstanceId"] == active["providerInstanceId"]
             && message["createdBy"] == "user"
-            && message["attachments"].as_array().is_some_and(Vec::is_empty),
+            && attachments.iter().all(|v| v["type"] == "image"),
         "Cannot steer this message"
     );
     let text = message["text"].as_str().context("Missing text")?;
@@ -313,7 +321,13 @@ pub(crate) fn promote(
     let mut events = vec![];
     run["steerWhenReadyRunId"] = json!(target);
     update(db, &run, &mut events)?;
-    Ok((events, Some(content)))
+    Ok((
+        events,
+        Some(Steer {
+            text: content,
+            attachments: attachments.clone(),
+        }),
+    ))
 }
 
 // If the process exits between delivery and acknowledgement, leave the input visible

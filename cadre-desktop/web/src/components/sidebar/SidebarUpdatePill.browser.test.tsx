@@ -48,7 +48,7 @@ vi.mock("./useUpdateEverything", async () => {
         hasUpdates: mocks.hasUpdates,
         summary: "Update everything",
         version: null,
-        providerCount: 0,
+        providerCount: mocks.rows.flatMap((row) => row.providers).length,
         rows: mocks.rows,
         machines: [],
         restarts: [],
@@ -119,6 +119,26 @@ describe("SidebarUpdatePill update everything", () => {
     mocks.update = current;
     mocks.notify();
     await expect.element(button).not.toBeInTheDocument();
+  });
+
+  it("shows one combined action with the app and outstanding providers", async () => {
+    setup(nightlyUpdate([]), {
+      hasUpdates: true,
+      rows: [
+        {
+          environmentId: null,
+          label: "Mac",
+          app: "desktop-app",
+          skipped: null,
+          providers: ["Antigravity (Gemini)"],
+        },
+      ],
+    });
+    await using screen = await render(<SidebarUpdatePill />);
+    const button = screen.getByRole("button", { name: "Update everything" });
+    await expect.element(button).toHaveTextContent("Update all");
+    await userEvent.click(button);
+    await expect.element(page.getByText("Antigravity (Gemini)", { exact: false })).toBeVisible();
   });
 
   it("checks this app too when it has no update on offer", async () => {

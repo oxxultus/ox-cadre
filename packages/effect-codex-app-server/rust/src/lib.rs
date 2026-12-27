@@ -18,6 +18,8 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
+pub type SteerInput = (String, Result<Vec<Value>>);
+
 pub struct Session {
     pub signed_in: Option<bool>,
     local_login: Option<local_login::LocalLogin>,
@@ -25,7 +27,7 @@ pub struct Session {
     io: Process,
     next: u64,
     deferred: VecDeque<Value>,
-    steering: Option<mpsc::Receiver<(String, String)>>,
+    steering: Option<mpsc::Receiver<SteerInput>>,
     allowances: HashSet<&'static str>,
     id: String,
     turn: Option<Box<str>>,

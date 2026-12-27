@@ -189,8 +189,8 @@ fn promote(app: &App, input: &Value) -> Result<Value> {
         }
         Ok(events)
     })?;
-    if let Some((permit, queued, content)) = deliver {
-        permit.send((queued, content));
+    if let Some(message) = deliver {
+        delivery::send(app, message);
     }
     Ok(json!({"sequence":sequence}))
 }

@@ -33,6 +33,23 @@ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
   squashAtomCommandFailure: () => new Error("The settings update failed."),
 }));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironmentProvidersIgnoringCheckedAt: (() =>
+    new Map([
+      [
+        "remote-device",
+        [
+          {
+            instanceId: "localGoogle",
+            enabled: true,
+            auth: { status: "unauthenticated" },
+            setup: { canAuthenticate: true },
+          },
+        ],
+      ],
+    ])) as never,
+}));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useServerConfigs: (() =>
@@ -161,6 +178,24 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it("opens sign-in for a configured Mac account without adding it again", async () => {
+    setup();
+    actions.localAccounts = true;
+    settingsHooks.read.mockReturnValue({
+      providerInstances: {
+        localGoogle: {
+          driver: "acpRegistry",
+          enabled: true,
+          config: { source: "local", commandPath: "agy", commandArgs: ["acp"] },
+        },
+      },
+    });
+    await using _screen = await render(dialog());
+    await click("Sign in");
+    expect(settingsHooks.mutate).not.toHaveBeenCalled();
+    expect(signInStep()?.textContent).toContain("localGoogle");
+  });
+
   it("restores a removed Mac account with the host ACP command and exposes registry alternatives", async () => {
     setup();
     actions.localAccounts = true;

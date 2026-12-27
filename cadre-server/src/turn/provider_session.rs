@@ -9,7 +9,7 @@ fn capabilities(driver: &str) -> Value {
         "threads":{"canCreateEmptyThread":true,"canReadThreadSnapshot":false,"canRollbackThread":false,
             "canForkThread":true,"canForkFromTurn":true,"canForkFromSubagentThread":false,"exposesNativeThreadId":true},
         "turns":{"exposesNativeTurnId":false,"emitsTurnStarted":true,"emitsTurnCompleted":true,"supportsInterrupt":true,
-            "supportsActiveSteering":codex,"activeSteeringAcceptsAttachments":false,"supportsSteeringByInterruptRestart":false,"supportsQueuedMessages":true,
+            "supportsActiveSteering":codex,"activeSteeringAcceptsAttachments":codex,"supportsSteeringByInterruptRestart":false,"supportsQueuedMessages":true,
             "terminalStatusQuality":"strong"},
         "streaming":{"streamsAssistantText":true,"streamsReasoning":!claude,"streamsToolOutput":!claude,
             "streamsPlanText":codex,"emitsMessageCompleted":true},
@@ -67,6 +67,9 @@ pub(super) fn update(
         json!({"id":key,"driver":row["driver"],"providerInstanceId":row["providerInstanceId"],
             "capabilities":capabilities(required(row,"driver")?),"cwd":cwd,"createdAt":now,"extensionStatuses":[],"lastError":null})
     };
+    if existing.is_some() && row["driver"] == "codex" {
+        session["capabilities"]["turns"]["activeSteeringAcceptsAttachments"] = json!(true);
+    }
     session["status"] = json!(status);
     session["model"] = record["modelSelection"]["model"].clone();
     session["updatedAt"] = json!(now);

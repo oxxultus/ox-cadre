@@ -244,3 +244,32 @@ export function isProviderSnapshotPickerReady(snapshot: ProviderReadinessSnapsho
     snapshot.models.length > 0
   );
 }
+
+export function canUpdateEnvironmentProvider(provider: ServerProvider) {
+  const compatibility = provider.compatibilityAdvisory?.latestVersionStatus;
+  return (
+    provider.installed &&
+    provider.availability !== "unavailable" &&
+    provider.versionAdvisory?.status === "behind_latest" &&
+    provider.versionAdvisory.canUpdate &&
+    provider.versionAdvisory.latestVersion !== null &&
+    compatibility !== "broken" &&
+    compatibility !== "unsupported" &&
+    provider.updateState?.status !== "running" &&
+    provider.updateState?.status !== "queued"
+  );
+}
+
+export function countProviderUpdates<Id extends string>(
+  targets: readonly { readonly environmentId: Id }[],
+  providers: ReadonlyMap<Id, readonly ServerProvider[]>,
+) {
+  return targets.reduce(
+    (count, { environmentId }) =>
+      count +
+      (providers.get(environmentId) ?? []).filter(
+        (p) => p.enabled && canUpdateEnvironmentProvider(p),
+      ).length,
+    0,
+  );
+}

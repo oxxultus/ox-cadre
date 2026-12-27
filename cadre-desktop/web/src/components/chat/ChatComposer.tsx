@@ -545,6 +545,7 @@ export interface ChatComposerProps {
   sendDisabledReason: string | null;
   isPreparingWorktree: boolean;
   canSteer: boolean;
+  canSteerImages?: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
   /** The Scroll to end button is showing just above the composer, where the level pill floats. */
   scrollToEndShown?: boolean;
@@ -774,6 +775,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sendDisabledReason: externalSendDisabledReason,
     isPreparingWorktree,
     canSteer: providerCanSteer,
+    canSteerImages = false,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
@@ -963,7 +965,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerFiles = attachmentDraft.files;
   const canSteer =
     providerCanSteer &&
-    composerImages.length === 0 &&
+    (composerImages.length === 0 || canSteerImages) &&
     composerFiles.length === 0 &&
     !/^[/$]/.test(prompt.trimStart());
   const inlineFileIdSet = (() => {

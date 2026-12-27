@@ -24,8 +24,24 @@ impl Session {
         }
     }
 
-    pub fn set_steering(&mut self, receiver: mpsc::Receiver<(String, String)>) {
+    pub fn set_steering(&mut self, receiver: mpsc::Receiver<super::SteerInput>) {
         self.steering = Some(receiver);
+    }
+
+    fn turn_input(&self, blocks: Vec<Value>) -> Result<Vec<Value>> {
+        let mut input = Vec::new();
+        for block in blocks {
+            match block["type"].as_str() {
+                Some("text") => input.push(block),
+                Some("image") if self.supports_images() => {
+                    let mime = block["mimeType"].as_str().context("Missing image type")?;
+                    let data = block["data"].as_str().context("Missing image")?;
+                    input.push(json!({"type":"image","url":format!("data:{mime};base64,{data}")}));
+                }
+                _ => bail!("Unsupported input"),
+            }
+        }
+        Ok(input)
     }
 
     pub async fn prompt(
@@ -47,18 +63,7 @@ impl Session {
         context: &Value,
         schema: &Value,
     ) -> Result<End> {
-        let mut input = Vec::new();
-        for block in blocks {
-            match block["type"].as_str() {
-                Some("text") => input.push(block),
-                Some("image") if self.supports_images() => {
-                    let mime = block["mimeType"].as_str().context("Missing image type")?;
-                    let data = block["data"].as_str().context("Missing image")?;
-                    input.push(json!({"type":"image","url":format!("data:{mime};base64,{data}")}));
-                }
-                _ => bail!("Unsupported input"),
-            }
-        }
+        let input = self.turn_input(blocks)?;
         let policy = super::policy::Policy(self.mode);
         let mut params = json!({
             "threadId":self.id, "input":input, "model":self.model, "effort":self.effort,
@@ -148,9 +153,12 @@ impl Session {
                 frame=self.event()=>frame?,
                 value=async{steering.as_mut().unwrap().recv().await},if steering.is_some()=>{
                     let Some((queued,content))=value else{steering=None;continue};
-                    let answer=self.call("turn/steer",json!({"threadId":self.id,"expectedTurnId":turn,
-                        "input":[{"type":"text","text":content,"text_elements":[]}]})).await;
-                    let accepted=answer.is_ok_and(|v|v["turnId"]==turn);
+                    let accepted = match content.and_then(|blocks| self.turn_input(blocks)) {
+                        Ok(input) => self.call("turn/steer", json!({
+                            "threadId":self.id,"expectedTurnId":turn,"input":input
+                        })).await.is_ok_and(|v| v["turnId"] == turn),
+                        Err(_) => false,
+                    };
                     if accepted {
                         // A provider may continue sending deltas under the same id after a steer.
                         streaming_item = None;

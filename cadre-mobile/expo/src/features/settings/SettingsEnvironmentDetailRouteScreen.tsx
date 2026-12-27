@@ -67,25 +67,15 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const environment = connections.connectedEnvironments.find(
     (entry) => entry.environmentId === environmentId,
   );
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+
   const session = useAtomValue(environmentSession.sessionStateValueAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
-  const updateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
+
   const outdated =
     useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
       .serverUpdateRequired === true;
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
-  const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
   const [connectionExpanded, setConnectionExpanded] = useState(false);
-  const [pending, setPending] = useState<string | null>(null);
-  const pendingRef = useRef(false);
-  const [updatingProviders, setUpdatingProviders] = useState<
-    ReadonlySet<ServerProvider["instanceId"]>
-  >(() => new Set());
-  const updatingProvidersRef = useRef(new Set<ServerProvider["instanceId"]>());
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [releaseCheck, checkRelease] = useAtom(environmentReleaseCheckAtom(environmentId), {
     mode: "promiseExit",
   });
@@ -94,17 +84,10 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const connected = environment?.isEnabled === true && environment.connectionState === "connected";
   const allowed =
     !AsyncResult.isFailure(sessionResult) && canMaintainEnvironment(session, connected);
-  const running = updateState.status === "running";
-  const providerBusy =
-    config?.providers.some(
-      (provider) =>
-        provider.updateState?.status === "running" || provider.updateState?.status === "queued",
-    ) ?? false;
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  // Provider updates run concurrently on the server; only environment-wide actions wait for them.
-  const providerUpdateBlocked = !connected || pending !== null || running;
-  const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
+
+  const maintenance = useMaintenanceActions(environmentId, connected);
+  const { config, updateState, running, busy, pending, run, setNotice, error, notice } =
+    maintenance;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
   const checkedRelease = release?.fromVersion === version ? release : null;
@@ -113,29 +96,6 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const supportUrl = managedPolicy?.supportUrl;
   // The server refuses checks and installs; say so instead of offering them.
   const updatesDenial = managedUpdatesDenial(managedPolicy, messages);
-
-  async function run(label: string, action: () => Promise<void>) {
-    if (pendingRef.current) return;
-    pendingRef.current = true;
-    setPending(label);
-    setError(null);
-    setNotice(null);
-    const result = await settlePromise(action);
-    pendingRef.current = false;
-    setPending(null);
-    reportFailure(result);
-  }
-
-  function reportFailure(result: Awaited<ReturnType<typeof settlePromise>>) {
-    if (AsyncResult.isFailure(result)) {
-      const cause = squashAtomCommandFailure(result);
-      setError(
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, messages) ?? cause.message)
-          : gt`The action could not be completed. Try again.`,
-      );
-    }
-  }
 
   function requestServerUpdate() {
     const targetVersion = checkedRelease?.targetVersion;
@@ -174,37 +134,6 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
         },
       ],
     );
-  }
-
-  function requestProviderUpdate(provider: ServerProvider) {
-    const instanceId = provider.instanceId;
-    if (
-      providerUpdateBlocked ||
-      pendingRef.current ||
-      updatingProvidersRef.current.has(instanceId) ||
-      !readEnvironmentScope(environmentId, AuthProvidersManageScope) ||
-      !canUpdateEnvironmentProvider(provider)
-    )
-      return;
-    updatingProvidersRef.current.add(instanceId);
-    setUpdatingProviders((previous) => new Set(previous).add(instanceId));
-    setError(null);
-    setNotice(null);
-    void settlePromise(async () => {
-      const result = await updateProvider({
-        environmentId,
-        input: { provider: provider.driver, instanceId },
-      });
-      if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
-    }).then((result) => {
-      updatingProvidersRef.current.delete(instanceId);
-      setUpdatingProviders((previous) => {
-        const next = new Set(previous);
-        next.delete(instanceId);
-        return next;
-      });
-      reportFailure(result);
-    });
   }
 
   return (
@@ -298,7 +227,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     {updatesDenial ? (
                       <Text className="text-sm text-foreground-muted">{updatesDenial}</Text>
                     ) : null}
-                    {running ? (
+                    {updateState.status === "running" ? (
                       <Text className="text-sm text-foreground-muted">
                         {updateState.stage === "resuming"
                           ? gt`Restarting and reconnecting…`
@@ -362,115 +291,285 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     />
                   ) : null}
                 </SettingsSection>
-                <SettingsSection title={gt`Providers`}>
-                  <SettingsActionRow
-                    icon="arrow.clockwise"
-                    label={gt`Refresh providers`}
-                    disabled={busy || !canRead}
-                    loading={pending === "refresh"}
-                    onPress={() => {
-                      if (busy || !canRead) return;
-                      void run("refresh", async () => {
-                        if (!readEnvironmentScope(environmentId, AuthOrchestrationReadScope))
-                          return;
-                        const result = await refreshProviders({
-                          environmentId,
-                          input: { refreshModels: true, reloadSecrets: true },
-                        });
-                        if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
-                        setNotice(gt`Provider status refreshed.`);
-                      });
-                    }}
-                  />
-                  {config.providers
-                    .filter((provider) => provider.enabled)
-                    .map((provider) => (
-                      <View key={provider.instanceId}>
-                        <View className="gap-1 p-4">
-                          <View className="flex-row items-center gap-2">
-                            <ProviderIcon
-                              provider={provider.driver}
-                              iconUrl={provider.iconUrl}
-                              size={18}
-                            />
-                            <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
-                              {provider.displayName ?? provider.driver}
-                            </Text>
-                          </View>
-                          <Text className="text-sm text-foreground-muted">
-                            {provider.versionAdvisory?.latestVersion
-                              ? gt`${{
-                                  version: provider.installed
-                                    ? (provider.version ?? gt`Version unknown`)
-                                    : provider.driver !== "acpRegistry" &&
-                                        isProviderCheckPending(provider)
-                                      ? gt`Checking…`
-                                      : gt`Not installed`,
-                                }} · Latest ${{ latest: provider.versionAdvisory.latestVersion }}`
-                              : provider.installed
-                                ? (provider.version ?? gt`Version unknown`)
-                                : provider.driver !== "acpRegistry" &&
-                                    isProviderCheckPending(provider)
-                                  ? gt`Checking…`
-                                  : gt`Not installed`}
-                          </Text>
-                          {provider.updateState && provider.updateState.status !== "idle" ? (
-                            <Text
-                              selectable
-                              className={
-                                provider.updateState.status === "failed"
-                                  ? "text-sm text-danger-foreground"
-                                  : "text-sm text-foreground-muted"
-                              }
-                            >
-                              {provider.updateState.message ??
-                                {
-                                  queued: gt`Update queued`,
-                                  running: gt`Update running`,
-                                  succeeded: gt`Update succeeded`,
-                                  failed: gt`Update failed`,
-                                  unchanged: gt`Update unchanged`,
-                                }[provider.updateState.status]}
-                            </Text>
-                          ) : null}
-                          {provider.compatibilityAdvisory?.message ? (
-                            <Text selectable className="text-sm text-foreground-muted">
-                              {provider.compatibilityAdvisory.message}
-                            </Text>
-                          ) : null}
-                          {provider.unavailableReason || provider.message ? (
-                            <Text selectable className="text-sm text-foreground-muted">
-                              {provider.unavailableReason ?? provider.message}
-                            </Text>
-                          ) : null}
-                          {provider.versionAdvisory?.status === "behind_latest" &&
-                          !provider.versionAdvisory.canUpdate ? (
-                            <Text className="text-sm text-foreground-muted">
-                              <T>Update this provider on the environment's machine.</T>
-                            </Text>
-                          ) : null}
-                        </View>
-                        {canUpdateEnvironmentProvider(provider) ? (
-                          <SettingsActionRow
-                            icon="arrow.up.circle"
-                            label={gt`Update ${{ provider: provider.displayName ?? provider.driver }}`}
-                            disabled={
-                              providerUpdateBlocked ||
-                              updatingProviders.has(provider.instanceId) ||
-                              !canManageProviders
-                            }
-                            loading={updatingProviders.has(provider.instanceId)}
-                            onPress={() => requestProviderUpdate(provider)}
-                          />
-                        ) : null}
-                      </View>
-                    ))}
-                </SettingsSection>
+                <ProviderVersions title={gt`Providers`} actions={maintenance} />
               </>
             ) : null}
           </>
         )}
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function useMaintenanceActions(environmentId: EnvironmentId, connected: boolean) {
+  const gt = useGT();
+  const messages = useMessages();
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const updateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
+  const running = updateState.status === "running";
+  const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
+  const [pending, setPending] = useState<string | null>(null);
+  const pendingRef = useRef(false);
+  const [updatingProviders, setUpdatingProviders] = useState<
+    ReadonlySet<ServerProvider["instanceId"]>
+  >(() => new Set());
+  const updatingProvidersRef = useRef(new Set<ServerProvider["instanceId"]>());
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const providerBusy =
+    config?.providers.some(
+      (provider) =>
+        provider.updateState?.status === "running" || provider.updateState?.status === "queued",
+    ) ?? false;
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  // Provider updates run concurrently on the server; only environment-wide actions wait for them.
+  const providerUpdateBlocked = !connected || pending !== null || running;
+  const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
+
+  function reportFailure(result: Awaited<ReturnType<typeof settlePromise>>) {
+    if (AsyncResult.isFailure(result)) {
+      const cause = squashAtomCommandFailure(result);
+      setError(
+        cause instanceof Error
+          ? (errorDisplayMessage(cause, messages) ?? cause.message)
+          : gt`The action could not be completed. Try again.`,
+      );
+    }
+  }
+
+  async function run(label: string, action: () => Promise<void>) {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(label);
+    setError(null);
+    setNotice(null);
+    const result = await settlePromise(action);
+    pendingRef.current = false;
+    setPending(null);
+    reportFailure(result);
+  }
+
+  function requestProviderUpdate(provider: ServerProvider) {
+    const instanceId = provider.instanceId;
+    if (
+      providerUpdateBlocked ||
+      pendingRef.current ||
+      updatingProvidersRef.current.has(instanceId) ||
+      !readEnvironmentScope(environmentId, AuthProvidersManageScope) ||
+      !canUpdateEnvironmentProvider(provider)
+    )
+      return;
+    updatingProvidersRef.current.add(instanceId);
+    setUpdatingProviders((previous) => new Set(previous).add(instanceId));
+    setError(null);
+    setNotice(null);
+    void settlePromise(async () => {
+      const result = await updateProvider({
+        environmentId,
+        input: { provider: provider.driver, instanceId },
+      });
+      if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
+    }).then((result) => {
+      updatingProvidersRef.current.delete(instanceId);
+      setUpdatingProviders((previous) => {
+        const next = new Set(previous);
+        next.delete(instanceId);
+        return next;
+      });
+      reportFailure(result);
+    });
+  }
+
+  return {
+    environmentId,
+    config,
+    running,
+    updateState,
+    busy,
+    pending,
+    run,
+    setNotice,
+    error,
+    notice,
+    canRead,
+    canManageProviders,
+    providerUpdateBlocked,
+    updatingProviders,
+    refreshProviders,
+    requestProviderUpdate,
+  };
+}
+
+export function ProviderUpdatesSection({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const connections = useRemoteConnections();
+  const connected = connections.connectedEnvironments.some(
+    (entry) =>
+      entry.environmentId === environmentId &&
+      entry.isEnabled &&
+      entry.connectionState === "connected",
+  );
+  const maintenance = useMaintenanceActions(environmentId, connected);
+  return (
+    <>
+      <ProviderVersions title={gt`Updates`} actions={maintenance} />
+      {maintenance.error ? (
+        <Text selectable className="px-2 text-sm text-danger-foreground">
+          {maintenance.error}
+        </Text>
+      ) : null}
+      {maintenance.notice ? (
+        <Text className="px-2 text-sm text-foreground-muted">{maintenance.notice}</Text>
+      ) : null}
+    </>
+  );
+}
+
+function ProviderVersions({
+  title,
+  actions,
+}: {
+  readonly title: string;
+  readonly actions: ReturnType<typeof useMaintenanceActions>;
+}) {
+  const gt = useGT();
+  const {
+    environmentId,
+    config,
+    busy,
+    pending,
+    run,
+    setNotice,
+    canRead,
+    canManageProviders,
+    providerUpdateBlocked,
+    updatingProviders,
+    refreshProviders,
+    requestProviderUpdate,
+  } = actions;
+  if (!config) return null;
+  return (
+    <SettingsSection title={title}>
+      {canManageProviders ? (
+        <SettingsActionRow
+          icon="arrow.down.circle"
+          label={gt`Check for updates`}
+          disabled={busy}
+          loading={pending === "versions"}
+          onPress={() => {
+            if (busy || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+            void run("versions", async () => {
+              const result = await refreshProviders({
+                environmentId,
+                input: { checkForUpdates: true },
+              });
+              if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
+              setNotice(gt`Provider status refreshed.`);
+            });
+          }}
+        />
+      ) : null}
+      <SettingsActionRow
+        icon="arrow.clockwise"
+        label={gt`Refresh providers`}
+        disabled={busy || !canRead}
+        loading={pending === "refresh"}
+        onPress={() => {
+          if (busy || !canRead) return;
+          void run("refresh", async () => {
+            if (!readEnvironmentScope(environmentId, AuthOrchestrationReadScope)) return;
+            const result = await refreshProviders({
+              environmentId,
+              input: { refreshModels: true, reloadSecrets: true },
+            });
+            if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
+            setNotice(gt`Provider status refreshed.`);
+          });
+        }}
+      />
+      {config.providers
+        .filter((provider) => provider.enabled)
+        .map((provider) => (
+          <View key={provider.instanceId}>
+            <View className="gap-1 p-4">
+              <View className="flex-row items-center gap-2">
+                <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={18} />
+                <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
+                  {provider.displayName ?? provider.driver}
+                </Text>
+              </View>
+              <Text className="text-sm text-foreground-muted">
+                {provider.versionAdvisory?.latestVersion
+                  ? gt`${{
+                      version: provider.installed
+                        ? (provider.version ?? gt`Version unknown`)
+                        : provider.driver !== "acpRegistry" && isProviderCheckPending(provider)
+                          ? gt`Checking…`
+                          : gt`Not installed`,
+                    }} · Latest ${{ latest: provider.versionAdvisory.latestVersion }}`
+                  : provider.installed
+                    ? (provider.version ?? gt`Version unknown`)
+                    : provider.driver !== "acpRegistry" && isProviderCheckPending(provider)
+                      ? gt`Checking…`
+                      : gt`Not installed`}
+              </Text>
+              {provider.updateState && provider.updateState.status !== "idle" ? (
+                <Text
+                  selectable
+                  className={
+                    provider.updateState.status === "failed"
+                      ? "text-sm text-danger-foreground"
+                      : "text-sm text-foreground-muted"
+                  }
+                >
+                  {provider.updateState.message ??
+                    {
+                      queued: gt`Update queued`,
+                      running: gt`Update running`,
+                      succeeded: gt`Update succeeded`,
+                      failed: gt`Update failed`,
+                      unchanged: gt`Update unchanged`,
+                    }[provider.updateState.status]}
+                </Text>
+              ) : null}
+              {provider.compatibilityAdvisory?.message ? (
+                <Text selectable className="text-sm text-foreground-muted">
+                  {provider.compatibilityAdvisory.message}
+                </Text>
+              ) : null}
+              {provider.unavailableReason || provider.message ? (
+                <Text selectable className="text-sm text-foreground-muted">
+                  {provider.unavailableReason ?? provider.message}
+                </Text>
+              ) : null}
+              {provider.versionAdvisory?.status === "behind_latest" &&
+              !provider.versionAdvisory.canUpdate ? (
+                <Text className="text-sm text-foreground-muted">
+                  <T>Update this provider on the environment's machine.</T>
+                </Text>
+              ) : null}
+            </View>
+            {canUpdateEnvironmentProvider(provider) ? (
+              <SettingsActionRow
+                icon="arrow.up.circle"
+                label={gt`Update ${{ provider: provider.displayName ?? provider.driver }}`}
+                disabled={
+                  providerUpdateBlocked ||
+                  updatingProviders.has(provider.instanceId) ||
+                  !canManageProviders
+                }
+                loading={updatingProviders.has(provider.instanceId)}
+                onPress={() => requestProviderUpdate(provider)}
+              />
+            ) : null}
+          </View>
+        ))}
+    </SettingsSection>
   );
 }

@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { countProviderUpdates } from "@t3tools/client-runtime/state/provider-instance-display";
+import { environmentPresentations } from "../../state/presentation";
 import { WorkspaceHeading } from "../layout/workspace/WorkspaceHeading";
 import { useCadreCanvas } from "../../components/ui/useCadreSurface";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
@@ -221,6 +224,10 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 function useSettingsIndexSections(connections: readonly SettingsListRow[]): SettingsListSection[] {
   const gt = useGT();
   const { selectedTargets } = useSettingsEnvironmentFilter();
+  const providerUpdates = countProviderUpdates(
+    selectedTargets,
+    useAtomValue(environmentPresentations.providersByEnvironmentAtom),
+  );
   const noServerTargets = selectedTargets.length === 0;
   const page = (
     target: SettingsPageTarget,
@@ -244,7 +251,7 @@ function useSettingsIndexSections(connections: readonly SettingsListRow[]): Sett
           ? [page("SettingsNotifications", "bell.badge", gt`Notifications`)]
           : []),
         page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-        page("SettingsAbout", "info.circle", gt`About`),
+        page("SettingsAbout", "info.circle", gt`Software and Updates`),
       ],
     },
     {
@@ -260,7 +267,10 @@ function useSettingsIndexSections(connections: readonly SettingsListRow[]): Sett
     {
       title: gt`Agents`,
       rows: [
-        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        page("SettingsProviderAccounts", "person.crop.circle", gt`Providers`, {
+          disabled: noServerTargets,
+          ...(providerUpdates ? { value: gt`Update available` + " · " + providerUpdates } : {}),
+        }),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
       ],
     },

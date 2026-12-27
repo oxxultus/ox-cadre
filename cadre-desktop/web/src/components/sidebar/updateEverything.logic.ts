@@ -882,7 +882,11 @@ export interface UpdateEverythingPlan {
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
-    readonly candidates: ReadonlyArray<{ readonly driver: ProviderDriverKind }>;
+    readonly candidates: ReadonlyArray<{
+      readonly driver: ProviderDriverKind;
+      readonly instanceId?: string;
+      readonly displayName?: string | null | undefined;
+    }>;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
 }
@@ -1118,9 +1122,13 @@ export function describeUpdateEverything(
       app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
     });
   }
-  const drivers = new Set<ProviderDriverKind>();
+  const drivers = new Set<string>();
   for (const machine of plan.providerMachines) {
-    const providers = machine.candidates.map(({ driver }) => {
+    const providers = machine.candidates.map(({ driver, instanceId, displayName }) => {
+      if (driver === "acpRegistry" && instanceId) {
+        drivers.add(instanceId);
+        return displayName || instanceId;
+      }
       drivers.add(driver);
       return PROVIDER_DISPLAY_NAMES[driver] ?? driver;
     });

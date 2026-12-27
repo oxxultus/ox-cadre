@@ -6,15 +6,47 @@ use std::process::Stdio;
 struct NativeCli {
     executable: PathBuf,
     version: Version,
-    package: &'static str,
+    release_url: String,
 }
 
 // An arbitrary configured command, a package-manager shim or a pinned Cadre binary must
 // never become a host-level updater. Only accept the native installer's own release link.
-fn native_cli(provider: &Provider) -> Option<NativeCli> {
+async fn native_cli(provider: &Provider) -> Option<NativeCli> {
     let home = std::env::home_dir()?;
     let executable = &provider.command;
     let real = executable.canonicalize().ok()?;
+    if provider.local_cli == Some(LocalCli::Antigravity)
+        && real == home.join(".local/bin/agy")
+        && executable == &real
+    {
+        let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => "darwin_arm64",
+            ("macos", "x86_64") => "darwin_amd64",
+            ("linux", "aarch64") => "linux_arm64",
+            ("linux", "x86_64") => "linux_amd64",
+            _ => return None,
+        };
+        let mut cmd = Process::command(&real, &provider.directory.join("work"), None).ok()?;
+        cmd.kill_on_drop(true)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        let version = timeout(Duration::from_secs(5), cmd.output())
+            .await
+            .ok()?
+            .ok()?;
+        if !version.status.success() {
+            return None;
+        }
+        return Some(NativeCli {
+            executable: real,
+            version: parse_version(std::str::from_utf8(&version.stdout).ok()?.trim()).ok()?,
+            // Query only the version from the platform manifest. The CLI handles installation.
+            release_url: format!(
+                "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json"
+            ),
+        });
+    }
     let (release, package) = if provider.use_local_codex_login
         && executable == &home.join(".local/bin/codex")
         && real.ends_with("bin/codex")
@@ -38,7 +70,7 @@ fn native_cli(provider: &Provider) -> Option<NativeCli> {
     Some(NativeCli {
         version: Version::parse(release).ok()?,
         executable: real,
-        package,
+        release_url: format!("https://registry.npmjs.org/{package}/latest"),
     })
 }
 
@@ -71,9 +103,8 @@ pub(super) fn publish(
 
 async fn check_one(app: &App, provider: &Provider) -> Result<()> {
     let registry_version = provider.lock()?.setup.registry_version.clone();
-    let (current, latest) = if let Some(cli) = native_cli(provider) {
-        let url = format!("https://registry.npmjs.org/{}/latest", cli.package);
-        let info = net::json(net::client()?.get(url), MB).await?;
+    let (current, latest) = if let Some(cli) = native_cli(provider).await {
+        let info = net::json(net::client()?.get(cli.release_url), MB).await?;
         (
             cli.version.to_string(),
             required(&info, "version")?.to_owned(),
@@ -93,12 +124,10 @@ async fn check_one(app: &App, provider: &Provider) -> Result<()> {
         return Ok(());
     };
     let _guard = app.registry.installs.lock().await;
-    let installed = provider
-        .lock()?
-        .setup
-        .registry_version
-        .clone()
-        .or_else(|| native_cli(provider).map(|c| c.version.to_string()));
+    let mut installed = provider.lock()?.setup.registry_version.clone();
+    if installed.is_none() {
+        installed = native_cli(provider).await.map(|c| c.version.to_string());
+    }
     if !provider.retired.load(std::sync::atomic::Ordering::Acquire)
         && installed.as_ref() == Some(&current)
     {
@@ -131,7 +160,7 @@ pub(super) async fn update_local(app: &App, input: &Value) -> Result<Value> {
         "Unsupported update"
     );
     let _exclusive = provider.sessions.try_write()?;
-    let cli = native_cli(&provider).context("No native installer")?;
+    let cli = native_cli(&provider).await.context("No native installer")?;
     {
         let mut pool = provider.lock()?;
         let advisory = pool
@@ -159,7 +188,9 @@ pub(super) async fn update_local(app: &App, input: &Value) -> Result<Value> {
             .success(),
         "Provider update failed"
     );
-    let next = native_cli(&provider).context("No updated distribution")?;
+    let next = native_cli(&provider)
+        .await
+        .context("No updated distribution")?;
     ensure!(
         next.version > cli.version,
         "Installer left version unchanged"

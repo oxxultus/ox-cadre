@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { localProviderAccounts } from "@t3tools/client-runtime/provider-clients";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
 import { useServerConfigs } from "../../state/entities";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
@@ -178,6 +179,7 @@ export function AddProviderInstanceDialog({
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
+  const accounts = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
   const sources =
     useServerConfigs().get(environmentId)?.environment.capabilities.providerInstallSources;
   const localAccounts = sources
@@ -541,6 +543,12 @@ export function AddProviderInstanceDialog({
                     </div>
                     {localAccounts.map(({ instanceId: id, instance }) => {
                       const added = existingIds.has(id);
+                      const account = accounts?.find((entry) => entry.instanceId === id);
+                      const canSignIn =
+                        added &&
+                        account?.enabled &&
+                        account.auth.status === "unauthenticated" &&
+                        account.setup?.canAuthenticate;
                       return (
                         <div key={id} className="flex items-center gap-3 py-1">
                           <ProviderInstanceIcon
@@ -559,11 +567,18 @@ export function AddProviderInstanceDialog({
                             size="xs"
                             variant="outline"
                             disabled={
-                              added || !canManageProviders || isSaving || isPreparingRegistryAgent
+                              (added && !canSignIn) ||
+                              !canManageProviders ||
+                              isSaving ||
+                              isPreparingRegistryAgent
                             }
-                            onClick={() => void createInstance(id, instance, true)}
+                            onClick={() =>
+                              canSignIn
+                                ? setCreatedInstanceId(id)
+                                : void createInstance(id, instance, true)
+                            }
                           >
-                            {added ? gt`Added` : gt`Connect`}
+                            {canSignIn ? gt`Sign in` : added ? gt`Added` : gt`Connect`}
                           </Button>
                         </div>
                       );

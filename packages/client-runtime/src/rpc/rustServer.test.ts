@@ -190,6 +190,15 @@ function seedSnapshot(file: string) {
   }
 }
 
+const pixelPng = {
+  type: "image",
+  name: "pixel.png",
+  mimeType: "image/png",
+  sizeBytes: 68,
+  dataUrl:
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+} as const;
+
 const codexAgent = `
 const fs = require("node:fs");
 const profile = process.env.CODEX_HOME + "/signed-in";
@@ -231,7 +240,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   else if(method==="mcpServer/resource/read"&&params.threadId===threadId&&params.server==="docs")ok({contents:[{uri:params.uri,mimeType:"text/html;profile=mcp-app",text:"<p>document</p>",_meta:{ui:{csp:{connectDomains:["https://docs.test","*","https://example.test; default-src *"]}}}}]});
   else if(method==="mcpServerStatus/list"&&params.threadId===threadId&&params.serverName==="docs")ok({data:[{name:"docs",tools:{view:{name:"view",annotations:{readOnlyHint:true,title:"View"},_meta:{ui:{visibility:["app"]}}},hidden:{name:"hidden",_meta:{ui:{visibility:["model"]}}}}}]});
   else if(method==="mcpServer/tool/call"&&params.threadId===threadId&&params.server==="docs")ok({content:[{type:"text",text:params.tool}]});
-  else if(method==="model/list")ok({data:[{model:"fixture",displayName:"Fixture",isDefault:true,defaultReasoningEffort:"low",
+  else if(method==="model/list")ok({data:[{model:"fixture",displayName:"Fixture",isDefault:true,inputModalities:["text","image"],defaultReasoningEffort:"low",
     supportedReasoningEfforts:[{reasoningEffort:"low"},{reasoningEffort:"high"}]}],nextCursor:null});
   else if(method==="skills/list")ok({data:[{cwd:params.cwds[0],skills:["off","project","thread"].map(name=>({name,path:params.cwds[0]+"/"+name+"/SKILL.md",enabled:true}))}]});
   else if(method==="configRequirements/read")ok({requirements:null});
@@ -241,9 +250,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   }else if(method==="turn/start"&&params.input.some(part=>part.text==="wait-for-steering")){
     ok({turn:{id:turnId}});
     notify("item/agentMessage/delta",{itemId:"prompt",delta:"waiting "});
-  }else if(method==="turn/steer"&&params.threadId===threadId&&params.expectedTurnId===turnId&&params.input[0].text==="inline-steer"){
+  }else if(method==="turn/steer"&&params.threadId===threadId&&params.expectedTurnId===turnId&&params.input[0].text.startsWith("inline-steer")&&params.input[1]?.url===${JSON.stringify(pixelPng.dataUrl)}){
     ok({turnId});
-  }else if(method==="turn/steer"&&params.threadId===threadId&&params.expectedTurnId===turnId&&params.input[0].text==="follow-steer"){
+  }else if(method==="turn/steer"&&params.threadId===threadId&&params.expectedTurnId===turnId&&params.input[0].text.startsWith("follow-steer")&&params.input[1]?.url===${JSON.stringify(pixelPng.dataUrl)}){
     notify("item/agentMessage/delta",{itemId:"prompt",delta:"received"});
     ok({turnId});
     notify("turn/completed",{turn:{id:turnId,status:"completed"}});
@@ -3578,14 +3587,7 @@ function verifyAttachments(client: WsRpcProtocolClient, httpBaseUrl: string, thr
     const response = yield* http.get(httpBaseUrl + download.relativeUrl);
     expect(yield* response.text).toBe("cadre");
     expect(response.headers["content-disposition"]).toContain("attachment");
-    const png = {
-      type: "image",
-      name: "pixel.png",
-      mimeType: "image/png",
-      sizeBytes: 68,
-      dataUrl:
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-    } as const;
+    const png = pixelPng;
     const persist = client["assets.persistChatAttachments"];
     const imageInput = { threadId, messageId: MessageId.make("next"), attachments: [png] };
     expect(
@@ -4399,13 +4401,19 @@ function verifyProvider(
           ),
           Stream.runHead,
         );
+        const uploadPixel = (id: string) =>
+          client["assets.persistChatAttachments"]({
+            ...steerThread,
+            messageId: MessageId.make(id),
+            attachments: [pixelPng],
+          });
         const direct = {
           ...followUp,
           ...steerThread,
           commandId: CommandId.make("direct-steer"),
           messageId: MessageId.make("inline-steer"),
           modelSelection: steering.projection.thread.modelSelection,
-          attachments: [],
+          attachments: (yield* uploadPixel("inline-steer")).attachments,
           deliveryIntent: "steer",
           text: "inline-steer",
         } as const;
@@ -4432,7 +4440,7 @@ function verifyProvider(
           commandId: CommandId.make("enqueue-steer"),
           messageId: MessageId.make("steering-input"),
           text: "follow-steer",
-          attachments: [],
+          attachments: (yield* uploadPixel("steering-input")).attachments,
           dispatchMode: { type: "queue_after_active" },
         });
         const queued = yield* client["orchestration.getThreadProjection"](steerThread);
@@ -4460,6 +4468,11 @@ function verifyProvider(
         );
         const steered = yield* client["orchestration.getThreadProjection"](steerThread);
         expect(steered.runs.slice(1).map((r) => r.status)).toEqual(["cancelled", "cancelled"]);
+        expect(
+          steered.messages
+            .filter((m) => m.text.endsWith("-steer"))
+            .map((m) => m.attachments?.[0]?.name),
+        ).toEqual(["pixel.png", "pixel.png"]);
         expect(steered.messages.map((m) => m.text)).toEqual([
           "wait-for-steering",
           "waiting ",

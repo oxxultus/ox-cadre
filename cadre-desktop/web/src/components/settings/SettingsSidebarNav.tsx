@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useProviderUpdateCount } from "../ProviderUpdatesAction";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, part, plural } from "gt-react";
 
@@ -163,6 +164,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const { isMobile, setOpenMobile, setOpen } = useSidebar();
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
+  const providerUpdates = useProviderUpdateCount();
   const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(
@@ -538,6 +540,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                   <span className={cn("truncate")}>
                                     {m(SETTINGS_NAV_LABELS[to])}
                                   </span>
+                                  {to === "/settings/providers" && providerUpdates > 0 ? (
+                                    <span
+                                      className="ms-auto rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary tabular-nums"
+                                      aria-label={gt`Provider updates available`}
+                                    >
+                                      {providerUpdates}
+                                    </span>
+                                  ) : null}
                                 </SidebarMenuButton>
                               </SidebarMenuItem>
                             );

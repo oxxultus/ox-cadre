@@ -370,8 +370,8 @@ fn dispatch_inner(
     } else {
         commit()?
     };
-    if let Some((permit, key, content)) = delivery {
-        permit.send((key, content));
+    if let Some(message) = delivery {
+        delivery::send(&app, message);
     }
     // Deliver only after the receipt and request resolution commit together.
     let resolved = response.and_then(|(run, decision)| {

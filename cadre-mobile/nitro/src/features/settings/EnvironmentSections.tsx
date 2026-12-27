@@ -1,3 +1,4 @@
+import { canUpdateEnvironmentProvider as canUpdateProvider } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import {
   canRemoveRoute,
@@ -362,21 +363,6 @@ export function ServerUpdateSection(props: {
   );
 }
 
-function canUpdateProvider(provider: ServerProvider) {
-  const compatibility = provider.compatibilityAdvisory?.latestVersionStatus;
-  return (
-    provider.installed &&
-    provider.availability !== "unavailable" &&
-    provider.versionAdvisory?.status === "behind_latest" &&
-    provider.versionAdvisory.canUpdate &&
-    provider.versionAdvisory.latestVersion !== null &&
-    compatibility !== "broken" &&
-    compatibility !== "unsupported" &&
-    provider.updateState?.status !== "running" &&
-    provider.updateState?.status !== "queued"
-  );
-}
-
 const PROVIDER_UPDATE_LABELS = {
   idle: undefined,
   queued: msg("Update queued"),
@@ -387,7 +373,10 @@ const PROVIDER_UPDATE_LABELS = {
 } as const;
 
 /** Each enabled provider's version, with refresh and in-place updates. */
-export function ProvidersSection(props: { readonly environmentId: EnvironmentId }) {
+export function ProvidersSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly title?: string;
+}) {
   const m = useMessages();
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
@@ -404,14 +393,17 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
     (provider) =>
       provider.updateState?.status === "running" || provider.updateState?.status === "queued",
   );
-  const runRefresh = async () => {
+  const runRefresh = async (versionsOnly = false) => {
+    if (versionsOnly ? !canManage : !canRead) return;
     if (refreshingRef.current || providerBusy || updatingProvidersRef.current.size > 0) return;
     refreshingRef.current = true;
     setRefreshing(true);
     setError(null);
     const result = await runAtomCommand(appAtomRegistry, serverEnvironment.refreshProviders, {
       environmentId: props.environmentId,
-      input: { refreshModels: true, reloadSecrets: true },
+      input: versionsOnly
+        ? { checkForUpdates: true }
+        : { refreshModels: true, reloadSecrets: true },
     });
     refreshingRef.current = false;
     setRefreshing(false);
@@ -439,7 +431,15 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
   };
 
   return (
-    <GroupedSection title={m(msg("Providers"))}>
+    <GroupedSection title={props.title ?? m(msg("Providers"))}>
+      {canManage ? (
+        <ActionRow
+          icon="arrow.down.circle"
+          title={m(msg("Check for updates"))}
+          disabled={refreshing || providerBusy || updatingProviders.size > 0}
+          onPress={() => void runRefresh(true)}
+        />
+      ) : null}
       <ActionRow
         icon="arrow.clockwise"
         title={m(msg("Refresh providers"))}

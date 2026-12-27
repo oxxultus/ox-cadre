@@ -515,10 +515,16 @@ pub(super) async fn run() -> Result<()> {
             let _ = agent.refresh(false).await;
         });
     }
-    if app.providers.managed && app.settings.provider_update_checks() {
-        let app = app.clone();
+    if app.providers.managed {
+        let server = Arc::downgrade(&app);
         tokio::spawn(async move {
-            let _ = provider::registry::check_updates(&app).await;
+            while let Some(app) = server.upgrade() {
+                if app.settings.provider_update_checks() {
+                    let _ = provider::registry::check_updates(&app).await;
+                }
+                drop(app);
+                tokio::time::sleep(std::time::Duration::from_secs(12 * 60 * 60)).await;
+            }
         });
     }
     let _cli_listener = cli_routes.map(|routes| {

@@ -29,7 +29,6 @@ import {
   shouldShowArm64IntelBuildWarning,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
-import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -253,7 +252,7 @@ export function SidebarUpdatePill() {
   // The desktop updates this machine, whose policy the primary environment reports.
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const [isActionPending, setIsActionPending] = useState(false);
-  const [checkingProviders, setCheckingProviders] = useState(false);
+  const [checkingApp, setCheckingApp] = useState(false);
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
   const suppressReleaseNotesFocusOpen = useRef(false);
@@ -269,7 +268,6 @@ export function SidebarUpdatePill() {
     undefined,
     isConfirmingEverything && action === "download",
   );
-  const checkProviderUpdates = useCheckProviderUpdates();
   const runsEverything = everything.hasUpdates && !isDownloading;
   // A local update alone still confirms through the dialog when it would leave servers behind.
   const confirmsEverything =
@@ -286,10 +284,7 @@ export function SidebarUpdatePill() {
       ? getDesktopUpdateButtonTooltip(state, messages)
       : gt`Update available`;
   const isInteractionDisabled =
-    isDesktopUpdateButtonDisabled(state) ||
-    isActionPending ||
-    isRunningEverything ||
-    checkingProviders;
+    isDesktopUpdateButtonDisabled(state) || isActionPending || isRunningEverything || checkingApp;
   const showReleaseNotesPopover =
     !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(iconStatus !== null, state);
 
@@ -309,16 +304,13 @@ export function SidebarUpdatePill() {
 
     if (confirmsEverything) {
       setIsConfirmingEverything(true);
-      // Machines that still cache an older latest version add their rows while the dialog is open.
-      setCheckingProviders(true);
+      setCheckingApp(true);
       // With no app update on offer, a newer build found now adds this app's row too.
       const appCheck =
         bridge && action === "none" && canCheckForUpdate(state)
           ? bridge.checkForUpdate()
           : undefined;
-      void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
-        setCheckingProviders(false),
-      );
+      void Promise.allSettled([appCheck]).then(() => setCheckingApp(false));
       return;
     }
 
@@ -381,7 +373,7 @@ export function SidebarUpdatePill() {
           : []
       }
       restarts={everything.restarts}
-      checking={checkingProviders}
+      checking={checkingApp}
       onConfirm={() => void runEverything()}
     />
   );
@@ -441,7 +433,7 @@ export function SidebarUpdatePill() {
           aria-label={tooltip}
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
-            "inline-flex size-8 items-center justify-center rounded-full bg-sidebar-control-surface text-sidebar-foreground outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full bg-sidebar-control-surface px-2.5 text-xs font-medium text-sidebar-foreground outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
             isInteractionDisabled
               ? "cursor-not-allowed"
               : "cursor-pointer hover:bg-sidebar-row-hover",
@@ -471,6 +463,9 @@ export function SidebarUpdatePill() {
           }}
         >
           {statusIcon}
+          {everything.providerCount > 0 && localUpdateVersion !== null
+            ? gt`Update all`
+            : gt`Update`}
         </button>
       );
 

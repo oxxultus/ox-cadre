@@ -1,3 +1,4 @@
+import { ProvidersSection } from "./EnvironmentSections.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -101,25 +102,29 @@ function EnvironmentProviders(props: {
     );
   }
   return (
-    <GroupedSection title={props.target.label}>
-      {accounts.map((provider) => (
-        <ProviderAccount
-          key={provider.instanceId}
-          environmentId={props.target.environmentId}
-          environmentLabel={props.target.label}
-          provider={provider}
-        />
-      ))}
-      {accounts.length === 0 && claudeAccounts.length === 0 ? (
-        <TextBlock
-          lines={[m(msg("Configure a provider with in-app sign-in in web or desktop Settings."))]}
-        />
-      ) : null}
-      {claudeAccounts.map((provider) => (
-        <ClaudeAccount key={provider.instanceId} environment={props.target} provider={provider} />
-      ))}
-      {canAddClaude ? <AddClaudeAccount key="add-claude" environment={props.target} /> : null}
-    </GroupedSection>
+    <>
+      {" "}
+      <GroupedSection title={props.target.label}>
+        {accounts.map((provider) => (
+          <ProviderAccount
+            key={provider.instanceId}
+            environmentId={props.target.environmentId}
+            environmentLabel={props.target.label}
+            provider={provider}
+          />
+        ))}
+        {accounts.length === 0 && claudeAccounts.length === 0 ? (
+          <TextBlock
+            lines={[m(msg("Configure a provider with in-app sign-in in web or desktop Settings."))]}
+          />
+        ) : null}
+        {claudeAccounts.map((provider) => (
+          <ClaudeAccount key={provider.instanceId} environment={props.target} provider={provider} />
+        ))}
+        {canAddClaude ? <AddClaudeAccount key="add-claude" environment={props.target} /> : null}
+      </GroupedSection>
+      <ProvidersSection environmentId={props.target.environmentId} title={m(msg("Updates"))} />
+    </>
   );
 }
 

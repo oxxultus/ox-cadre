@@ -459,6 +459,17 @@ impl State {
     }
 
     fn cli_status(&mut self, agent: &Provider, cli: LocalCli, signed_in: bool) {
+        if cli == LocalCli::Antigravity
+            && self.cancel.is_none()
+            && self.authenticated != Some(signed_in)
+            && matches!(
+                self.auth["phase"].as_str(),
+                Some("failed" | "cancelled" | "succeeded")
+            )
+        {
+            self.auth = Value::Null;
+            self.owner = None;
+        }
         self.authenticated = Some(signed_in);
         self.local_login = true;
         self.logout = false;
@@ -648,7 +659,7 @@ impl Provider {
         let cwd = self.directory.join("work");
         if let Some(cli) = self.local_cli {
             // A passive status check avoids opening an ACP session and starting user tools.
-            if !models && cli == LocalCli::Antigravity {
+            if cli == LocalCli::Antigravity {
                 let signed_in = self.local_login_current().await?;
                 let mut pool = self.lock()?;
                 if !signed_in {
@@ -659,7 +670,9 @@ impl Provider {
                 }
                 pool.setup.cli_status(self, cli, signed_in);
                 pool.setup.publish(self);
-                return Ok(());
+                if !signed_in || !models {
+                    return Ok(());
+                }
             }
             let result = async {
                 let mut session = self.connect(&cwd, false).await?;
@@ -679,7 +692,9 @@ impl Provider {
                     pool.setup.models.clear();
                     pool.setup.reasoning.clear();
                     pool.setup.fast_tiers.clear();
-                    pool.setup.cli_status(self, cli, false);
+                    if cli != LocalCli::Antigravity || error.is::<AuthRequired>() {
+                        pool.setup.cli_status(self, cli, false);
+                    }
                     pool.setup.publish(self);
                     if !error.is::<AuthRequired>() {
                         return Err(error);
@@ -760,10 +775,17 @@ impl Provider {
         let cwd = self.directory.join("work");
         let session = if let Some(cli) = self.local_cli {
             ensure!(!logout, "Manage this account in the CLI");
-            ensure!(
-                !self.local_login_current().await?,
-                "Already signed in on this Mac"
-            );
+            if self.local_login_current().await? {
+                let mut pool = self.lock()?;
+                pool.setup.cli_status(self, cli, true);
+                pool.setup.publish(self);
+                pool.setup.auth = json!({"flowId":null,"authorizationUrl":null,"message":null});
+                let reply = pool.setup.phase(self, "succeeded", Value::Null);
+                drop(pool);
+                drop(exclusive);
+                self.discover_after_login(app);
+                return Ok(reply);
+            }
             self.lock()?.setup.cli_status(self, cli, false);
             None
         } else {
@@ -826,7 +848,11 @@ impl Provider {
                 return Ok(state.auth_snapshot(&agent));
             }
             let phase = if let Ok(Ok(verified)) = result {
-                state.authenticated = Some(verified.is_some());
+                if let Some(cli @ LocalCli::Antigravity) = agent.local_cli {
+                    state.cli_status(&agent, cli, true);
+                } else {
+                    state.authenticated = Some(verified.is_some());
+                }
                 if let Some(verified) = verified {
                     state.identify(&agent, &verified);
                     state.observe_reasoning(&verified, "default");
@@ -838,10 +864,23 @@ impl Provider {
                 "failed"
             };
             state.publish(&agent);
+            let reply = state.phase(&agent, phase, Value::Null);
+            drop(pool);
             drop(exclusive);
-            Ok::<_, anyhow::Error>(state.phase(&agent, phase, Value::Null))
+            if phase == "succeeded" && agent.local_cli == Some(LocalCli::Antigravity) {
+                agent.discover_after_login(&app);
+            }
+            Ok::<_, anyhow::Error>(reply)
         });
         if logout { task.await? } else { Ok(initial) }
+    }
+
+    fn discover_after_login(&self, app: &App) {
+        if let Some(agent) = super::find(app, &self.instance) {
+            tokio::spawn(async move {
+                let _ = agent.refresh(true).await;
+            });
+        }
     }
 
     async fn authenticate(
@@ -856,6 +895,10 @@ impl Provider {
                 "Wrong CLI login method"
             );
             cli.login(self).await?;
+            if cli == LocalCli::Antigravity {
+                // Account verification has completed. ACP discovery must not block sign-in.
+                return Ok(None);
+            }
             return self.verify_login().await.map(Some);
         }
         let mut session = session.context("Missing login session")?;
@@ -1055,7 +1098,14 @@ impl Provider {
                 }
                 let state = match tag {
                     "provider.auth.subscribe" => {
-                        if !self.chatgpt && self.lock()?.setup.methods.is_none() {
+                        let probe = {
+                            let pool = self.lock()?;
+                            pool.setup.methods.is_none()
+                                || (self.local_cli == Some(LocalCli::Antigravity)
+                                    && pool.setup.authenticated != Some(true)
+                                    && pool.setup.cancel.is_none())
+                        };
+                        if !self.chatgpt && probe {
                             self.refresh(false).await?;
                         }
                         let mut pool = self.lock()?;

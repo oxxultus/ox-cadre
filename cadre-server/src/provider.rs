@@ -111,7 +111,7 @@ struct PendingApproval {
 #[derive(Default)]
 struct Pool {
     setup: setup::State,
-    steering: HashMap<String, mpsc::Sender<(String, String)>>,
+    steering: HashMap<String, mpsc::Sender<cadre_codex::SteerInput>>,
     workflow_stops: HashMap<String, mpsc::Sender<claude::StopRequest>>,
     idle: HashMap<String, Idle>,
     running: HashMap<String, oneshot::Sender<()>>,

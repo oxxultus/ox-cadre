@@ -145,6 +145,7 @@ import {
 import {
   getUserQueuedThreadRuns,
   threadCanSteer,
+  threadSteersWithImages,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
@@ -4465,6 +4466,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 phase={phase}
                                 canSteer={canSteer}
+                                canSteerImages={threadSteersWithImages(serverProjection)}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||

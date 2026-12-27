@@ -196,7 +196,7 @@ function SidebarProfile() {
     if (isMobile) setOpenMobile(false);
   };
   return (
-    <div className="flex min-h-12 items-center gap-1">
+    <div className="group/footer flex min-h-12 items-center gap-1">
       <div
         data-sidebar-account=""
         className="group/account relative flex min-w-0 flex-1 items-center rounded-xl bg-sidebar-row-hover/50 pe-1.5 transition-colors hover:bg-sidebar-row-hover has-[:focus-visible]:bg-sidebar-row-hover motion-reduce:transition-none"
@@ -221,7 +221,7 @@ function SidebarProfile() {
               activeOptions={{ exact: true }}
               aria-label={gt`Settings`}
               onClick={close}
-              className="pointer-events-none grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground opacity-0 transition-[color,opacity] duration-150 outline-none group-hover/account:pointer-events-auto group-hover/account:opacity-100 group-has-[:focus-visible]/account:pointer-events-auto group-has-[:focus-visible]/account:opacity-100 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+              className="pointer-events-none grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground opacity-0 transition-[color,opacity] duration-150 outline-none group-has-[[data-sidebar-update]]/footer:pointer-events-auto group-has-[[data-sidebar-update]]/footer:opacity-100 group-hover/account:pointer-events-auto group-hover/account:opacity-100 group-has-[:focus-visible]/account:pointer-events-auto group-has-[:focus-visible]/account:opacity-100 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
             >
               <SettingsIcon className="size-4" />
             </Link>

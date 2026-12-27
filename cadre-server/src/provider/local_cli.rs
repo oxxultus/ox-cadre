@@ -122,13 +122,33 @@ impl LocalCli {
     }
 
     pub(super) async fn login(self, provider: &Provider) -> Result<()> {
-        let status = self
+        let mut child = self
             .command(provider)?
             .arg("login")
             .stdout(Stdio::null())
-            .status()
-            .await?;
-        ensure!(status.success(), "CLI sign-in did not complete");
+            .spawn()?;
+        if self == Self::Antigravity {
+            // macOS may complete the account login in Antigravity while the CLI
+            // is still waiting for its own browser callback.
+            loop {
+                tokio::select! {
+                    status = child.wait() => {
+                        let _ = status?;
+                        ensure!(provider.local_login_current().await?, "Google sign-in did not complete");
+                        return Ok(());
+                    }
+                    _ = tokio::time::sleep(Duration::from_secs(3)) => {
+                        if matches!(provider.local_login_current().await, Ok(true)) {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+        ensure!(
+            child.wait().await?.success(),
+            "CLI sign-in did not complete"
+        );
         Ok(())
     }
 }

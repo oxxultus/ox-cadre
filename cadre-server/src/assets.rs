@@ -5,7 +5,6 @@ use crate::{
     App,
     auth::{self, Permissions},
     command::required,
-    turn::Job,
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -421,17 +420,21 @@ pub(crate) fn claim_owned(
         .collect()
 }
 
-pub async fn prompt(app: &App, job: &Arc<Job>, images: bool) -> Result<Vec<Value>> {
-    if job.attachments.is_empty() {
-        return Ok(vec![json!({"type":"text","text":job.prompt})]);
+pub async fn prompt(
+    app: &App,
+    prompt: &str,
+    attachments: &[Value],
+    images: bool,
+) -> Result<Vec<Value>> {
+    if attachments.is_empty() {
+        return Ok(vec![json!({"type":"text","text":prompt})]);
     }
-    let (app, job) = (app.clone(), job.clone());
+    let (app, mut text, attachments) = (app.clone(), prompt.to_owned(), attachments.to_vec());
     let slot = app.assets.transfers.clone().acquire_owned().await?;
     tokio::task::spawn_blocking(move||{
         let _slot=slot;
-        let mut text=job.prompt.clone();
         let mut blocks=Vec::new();
-        for meta in &job.attachments{
+        for meta in &attachments{
             let path=app.assets.path(meta)?;
             ensure!(path.symlink_metadata()?.is_file(),"Missing attachment");
             text.push_str(&format!("\n[Attached {} {} is saved at: {}]", required(meta,"type")?,meta["name"],path.display()));
