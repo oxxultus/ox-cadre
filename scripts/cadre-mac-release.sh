@@ -13,6 +13,13 @@ version=$(plutil -extract CFBundleShortVersionString raw "$plist")
 grep -qx 'provider: github' "$feed"
 grep -qx 'owner: oxxultus' "$feed"
 grep -qx 'repo: ox-cadre' "$feed"
+web="$app/Contents/Resources/app.asar.unpacked/cadre-desktop/web/dist"
+[[ -f "$web/index.html" && -d "$web/assets" ]]
+restricted=$(find "$web" \( -type f ! -perm -0444 -o -type d ! -perm -0555 \) -print -quit)
+if [[ -n "$restricted" ]]; then
+  echo "Bundled web assets must be readable by all Mac users ($restricted)" >&2
+  exit 1
+fi
 codesign --verify --deep --strict "$app"
 xcrun stapler validate "$app"
 server_version=$("$app/Contents/Resources/cadre-server" --version)
