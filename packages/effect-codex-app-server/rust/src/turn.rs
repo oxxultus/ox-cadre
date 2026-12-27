@@ -139,6 +139,7 @@ impl Session {
     ) -> Result<End> {
         self.turn = Some(turn.into());
         let mut streamed = HashSet::new();
+        let mut asked = HashSet::new();
         let mut streaming_item = None;
         let mut last_usage_total = None;
         let mut children = HashSet::new();
@@ -375,6 +376,19 @@ impl Session {
                 }
                 "item/completed" if matching && p["item"]["type"] == "agentMessage" => {
                     let id = text(&p["item"]["id"])?;
+                    let item = &p["item"];
+                    if item["delivery"] == "async"
+                        && let Some(rows) = message_questions(&item["questions"])
+                    {
+                        if asked.insert(id.to_owned()) {
+                            ensure!(asked.len() <= 64, "Too many questions");
+                            output
+                                .send(PromptEvent::MessageQuestions(rows))
+                                .await
+                                .context("Stream closed")?;
+                        }
+                        continue;
+                    }
                     let full = p["item"]["text"]
                         .as_str()
                         .context("Invalid Codex message")?;
@@ -605,6 +619,33 @@ fn todo(p: &Value) -> Option<Plan> {
         .filter(|t| !t.is_empty())
         .map(str::to_owned);
     Some(Plan::Todo { steps, explanation })
+}
+
+fn message_questions(input: &Value) -> Option<Vec<Value>> {
+    let rows = input.as_array()?;
+    if rows.is_empty() || rows.len() > 32 || input.to_string().len() > 32 * 1024 {
+        return None;
+    }
+    rows.iter().enumerate().map(|(index, row)| {
+        if row.get("isSecret").is_some_and(|v| v != false) {
+            return None;
+        }
+        let title = row["title"].as_str()?.trim();
+        if title.is_empty() {
+            return None;
+        }
+        let mut options = Vec::new();
+        let mut seen = HashSet::new();
+        if !row["options"].is_null() {
+            for option in row["options"].as_array()? {
+                let label = option.as_str()?.trim();
+                if !label.is_empty() && seen.insert(label) {
+                    options.push(json!({"label":label,"description":label}));
+                }
+            }
+        }
+        Some(json!({"id":index.to_string(),"header":"Question","question":title,"options":options}))
+    }).collect()
 }
 
 fn questions(input: &Value) -> Option<Vec<Value>> {

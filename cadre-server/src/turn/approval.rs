@@ -8,6 +8,33 @@ pub(crate) fn open(
     key: &str,
     request: &PromptRequest,
 ) -> Result<Vec<Event>> {
+    create(db, job, now, key, request, false)
+}
+
+pub(crate) fn open_message(
+    db: &Connection,
+    job: &Job,
+    now: &str,
+    questions: Vec<Value>,
+) -> Result<Vec<Event>> {
+    create(
+        db,
+        job,
+        now,
+        &Uuid::new_v4().to_string(),
+        &PromptRequest::Questions(questions),
+        true,
+    )
+}
+
+fn create(
+    db: &Connection,
+    job: &Job,
+    now: &str,
+    key: &str,
+    request: &PromptRequest,
+    message: bool,
+) -> Result<Vec<Event>> {
     let run = &job.run;
     let thread = &job.thread;
     ensure!(
@@ -59,8 +86,14 @@ pub(crate) fn open(
     let owner:Option<String>=db.query_row("SELECT json_extract(p.payload_json,'$.providerSessionId') FROM orchestration_v2_projection_provider_threads p
         JOIN orchestration_v2_projection_runs r USING(thread_id,provider_thread_id)
         WHERE r.thread_id=?1 AND r.run_id=?2",[thread,run],|r|r.get(0)).optional()?.flatten();
+    let capability = if message {
+        item["responseMode"] = json!("message");
+        json!({"type":"message"})
+    } else {
+        json!({"type":"live","providerSessionId":owner.as_deref().unwrap_or(run),"supportsFeedback":false})
+    };
     let runtime = json!({"id":key,"nodeId":node_id,"providerTurnId":null,"nativeRequestRef":null,"kind":kind,
-        "status":"pending","responseCapability":{"type":"live","providerSessionId":owner.as_deref().unwrap_or(run),"supportsFeedback":false},
+        "status":"pending","responseCapability":capability,
         "createdAt":now,"resolvedAt":null});
     db.execute("INSERT INTO orchestration_v2_projection_nodes
         (node_id,thread_id,run_id,root_node_id,kind,status,runtime_request_id,started_at,payload_json)
@@ -93,6 +126,103 @@ pub(crate) fn declined(db: &Connection, job: &Job) -> Result<bool> {
         [&job.thread, &job.run],
         |row| row.get(0),
     )?)
+}
+
+pub(crate) fn asked_by_message(db: &Connection, job: &Job) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM orchestration_v2_projection_turn_items
+        WHERE thread_id=?1 AND run_id=?2 AND type='user_input_request'
+        AND json_extract(payload_json,'$.responseMode')='message')",
+        [&job.thread, &job.run],
+        |r| r.get(0),
+    )?)
+}
+
+// Message questions outlive the provider turn. Resolve them in the same transaction as
+// the ordinary user message so a failed send leaves the question available for retry.
+pub(crate) fn answer_message(
+    db: &Connection,
+    thread: &str,
+    input: &Value,
+    now: &str,
+) -> Result<Option<(Vec<Event>, Value)>> {
+    let key = required(input, "requestId")?;
+    let row: Option<(String,String)> = db.query_row("SELECT i.run_id,i.payload_json
+        FROM orchestration_v2_projection_runtime_requests q
+        JOIN orchestration_v2_projection_turn_items i ON i.thread_id=q.thread_id
+          AND json_extract(i.payload_json,'$.nodeId')=q.node_id
+        WHERE q.thread_id=?1 AND q.runtime_request_id=?2 AND q.kind='user_input' AND q.status='pending'
+          AND json_extract(q.payload_json,'$.responseCapability.type')='message'
+          AND i.type='user_input_request' AND i.status='waiting'",
+        [thread,key], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+    let Some((run, raw)) = row else {
+        return Ok(None);
+    };
+    command::allow_only(
+        input,
+        &[
+            "requestId",
+            "answers",
+            "attachmentsByQuestionId",
+            "createdBy",
+            "creationSource",
+            "modelSelection",
+        ],
+    )?;
+    let item: Value = serde_json::from_str(&raw)?;
+    let questions = item["questions"].as_array().context("Missing questions")?;
+    let files = input
+        .get("attachmentsByQuestionId")
+        .map(|v| v.as_object().context("Invalid files"))
+        .transpose()?;
+    if let Some(files) = files {
+        ensure!(
+            files
+                .keys()
+                .all(|k| questions.iter().any(|q| q["id"] == *k)),
+            "Unknown question"
+        );
+    }
+    let events = close(db, thread, &run, now, Some((key, input)))?;
+    let mut replies = vec![];
+    let mut attachments = vec![];
+    for q in questions {
+        let id = required(q, "id")?;
+        let answer = &input["answers"][id];
+        let text = if let Some(list) = answer.as_array() {
+            list.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            answer.as_str().unwrap_or_default().to_owned()
+        };
+        let start = attachments.len();
+        if let Some(values) = files.and_then(|m| m.get(id)) {
+            attachments.extend_from_slice(values.as_array().context("Invalid attachments")?);
+        }
+        let title = required(q, "question")?;
+        if text.trim().is_empty() {
+            ensure!(attachments.len() > start, "Missing answer");
+            replies.push(title.to_owned());
+        } else {
+            replies.push(format!("{title}\n{text}"));
+        }
+    }
+    let mut text = replies.join("\n\n");
+    // A provider-supplied question must never become a slash command or skill invocation.
+    if text.starts_with(['/', '$']) {
+        text.insert_str(0, "> ");
+    }
+    let mut message = json!({"type":"message.dispatch","commandId":input["commandId"],"threadId":thread,
+        "messageId":format!("async-answer:{key}"),"createdBy":"user","text":text,
+        "attachments":attachments,"dispatchMode":{"type":"start_immediately"},"deliveryIntent":"auto"});
+    for field in ["modelSelection", "creationSource"] {
+        if let Some(value) = input.get(field) {
+            message[field] = value.clone();
+        }
+    }
+    Ok(Some((events, message)))
 }
 
 pub(crate) fn dismiss(
@@ -128,7 +258,7 @@ pub(crate) fn close(
         JOIN orchestration_v2_projection_turn_items i ON i.run_id=n.run_id AND i.thread_id=n.thread_id
             AND i.type=n.kind AND json_extract(i.payload_json,'$.requestId')=q.runtime_request_id
         WHERE n.thread_id=?1 AND n.run_id=?2 AND q.status='pending' AND n.kind IN ('approval_request','user_input_request') AND n.status='waiting'
-        AND (?3 IS NULL OR q.runtime_request_id=?3)",
+        AND ((?3 IS NULL AND json_extract(q.payload_json,'$.responseCapability.type') IS NOT 'message') OR q.runtime_request_id=?3)",
         params![thread,run,response.map(|(id,_)|id)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
     let Some((node, runtime, item)) = row else {
         ensure!(response.is_none(), "Approval expired");

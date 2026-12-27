@@ -279,8 +279,15 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
     for(const status of ["inProgress","completed"])notify("turn/plan/updated",{plan:[{step:"Inspect",status}]});
     notify("item/completed",{item:{type:"plan",id:"plan",text:"# Proposed work"}});
     notify("turn/completed",{turn:{id:turnId,status:"completed"}});
-  }else if(method==="turn/start"&&proposed&&params.collaborationMode?.mode==="default"){
+  }else if(method==="turn/start"&&params.input[0]?.text==="Report?\\nShort\\n\\nDetails?\\n한글"){
     ok({turn:{id:turnId}});
+    notify("item/completed",{item:{type:"agentMessage",id:"handled",text:"answers received"}});
+    notify("turn/completed",{turn:{id:turnId,status:"completed"}});
+  }else if(method==="turn/start"&&proposed&&params.collaborationMode?.mode==="default"){
+    const questions={type:"agentMessage",id:"choices",text:"",delivery:"async",questions:[{title:"Report?",options:["Short","Long"]},{title:"Details?"}]};
+    ok({turn:{id:turnId}});
+    notify("item/completed",{item:questions,threadId:"foreign"});
+    for(let i=0;i<2;i++)notify("item/completed",{item:questions});
     notify("item/completed",{item:{type:"agentMessage",id:"done",text:"Implemented"}});
     notify("turn/completed",{turn:{id:turnId,status:"completed"}});
   }else if(method==="turn/start"&&params.effort==="low"&&params.approvalPolicy==="on-request"&&params.sandboxPolicy.type==="workspaceWrite"&&params.sandboxPolicy.networkAccess===false){
@@ -5089,6 +5096,48 @@ function verifyProvider(
         yield* waitForTurn(native.threadId, 4);
         const done = yield* client["orchestration.getThreadProjection"](target);
         expect(done.messages.at(-1)?.text).toBe("Implemented");
+        const prompts = done.runtimeRequests.filter((r) => r.status === "pending");
+        expect(prompts).toMatchObject([
+          { kind: "user_input", responseCapability: { type: "message" } },
+        ]);
+        const question = prompts[0]!;
+        expect(
+          done.turnItems.find(
+            (i) => i.type === "user_input_request" && i.requestId === question.id,
+          ),
+        ).toMatchObject({
+          responseMode: "message",
+          questions: [
+            { id: "0", question: "Report?", options: [{ label: "Short" }, { label: "Long" }] },
+            { id: "1", question: "Details?" },
+          ],
+        });
+        const response = {
+          ...reply,
+          commandId: CommandId.make("answer-async"),
+          requestId: question.id,
+          answers: { "0": ["Short"], "1": "한글" },
+        };
+        expect(yield* Effect.isFailure(dispatch({ ...response, answers: { "0": "Short" } }))).toBe(
+          true,
+        );
+        yield* dispatch(response);
+        yield* dispatch(response);
+        yield* waitForTurn(native.threadId, 5);
+        const answered = yield* client["orchestration.getThreadProjection"](target);
+        expect(answered.messages.at(-1)?.text).toBe("answers received");
+        expect(
+          answered.messages.filter((m) => m.id === `async-answer:${question.id}`),
+        ).toHaveLength(1);
+        expect(answered.runtimeRequests.find((r) => r.id === question.id)).toMatchObject({
+          status: "resolved",
+          answers: response.answers,
+        });
+        expect(
+          yield* Effect.isFailure(
+            dispatch({ ...response, commandId: CommandId.make("expired-async") }),
+          ),
+        ).toBe(true);
         expect(done.plans.find((p) => p.id === plan.id)?.status).toBe("completed");
         expect(
           yield* Effect.isFailure(
@@ -6245,7 +6294,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                 : gitMode
                   ? 17
                   : 26 +
-                    (discover ? 21 : 0) +
+                    (discover ? 22 : 0) +
                     (discover && supportsPty ? 29 : 0) +
                     (supportsGit ? 1 : 0),
           );

@@ -415,17 +415,32 @@ export function PendingUserInputCard(props: {
         layout={{ flex: undefined, flexShrink: 1 }}
       >
         <ScrollViewContent layout={{ gap: 10 }}>
-          {request.questions.map((question) => {
+          {request.questions.map((question, questionIndex) => {
             const draft = drafts[question.id];
             const hint = question.multiSelect ? m(msg("Select all that apply")) : null;
             return (
               <View key={question.id} layout={{ gap: 8, paddingTop: 4 }}>
-                <MessageMarkdown threadRef={props.threadRef} text={question.question} />
-                {question.header.trim() && question.header.trim() !== question.question.trim() ? (
-                  <Text fontSize={14} fontWeight="medium" color={theme.secondary}>
-                    {question.header}
+                <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Icon name="questionmark.circle" size={16} color={theme.secondary} />
+                  <Text
+                    fontSize={14}
+                    fontWeight="medium"
+                    color={theme.secondary}
+                    layout={{ flex: 1 }}
+                  >
+                    {question.header.trim() &&
+                    question.header !== "Question" &&
+                    question.header.trim() !== question.question.trim()
+                      ? question.header
+                      : m(msg("Question"))}
                   </Text>
-                ) : null}
+                  {request.questions.length > 1 ? (
+                    <Text fontSize={13} color={theme.secondary}>
+                      {`${questionIndex + 1} / ${request.questions.length}`}
+                    </Text>
+                  ) : null}
+                </View>
+                <MessageMarkdown threadRef={props.threadRef} text={question.question} />
                 {hint ? (
                   <Text fontSize={14} color={theme.secondary}>
                     {hint}
@@ -454,7 +469,10 @@ export function PendingUserInputCard(props: {
                             paddingTop: 12,
                             paddingBottom: 12,
                           }}
-                          style={{ opacity: disabled ? 0.45 : 1 }}
+                          style={{
+                            opacity: disabled ? 0.45 : 1,
+                            ...(selected ? { background: theme.subtle } : {}),
+                          }}
                         >
                           <View layout={{ flex: 1, gap: 2 }}>
                             <Text fontSize={16} color={theme.foreground} numberOfLines={0}>

@@ -225,7 +225,8 @@ pub(crate) fn command(
                 ensure!(!db.query_row("SELECT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs
                         WHERE thread_id=?1 AND status NOT IN ('queued','completed','failed','cancelled','interrupted','rolled_back'))
                         OR EXISTS(SELECT 1 FROM cadre_checkpoint_pending WHERE thread_id=?1)
-                        OR EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE thread_id=?1 AND status='pending')",
+                        OR EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE thread_id=?1 AND status='pending'
+        AND json_extract(payload_json,'$.responseCapability.type') IS NOT 'message')",
                         [id], |r|r.get::<_,bool>(0))?,"Thread is busy");
                 if let Some(requested) = run.as_object_mut().unwrap().remove("queuedModes") {
                     apply_modes(db, &mut thread, &requested, now, &mut events)?;
@@ -486,7 +487,7 @@ pub(crate) fn restart_with_mode(
          WHERE a.thread_id=?1 AND a.run_id=?2 AND r.status IN ('starting','running')
           AND json_type(r.payload_json,'$.outputSchema') IS NULL
           AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests
-          WHERE thread_id=?1 AND kind='user_input' AND status='pending')",
+          WHERE thread_id=?1 AND kind='user_input' AND status='pending' AND json_extract(payload_json,'$.responseCapability.type') IS NOT 'message')",
             [id, previous],
             |r| r.get(0),
         )

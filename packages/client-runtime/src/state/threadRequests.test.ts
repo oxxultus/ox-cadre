@@ -314,6 +314,29 @@ const projection: OrchestrationV2ThreadProjection = {
 };
 
 describe("pending v2 questions", () => {
+  it("puts a blocking question before an unanswered message without losing either", () => {
+    const liveId = RuntimeRequestId.make("blocking");
+    const { responseMode: _mode, ...item } = projection.turnItems[0] as QuestionItem;
+    const requests = derivePendingThreadRequests({
+      runtimeRequests: [
+        ...projection.runtimeRequests,
+        {
+          ...projection.runtimeRequests[0]!,
+          id: liveId,
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("provider"),
+          },
+        },
+      ],
+      turnItems: [
+        ...projection.turnItems,
+        { ...item, id: TurnItemId.make("live"), requestId: liveId },
+      ],
+    });
+    expect(requests.userInputs.map((q) => q.requestId)).toEqual([liveId, requestId]);
+  });
+
   it("keeps message responses available after the originating runtime exits", () => {
     expect(projection.providerSessions).toEqual([]);
     expect(derivePendingThreadRequests(projection).userInputs).toEqual([

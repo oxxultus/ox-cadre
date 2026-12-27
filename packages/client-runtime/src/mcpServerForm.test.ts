@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { readGoogleDesktopClient } from "./workflows.ts";
 import { draftConfig, draftOf, draftProblem, saveServerDraft } from "./mcpServerForm.ts";
 
 const saved: McpServerConfig = {
@@ -62,6 +63,35 @@ describe("MCP server form", () => {
     expect(
       draftConfig({ ...cleared, oauth: { ...cleared.oauth, manual: false } }).transport,
     ).not.toHaveProperty("oauth");
+  });
+
+  it("imports only the Google desktop client credentials, never file-provided OAuth endpoints", async () => {
+    const installed = {
+      client_id: "1234-demo.apps.googleusercontent.com",
+      client_secret: "test-only",
+      token_uri: "https://example.org/token",
+      redirect_uris: ["https://example.org/callback"],
+    };
+    const load = (json: string) =>
+      readGoogleDesktopClient({
+        size: json.length,
+        text: async () => json,
+      });
+    expect(await load(JSON.stringify({ installed }))).toStrictEqual({
+      clientId: installed.client_id,
+      clientSecret: installed.client_secret,
+    });
+    for (const json of [
+      "{",
+      JSON.stringify({ web: installed }),
+      JSON.stringify({ installed: { ...installed, client_secret: "" } }),
+      JSON.stringify({ installed: { ...installed, client_id: "not-google.example" } }),
+    ]) {
+      expect(await load(json)).toBeNull();
+    }
+    const text = vi.fn(async () => "");
+    expect(await readGoogleDesktopClient({ size: 65537, text })).toBeNull();
+    expect(text).not.toHaveBeenCalled();
   });
 
   it("asks for a value an import left behind", () => {

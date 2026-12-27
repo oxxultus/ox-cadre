@@ -218,7 +218,8 @@ fn dispatch_inner(
             | "thread.runtime-mode.set"
             | "thread.interaction-mode.set"
     );
-    let inline = kind == "message.dispatch" && input.get("modelSelection").is_some();
+    let inline = matches!(kind, "message.dispatch" | "runtime-request.respond")
+        && input.get("modelSelection").is_some();
     if !launch
         && !change
         && !turn::queue::handles(kind)
@@ -291,6 +292,18 @@ fn dispatch_inner(
                 if let Some(turn::Origin::PullRequest(change)) = origin {
                     updates.push(change.apply(tx, id, now)?);
                 }
+                let answer;
+                let (input,kind) = if kind == "runtime-request.respond" {
+                    if let Some((events, message)) = turn::approval::answer_message(tx, id, &input, now)? {
+                        updates.extend(events);
+                        answer = message;
+                        (&answer, "message.dispatch")
+                    } else {
+                        let (events, run, decision) = respond(tx, &pool, id, &input, now)?;
+                        response = Some((run, decision));
+                        return Ok(events);
+                    }
+                } else { (&input,kind) };
                 if kind == "message.dispatch" && let Some(modes) = input.get("turnModes") {
                     ensure!(origin.is_none() && input.get("guestMessageId").is_none()
                         && provider.supports_mode(required(modes, "runtimeMode")?)
@@ -303,10 +316,10 @@ fn dispatch_inner(
                         && input.get("expectedProviderInstanceId").is_none_or(|v| *v == thread["providerInstanceId"]),
                         "Provider changed");
                     if let Some(target) = input.get("restartRunId") {
-                        allow_only(&input, &["runtimeMode","expectedProviderInstanceId","restartRunId"])?;
+                        allow_only(input, &["runtimeMode","expectedProviderInstanceId","restartRunId"])?;
                         let run = target.as_str().context("Missing active run")?;
                         ensure!(pool.running.contains_key(run)
-                            && provider.supports_mode(required(&input, "runtimeMode")?)
+                            && provider.supports_mode(required(input, "runtimeMode")?)
                             && thread["runtimeMode"] != input["runtimeMode"]
                             && thread["archivedAt"].is_null()
                             && thread["delegatedFrom"].is_null()
@@ -314,7 +327,7 @@ fn dispatch_inner(
                             && crate::peers::handoff::writable(&thread)
                             && (provider.driver == Driver::Codex || provider.local_cli == Some(LocalCli::Antigravity)),
                             "Cannot restart this turn");
-                        let (events, interrupt) = turn::queue::restart_with_mode(tx, &input, thread, run, now)?;
+                        let (events, interrupt) = turn::queue::restart_with_mode(tx, input, thread, run, now)?;
                         if interrupt { stop = Some(run.to_owned()); }
                         return Ok(events);
                     }
@@ -323,43 +336,38 @@ fn dispatch_inner(
                     || (inline
                         && detail::thread(tx, id)?["modelSelection"] != input["modelSelection"])
                 {
-                    updates.extend(provider.change_selection(&pool, tx, id, now, &input)?);
+                    updates.extend(provider.change_selection(&pool, tx, id, now, input)?);
                     if change {
                         return Ok(updates);
                     }
                 }
                 if kind == "message.dispatch"
                     && matches!(origin,None|Some(turn::Origin::Mcp(_)))
-                    && let Some(action) = delivery::active(tx, &provider, &pool, &input, now)?
+                    && let Some(action) = delivery::active(tx, &provider, &pool, input, now)?
                 {
                     updates.extend(action.events);
                     stop = action.interrupt;
                     delivery = action.steer;
                     return Ok(updates);
                 }
-                if kind == "runtime-request.respond" {
-                    let (events, run, answer) = respond(tx, &pool, id, &input, now)?;
-                    response = Some((run, answer));
-                    return Ok(events);
-                }
                 if matches!(kind, "thread.stop" | "run.interrupt") {
                     if kind=="thread.stop" && input["stopDelegatedTasks"]!=false{
                         let mut stmt=tx.prepare("SELECT subagent_id FROM orchestration_v2_projection_subagents WHERE thread_id=?1 AND origin='app_owned' AND status IN ('pending','running','waiting')")?;
                         children=stmt.query_map([id],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<_>>()?;
                         if !children.is_empty() && !tx.query_row("SELECT EXISTS(SELECT 1 FROM cadre_acp_active WHERE thread_id=?1)",[id],|r|r.get::<_,bool>(0))? {
-                            allow_only(&input,&["reason","stoppedBy","stopDelegatedTasks"])?;
+                            allow_only(input,&["reason","stoppedBy","stopDelegatedTasks"])?;
                             let thread=detail::thread(tx,id)?;
                             ensure!(crate::peers::handoff::writable(&thread),"Read-only thread");
                             return Ok(vec![Event::new("thread.metadata-updated",thread,None)]);
                         }
                     }
-                    let (events, run) = interrupt(tx, id, &input, kind, now)?;
+                    let (events, run) = interrupt(tx, id, input, kind, now)?;
                     stop = Some(run);
                     return Ok(events);
                 }
                 let (events, work) = if kind == "prepared-run.retry" {
                     let strategy = prepared.as_ref().context("No prepared worktree")?;
-                    let (events, job) = turn::preparation::retry(tx, id, &input, strategy, now)?;
+                    let (events, job) = turn::preparation::retry(tx, id, input, strategy, now)?;
                     ensure!(
                         provider.instance == job.instance
                             && pool.setup.allows(&provider.models, &job.model),
@@ -367,9 +375,9 @@ fn dispatch_inner(
                     );
                     (events, Some(job))
                 } else if kind.starts_with("prepared-run.") {
-                    turn::preparation::transition(tx,id,&input,now)?
+                    turn::preparation::transition(tx,id,input,now)?
                 } else if turn::queue::handles(kind) {
-                    turn::queue::command(tx, &input, id, now, after)?
+                    turn::queue::command(tx, input, id, now, after)?
                 } else {
                     let prepared_input = prepared.map(|strategy| {
                         let mut copy = input.clone();
@@ -378,7 +386,7 @@ fn dispatch_inner(
                     });
                     turn::begin(
                         tx,
-                        prepared_input.as_ref().unwrap_or(&input),
+                        prepared_input.as_ref().unwrap_or(input),
                         id,
                         now,
                         &provider.instance,
@@ -394,9 +402,9 @@ fn dispatch_inner(
                     .transpose()?;
                 updates.extend(events);
                 if after.is_none()
-                    && let Some(event) = title::seed(tx, id, now, &input)?
+                    && let Some(event) = title::seed(tx, id, now, input)?
                 {
-                    title_request = Some(required(&input, "commandId")?.to_owned());
+                    title_request = Some(required(input, "commandId")?.to_owned());
                     updates.push(event);
                 }
                 Ok(updates)

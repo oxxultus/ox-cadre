@@ -19,6 +19,8 @@ import {
   agentToolPrompts,
   connectorLabels,
   connectorRequest,
+  emptyGoogleClient,
+  googlePersonalSetupUrl,
   toggleAgentKey,
   boardRows,
   toggleBoardItem,
@@ -71,7 +73,8 @@ import { environmentProjects } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { randomUUID } from "../../platform/native.ts";
+import { randomUUID, t3Platform } from "../../platform/native.ts";
+import { pickGoogleClient } from "./googleClientFile.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -1099,7 +1102,7 @@ function AccessPanel({
             <Label>{l.manageTools}</Label>
             {(library.connectors ?? []).map((c) => (
               <MobileConnector
-                key={c.digest + String(c.enabled)}
+                key={environmentId + c.digest + String(c.enabled)}
                 service={c}
                 busy={busy}
                 environmentId={environmentId}
@@ -1507,17 +1510,35 @@ function MobileConnector({
   const m = useMessages();
   const l = connectorLabels(m);
   const [review, show] = useState(false);
-  const [client, id] = useState("");
-  const [secret, setSecret] = useState("");
+  const [client, setClient] = useState(emptyGoogleClient);
+  const [manual, setManual] = useState(false);
   const [error, fail] = useState("");
   const [pending, wait] = useState(false);
   const registry = appAtomRegistry;
   const google = !service.enabled && service.auth === "google";
+  const resetClient = (manualEntry: boolean) => {
+    setClient(emptyGoogleClient);
+    setManual(manualEntry);
+    fail("");
+  };
   const close = () => {
     show(false);
-    id("");
-    setSecret("");
-    fail("");
+    resetClient(false);
+  };
+  const importFile = async () => {
+    wait(true);
+    const credentials = await pickGoogleClient().catch(() => null);
+    if (credentials !== undefined) {
+      setClient(credentials ?? emptyGoogleClient);
+      fail(credentials ? "" : l.invalidJson);
+    }
+    wait(false);
+  };
+  const openSetup = async () => {
+    const opened = await t3Platform()
+      .openURL(googlePersonalSetupUrl)
+      .catch(() => false);
+    fail(opened ? "" : l.openError);
   };
   const change = async () => {
     wait(true);
@@ -1531,7 +1552,7 @@ function MobileConnector({
         return;
       }
     }
-    if (await load(connectorRequest(service, client, secret))) close();
+    if (await load(connectorRequest(service, client.clientId, client.clientSecret))) close();
   };
   const action = service.enabled ? l.disconnect : l.connect;
   return (
@@ -1549,18 +1570,44 @@ function MobileConnector({
           {google ? (
             <>
               <Label>{l.google}</Label>
-              <Field text={client} change={id} placeholder={l.id} multiline={false} />
+              {manual ? (
+                <>
+                  <Field
+                    text={client.clientId}
+                    change={(clientId) => setClient({ ...client, clientId })}
+                    placeholder={l.id}
+                    multiline={false}
+                  />
+                  <Button
+                    label={l.secret + (client.clientSecret ? " ✓" : "")}
+                    onPress={() =>
+                      void promptSecret({
+                        title: l.secret,
+                        placeholder: l.secret,
+                        confirmText: m(msg("Save")),
+                      }).then((v) => {
+                        if (v !== null && v !== undefined)
+                          setClient({ ...client, clientSecret: v });
+                      })
+                    }
+                  />
+                </>
+              ) : (
+                <>
+                  <Button label={l.setup} disabled={pending} onPress={() => void openSetup()} />
+                  <Label>{l.setupHint}</Label>
+                  <Button
+                    label={client.clientId ? l.replaceJson : l.importJson}
+                    disabled={pending}
+                    onPress={() => void importFile()}
+                  />
+                  {client.clientId ? <Label>{l.imported}</Label> : null}
+                </>
+              )}
               <Button
-                label={l.secret + (secret ? " ✓" : "")}
-                onPress={() =>
-                  void promptSecret({
-                    title: l.secret,
-                    placeholder: l.secret,
-                    confirmText: m(msg("Save")),
-                  }).then((v) => {
-                    if (v !== null && v !== undefined) setSecret(v);
-                  })
-                }
+                label={manual ? l.useFile : l.manual}
+                disabled={pending}
+                onPress={() => resetClient(!manual)}
               />
             </>
           ) : null}
@@ -1568,7 +1615,7 @@ function MobileConnector({
           <Row>
             <Button disabled={pending || busy} label={m(msg("Cancel"))} onPress={close} />
             <Button
-              disabled={pending || busy || (google && !client.trim())}
+              disabled={pending || busy || (google && !client.clientId.trim())}
               label={action}
               onPress={() => void change().finally(() => wait(false))}
             />

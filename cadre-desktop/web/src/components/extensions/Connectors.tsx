@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { connectorLabels, connectorRequest } from "@t3tools/client-runtime/workflows";
+import {
+  connectorLabels,
+  connectorRequest,
+  emptyGoogleClient,
+  googlePersonalSetupUrl,
+  readGoogleDesktopClient,
+} from "@t3tools/client-runtime/workflows";
 import type {
   BuiltinConnector,
   EnvironmentId,
@@ -7,8 +13,9 @@ import type {
   ExtensionRequest,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { BookOpen, FileText, Mail, Plug } from "lucide-react";
-import { useState } from "react";
+import { BookOpen, Check, ExternalLink, FileText, FileUp, Mail, Plug } from "lucide-react";
+import { useRef, useState } from "react";
+import { ensureLocalApi } from "../../localApi";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -47,8 +54,9 @@ function Connector({
   const [review, show] = useState(false);
   const [waiting, wait] = useState(false);
   const [error, fail] = useState("");
-  const [clientId, id] = useState("");
-  const [clientSecret, secret] = useState("");
+  const [client, setClient] = useState(emptyGoogleClient);
+  const [manual, setManual] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const google = !card.enabled && card.auth === "google";
   const Icon =
     card.id === "gmail"
@@ -58,11 +66,22 @@ function Connector({
         : card.id === "microsoft-learn"
           ? BookOpen
           : Plug;
+  const resetClient = (manualEntry: boolean) => {
+    setClient(emptyGoogleClient);
+    setManual(manualEntry);
+    fail("");
+  };
   const close = () => {
     show(false);
-    secret("");
-    id("");
-    fail("");
+    resetClient(false);
+  };
+  const importFile = async (file: File) => {
+    wait(true);
+    resetClient(false);
+    const credentials = await readGoogleDesktopClient(file).catch(() => null);
+    if (credentials) setClient(credentials);
+    else fail(l.invalidJson);
+    wait(false);
   };
   const apply = async () => {
     wait(true);
@@ -74,7 +93,7 @@ function Connector({
         return;
       }
     }
-    const result = await rpc(connectorRequest(card, clientId, clientSecret));
+    const result = await rpc(connectorRequest(card, client.clientId, client.clientSecret));
     if (result?.connectors) close();
     else fail(gt`Check the connector settings and try again.`);
   };
@@ -122,30 +141,110 @@ function Connector({
           </DialogHeader>
           <DialogPanel>
             <div className="grid gap-3">
-              <p className="text-sm">{l.explain(card)}</p>
-              <p className="text-xs break-all text-muted-foreground">{card.endpoint}</p>
+              <p className="text-sm">{google ? l.google : l.explain(card)}</p>
               {google ? (
                 <>
-                  <p className="text-sm">{l.google}</p>
-                  <label className="grid gap-1 text-sm">
-                    {l.id}
-                    <Input
-                      value={clientId}
-                      autoComplete="off"
-                      onChange={(e) => id(e.target.value)}
-                    />
-                  </label>
-                  <label className="grid gap-1 text-sm">
-                    {l.secret}
-                    <Input
-                      type="password"
-                      autoComplete="new-password"
-                      value={clientSecret}
-                      onChange={(e) => secret(e.target.value)}
-                    />
-                  </label>
+                  {manual ? (
+                    <>
+                      <label className="grid gap-1 text-sm">
+                        {l.id}
+                        <Input
+                          value={client.clientId}
+                          autoComplete="off"
+                          disabled={waiting}
+                          onChange={(e) => setClient({ ...client, clientId: e.target.value })}
+                        />
+                      </label>
+                      <label className="grid gap-1 text-sm">
+                        {l.secret}
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          disabled={waiting}
+                          value={client.clientSecret}
+                          onChange={(e) => setClient({ ...client, clientSecret: e.target.value })}
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <ol className="grid gap-4 text-sm">
+                      <li className="flex gap-3">
+                        <span
+                          aria-hidden
+                          className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium"
+                        >
+                          1
+                        </span>
+                        <div className="grid min-w-0 justify-items-start gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={waiting}
+                            onClick={() => {
+                              fail("");
+                              void ensureLocalApi()
+                                .shell.openExternal(googlePersonalSetupUrl)
+                                .catch(() => fail(l.openError));
+                            }}
+                          >
+                            {l.setup}
+                            <ExternalLink aria-hidden />
+                          </Button>
+                          <p className="text-muted-foreground">{l.setupHint}</p>
+                        </div>
+                      </li>
+                      <li className="flex gap-3">
+                        <span
+                          aria-hidden
+                          className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium"
+                        >
+                          2
+                        </span>
+                        <div className="grid min-w-0 justify-items-start gap-2">
+                          <input
+                            type="file"
+                            accept=".json,application/json"
+                            ref={picker}
+                            hidden
+                            aria-label={l.importJson}
+                            onChange={(event) => {
+                              const file = event.currentTarget.files?.[0];
+                              event.currentTarget.value = "";
+                              if (file) void importFile(file);
+                            }}
+                          />
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={waiting}
+                            onClick={() => picker.current?.click()}
+                          >
+                            <FileUp aria-hidden />
+                            {client.clientId ? l.replaceJson : l.importJson}
+                          </Button>
+                          {client.clientId ? (
+                            <p role="status" className="flex gap-1.5">
+                              <Check aria-hidden className="mt-0.5 size-4 shrink-0" />
+                              {l.imported}
+                            </p>
+                          ) : null}
+                        </div>
+                      </li>
+                    </ol>
+                  )}
+                  <div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={waiting}
+                      onClick={() => resetClient(!manual)}
+                    >
+                      {manual ? l.useFile : l.manual}
+                    </Button>
+                  </div>
                 </>
               ) : null}
+              <p className="text-xs break-all text-muted-foreground">{card.endpoint}</p>
               {error ? (
                 <p role="alert" className="text-destructive">
                   {error}
@@ -156,7 +255,7 @@ function Connector({
           <DialogFooter>
             <Button variant="outline" disabled={waiting} onClick={close}>{gt`Cancel`}</Button>
             <Button
-              disabled={waiting || busy || (google && !clientId.trim())}
+              disabled={waiting || busy || (google && !client.clientId.trim())}
               onClick={() => void apply().finally(() => wait(false))}
             >
               {card.enabled ? l.disconnect : l.connect}
@@ -174,7 +273,11 @@ export function Connectors({ cards, ...props }: Props) {
       <p className="text-sm text-muted-foreground">{l.help}</p>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
         {cards.map((c) => (
-          <Connector key={c.id + c.digest + String(c.enabled)} card={c} {...props} />
+          <Connector
+            key={props.environmentId + c.id + c.digest + String(c.enabled)}
+            card={c}
+            {...props}
+          />
         ))}
       </div>
     </section>

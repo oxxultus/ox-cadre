@@ -270,7 +270,8 @@ pub(crate) fn ensure_idle_or_held(db: &Connection, id: &str, allow_held: bool) -
         WHERE thread_id=?1 AND status NOT IN ('completed','failed','cancelled','interrupted','rolled_back')
         AND NOT (?2 AND status='queued' AND json_extract(payload_json,'$.queueHeld') IS 1))
         OR EXISTS(SELECT 1 FROM cadre_checkpoint_pending WHERE thread_id=?1)
-        OR EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE thread_id=?1 AND status='pending')",
+        OR EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE thread_id=?1 AND status='pending'
+        AND json_extract(payload_json,'$.responseCapability.type') IS NOT 'message')",
         params![id,allow_held],|row|row.get::<_,bool>(0))?, "Thread has unfinished work");
     Ok(())
 }

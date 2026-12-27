@@ -97,6 +97,6 @@ LEFT JOIN orchestration_v2_projection_runs activity ON activity.run_id = (
 LEFT JOIN orchestration_v2_projection_runtime_requests pending ON pending.runtime_request_id = (
     SELECT q.runtime_request_id FROM orchestration_v2_projection_runtime_requests q
     WHERE q.thread_id = t.thread_id AND q.status = 'pending'
-    ORDER BY (q.kind = 'user_input') ASC, q.created_at DESC, q.runtime_request_id DESC LIMIT 1
+    ORDER BY (json_extract(q.payload_json, '$.responseCapability.type') IS 'message'), (q.kind = 'user_input') ASC, q.created_at DESC, q.runtime_request_id DESC LIMIT 1
 )
 WHERE t.deleted_at IS NULL AND (t.archived_at IS NOT NULL) = ?1

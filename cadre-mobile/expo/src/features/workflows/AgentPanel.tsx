@@ -18,6 +18,8 @@ import {
   agentToolPrompts,
   connectorLabels,
   connectorRequest,
+  emptyGoogleClient,
+  googlePersonalSetupUrl,
   toggleAgentKey,
   boardRows,
   toggleBoardItem,
@@ -52,6 +54,8 @@ import { msg, useMessages } from "gt-react-native";
 
 import { useNavigation } from "@react-navigation/native";
 import { View, TextInput, ScrollView } from "react-native";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { pickGoogleClient } from "./googleClientFile";
 import { uuidv4 as randomUUID } from "../../lib/uuid";
 import { serverEnvironment } from "../../state/server";
 import { useProjects } from "../../state/entities";
@@ -1045,7 +1049,7 @@ function AccessPanel({
             <Label>{l.manageTools}</Label>
             {(library.connectors ?? []).map((c) => (
               <MobileConnector
-                key={c.digest + String(c.enabled)}
+                key={environmentId + c.digest + String(c.enabled)}
                 service={c}
                 busy={busy}
                 environmentId={environmentId}
@@ -1442,17 +1446,35 @@ function MobileConnector({
   const m = useMessages();
   const l = connectorLabels(m);
   const [review, show] = useState(false);
-  const [client, id] = useState("");
-  const [secret, setSecret] = useState("");
+  const [client, setClient] = useState(emptyGoogleClient);
+  const [manual, setManual] = useState(false);
   const [error, fail] = useState("");
   const [pending, wait] = useState(false);
   const registry = useContext(RegistryContext);
   const google = !service.enabled && service.auth === "google";
+  const resetClient = (manualEntry: boolean) => {
+    setClient(emptyGoogleClient);
+    setManual(manualEntry);
+    fail("");
+  };
   const close = () => {
     show(false);
-    id("");
-    setSecret("");
-    fail("");
+    resetClient(false);
+  };
+  const importFile = async () => {
+    wait(true);
+    const credentials = await pickGoogleClient().catch(() => null);
+    if (credentials !== undefined) {
+      setClient(credentials ?? emptyGoogleClient);
+      fail(credentials ? "" : l.invalidJson);
+    }
+    wait(false);
+  };
+  const openSetup = async () => {
+    const opened = await tryOpenExternalUrl(googlePersonalSetupUrl, "provider-auth").catch(
+      () => false,
+    );
+    fail(opened ? "" : l.openError);
   };
   const change = async () => {
     wait(true);
@@ -1466,7 +1488,7 @@ function MobileConnector({
         return;
       }
     }
-    if (await load(connectorRequest(service, client, secret))) close();
+    if (await load(connectorRequest(service, client.clientId, client.clientSecret))) close();
   };
   const action = service.enabled ? l.disconnect : l.connect;
   return (
@@ -1484,16 +1506,41 @@ function MobileConnector({
           {google ? (
             <>
               <Label>{l.google}</Label>
-              <Field text={client} change={id} placeholder={l.id} multiline={false} />
-              <TextInput
-                placeholder={l.secret}
-                accessibilityLabel={l.secret}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={secret}
-                onChangeText={setSecret}
-                className="min-h-12 rounded-xl bg-subtle px-3 py-2 text-base text-foreground"
+              {manual ? (
+                <>
+                  <Field
+                    text={client.clientId}
+                    change={(clientId) => setClient({ ...client, clientId })}
+                    placeholder={l.id}
+                    multiline={false}
+                  />
+                  <TextInput
+                    placeholder={l.secret}
+                    accessibilityLabel={l.secret}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={client.clientSecret}
+                    onChangeText={(clientSecret) => setClient({ ...client, clientSecret })}
+                    className="min-h-12 rounded-xl bg-subtle px-3 py-2 text-base text-foreground"
+                  />
+                </>
+              ) : (
+                <>
+                  <Button label={l.setup} disabled={pending} onPress={() => void openSetup()} />
+                  <Label>{l.setupHint}</Label>
+                  <Button
+                    label={client.clientId ? l.replaceJson : l.importJson}
+                    disabled={pending}
+                    onPress={() => void importFile()}
+                  />
+                  {client.clientId ? <Label>{l.imported}</Label> : null}
+                </>
+              )}
+              <Button
+                label={manual ? l.useFile : l.manual}
+                disabled={pending}
+                onPress={() => resetClient(!manual)}
               />
             </>
           ) : null}
@@ -1501,7 +1548,7 @@ function MobileConnector({
           <Row>
             <Button disabled={pending || busy} label={m(msg("Cancel"))} onPress={close} />
             <Button
-              disabled={pending || busy || (google && !client.trim())}
+              disabled={pending || busy || (google && !client.clientId.trim())}
               label={action}
               onPress={() => void change().finally(() => wait(false))}
             />

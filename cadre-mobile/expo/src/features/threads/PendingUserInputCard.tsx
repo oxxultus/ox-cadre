@@ -254,10 +254,33 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </T>
           </Text>
         ) : null}
-        {props.pendingUserInput.questions.map((question) => {
+        {props.pendingUserInput.questions.map((question, questionIndex) => {
           const draft = props.drafts[question.id];
           return (
             <View key={question.id} className="gap-2 pt-1">
+              <View className="flex-row items-center gap-2">
+                <SymbolView
+                  name="questionmark.circle.fill"
+                  size={16}
+                  tintColorClassName="accent-icon-muted"
+                />
+                <Text
+                  textRole="footnote"
+                  className="flex-1 font-t3-medium text-foreground-secondary"
+                  style={proseDirectionStyle(question.header, setDirection)}
+                >
+                  {question.header.trim() &&
+                  question.header !== "Question" &&
+                  question.header.trim() !== question.question.trim()
+                    ? question.header
+                    : gt`Question`}
+                </Text>
+                {count > 1 ? (
+                  <Text textRole="footnote" className="text-foreground-secondary">
+                    {questionIndex + 1} / {count}
+                  </Text>
+                ) : null}
+              </View>
               <QuestionText
                 markdown={question.question}
                 environmentId={props.environmentId}
@@ -266,15 +289,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                 setDirection={setDirection}
                 preserveSoftBreaks
               />
-              {question.header.trim() && question.header.trim() !== question.question.trim() ? (
-                <Text
-                  textRole="footnote"
-                  className="font-t3-medium text-foreground-secondary"
-                  style={proseDirectionStyle(question.header, setDirection)}
-                >
-                  {question.header}
-                </Text>
-              ) : null}
               {question.multiSelect ? (
                 <Text textRole="footnote" className="text-foreground-secondary">
                   <T>Select all that apply</T>
@@ -297,6 +311,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                         disabled={responseDisabled}
                         className={cn(
                           "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle",
+                          selected && "bg-subtle",
                           responseDisabled && "opacity-45",
                         )}
                         onPress={() =>

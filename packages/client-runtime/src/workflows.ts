@@ -1756,6 +1756,39 @@ export function saveMiniApp(projectId: string, kind: MiniApp, body: string, revi
 export function toggleAgentKey(values: readonly string[], id: string) {
   return values.includes(id) ? values.filter((k) => k !== id) : [...values, id];
 }
+// Google's Gmail MCP onboarding link. OAuth endpoints and scopes stay fixed on the server.
+export const googlePersonalSetupUrl =
+  "https://console.cloud.google.com/auth/overview/personal?apis=ws%2Cwsmcp%2Ctasksmcp&clientType=desktop&isAgent=true";
+
+const decodeDesktopClient = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      installed: Schema.Struct({ client_id: Schema.String, client_secret: Schema.String }),
+    }),
+  ),
+);
+
+export const emptyGoogleClient = { clientId: "", clientSecret: "" };
+
+export async function readGoogleDesktopClient(file: {
+  readonly size: number;
+  readonly text: () => Promise<string | undefined>;
+}) {
+  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 65536) return null;
+  const json = await file.text();
+  if (!json || json.length > 65536) return null;
+  const decoded = decodeDesktopClient(json.trim());
+  if (Option.isNone(decoded)) return null;
+  const { client_id: clientId, client_secret: clientSecret } = decoded.value.installed;
+  if (
+    clientId.length > 512 ||
+    !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) ||
+    !/^[A-Za-z0-9_-]{1,512}$/.test(clientSecret)
+  )
+    return null;
+  return { clientId, clientSecret };
+}
+
 export function connectorRequest(
   c: import("@t3tools/contracts").BuiltinConnector,
   clientId = "",
@@ -1794,6 +1827,17 @@ export function connectorLabels(m: M) {
     disconnect: m(msg("Disconnect")),
     remove: m(msg("Disconnect this service for all agents?")),
     google: m(msg("Use a Google desktop OAuth client. Cadre requests read-only Gmail access.")),
+    setup: m(msg("Open Google personal setup")),
+    setupHint: m(
+      msg("Select Desktop app, enable the AI agent option, then download the JSON file."),
+    ),
+    importJson: m(msg("Import JSON file")),
+    replaceJson: m(msg("Choose another file")),
+    imported: m(msg("Client loaded. Connect, then sign in with the same Google account.")),
+    invalidJson: m(msg("Choose the desktop client JSON file downloaded from Google.")),
+    manual: m(msg("Enter manually")),
+    useFile: m(msg("Use a JSON file")),
+    openError: m(msg("Unable to open link.")),
     id: m(msg("Client ID")),
     secret: m(msg("Client secret")),
     explain: (c: import("@t3tools/contracts").BuiltinConnector) => {

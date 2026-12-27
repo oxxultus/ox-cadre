@@ -150,6 +150,7 @@ pub enum PromptEvent {
     MessageBoundary,
     Text(String),
     TextSnapshot(String),
+    MessageQuestions(Vec<Value>),
     Request(PromptRequest, oneshot::Sender<Decision>),
 }
 

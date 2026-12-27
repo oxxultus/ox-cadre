@@ -1,5 +1,6 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
+import { MessageCircleQuestionIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import {
   memo,
@@ -256,17 +257,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             : gt`Hide the question and its options`
         }
         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
-        className="px-4 py-1.5"
+        className="ps-5 pe-3 pt-3 pb-1.5"
       >
         <ComposerBanner.Content>
+          <MessageCircleQuestionIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
           <span
             className={cn(
-              "min-w-0 text-muted-foreground",
+              "min-w-0 text-muted-foreground text-xs font-medium",
               isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
             )}
             dir={textDirection(activeQuestion.header)}
           >
-            {activeQuestion.header}
+            {activeQuestion.header === "Question" ? gt`Question` : activeQuestion.header}
           </span>
           {isCollapsed ? (
             <>
@@ -283,7 +288,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         <ComposerBanner.Actions className="gap-0">
           {prompt.questions.length > 1 ? (
             <ComposerBanner.Count>
-              {questionIndex + 1}/{prompt.questions.length}
+              {questionIndex + 1} / {prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
@@ -312,22 +317,24 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       <CollapsiblePanel>
         {/* A new question starts at the top, not at the previous question's scroll offset. */}
         <ComposerBanner.Scroll key={activeQuestion.id}>
-          <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
+          <ComposerBanner.Body className="px-3 pb-2.5 wrap-anywhere">
             <div id={questionTextId}>
               <ChatMarkdown
                 text={activeQuestion.question}
                 cwd={cwd}
                 threadRef={threadRef}
                 lineBreaks
-                className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
+                className={cn(
+                  "px-2 pt-0.5 text-foreground text-base font-semibold leading-relaxed",
+                  questionTextAlign,
+                )}
               />
             </div>
-            {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div
               ref={optionsRef}
               role="group"
               aria-labelledby={questionTextId}
-              className="-ms-2 mt-1.5 sm:-ms-1.5"
+              className="mt-2 grid gap-0.5"
             >
               {activeQuestion.options.map((option, index) => {
                 const optionValue = option.value ?? option.label;
@@ -338,12 +345,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected || draftSelectedOptions?.[index] === true;
                 const className = cn(
                   questionTextAlign,
-                  "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                  isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                  "group flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  isSelected
+                    ? "bg-foreground/[0.07] text-foreground"
+                    : "text-foreground/90 hover:bg-foreground/[0.045]",
                   (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                   !disabled && !isResponding && "cursor-pointer",
                 );
-                // The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line.
                 const content = (
                   <>
                     <span className="pointer-events-none flex h-5 shrink-0 items-center">
@@ -359,7 +367,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       </span>
                       {option.description && option.description !== option.label ? (
                         <span
-                          className="text-secondary-label text-2xs"
+                          className="text-muted-foreground text-xs leading-relaxed"
                           dir={textDirection(option.description)}
                         >
                           {option.description}
@@ -367,7 +375,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       ) : null}
                     </div>
                     {index < 9 ? (
-                      <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6">
+                      <span className="flex h-5 min-w-6 shrink-0 items-center justify-end">
                         <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                       </span>
                     ) : null}
@@ -414,12 +422,12 @@ function OptionRadio({ checked }: { checked: boolean }) {
     <span
       aria-hidden
       className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
+        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/35 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
         checked ? "shadow-none" : "shadow-xs/5",
       )}
     >
       {checked ? (
-        <span className="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5 forced-colors:bg-[Highlight]" />
+        <span className="-inset-px absolute flex items-center justify-center rounded-full bg-foreground before:size-2 before:rounded-full before:bg-background sm:before:size-1.5 forced-colors:bg-[Highlight]" />
       ) : null}
     </span>
   );

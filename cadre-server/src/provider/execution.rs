@@ -459,6 +459,12 @@ async fn drive(
             PromptEvent::Activity(event) => commands.activity(event).await?,
             PromptEvent::Command(event) => commands.update(event).await?,
             PromptEvent::Usage(usage) => crate::diagnostics::usage::record(app, job, usage).await,
+            PromptEvent::MessageQuestions(questions) => {
+                record(app, job, move |db, job, now| {
+                    turn::approval::open_message(db, job, now, questions)
+                })
+                .await?;
+            }
             PromptEvent::Request(request, answer) => {
                 ensure!(done.is_none(), "Unanswered request");
                 let owner = app.clone();
@@ -579,7 +585,11 @@ fn finish(
         let progress = match outcome {
             Ok(End::Complete) if text.is_empty() => {
                 // An ACP agent can end the turn immediately after a denied permission.
-                if provider.driver == Driver::AcpRegistry && turn::approval::declined(db, &job)? {
+                if provider.driver == Driver::Codex && turn::approval::asked_by_message(db, &job)? {
+                    Progress::Completed("")
+                } else if provider.driver == Driver::AcpRegistry
+                    && turn::approval::declined(db, &job)?
+                {
                     Progress::Interrupted
                 } else {
                     Progress::Failed("The agent returned no text.")

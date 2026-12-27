@@ -600,6 +600,8 @@ export function derivePendingThreadRequests(
     });
   }
 
+  // A live request blocks the provider until answered, even if an earlier message question is open.
+  userInputs.sort((a, b) => Number(a.dismissible) - Number(b.dismissible));
   return { approvals, userInputs };
 }
 
