@@ -661,15 +661,32 @@ impl Provider {
             // A passive status check avoids opening an ACP session and starting user tools.
             if cli == LocalCli::Antigravity {
                 let signed_in = self.local_login_current().await?;
-                let mut pool = self.lock()?;
-                if !signed_in {
-                    pool.idle.clear();
-                    pool.setup.models.clear();
-                    pool.setup.reasoning.clear();
-                    pool.setup.fast_tiers.clear();
+                let list_models = {
+                    let mut pool = self.lock()?;
+                    if !signed_in {
+                        pool.idle.clear();
+                        pool.setup.models.clear();
+                        pool.setup.reasoning.clear();
+                        pool.setup.fast_tiers.clear();
+                    }
+                    pool.setup.cli_status(self, cli, signed_in);
+                    pool.setup.publish(self);
+                    signed_in && self.models.is_empty() && (models || pool.setup.models.is_empty())
+                };
+                // Host accounts can change outside Cadre. Rebuild their in-memory
+                // options without starting a conversation for each model.
+                if list_models
+                    && let Ok(catalog) = cli.antigravity_models(self).await
+                    && !catalog.models.is_empty()
+                {
+                    let mut pool = self.lock()?;
+                    let state = &mut pool.setup;
+                    if state.authenticated == Some(true) && (models || state.models.is_empty()) {
+                        state.models = catalog.models;
+                        state.reasoning = catalog.reasoning;
+                        state.publish(self);
+                    }
                 }
-                pool.setup.cli_status(self, cli, signed_in);
-                pool.setup.publish(self);
                 if !signed_in || !models {
                     return Ok(());
                 }
@@ -689,10 +706,10 @@ impl Provider {
                 Err(error) => {
                     let mut pool = self.lock()?;
                     pool.idle.clear();
-                    pool.setup.models.clear();
-                    pool.setup.reasoning.clear();
-                    pool.setup.fast_tiers.clear();
                     if cli != LocalCli::Antigravity || error.is::<AuthRequired>() {
+                        pool.setup.models.clear();
+                        pool.setup.reasoning.clear();
+                        pool.setup.fast_tiers.clear();
                         pool.setup.cli_status(self, cli, false);
                     }
                     pool.setup.publish(self);

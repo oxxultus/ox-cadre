@@ -1,7 +1,7 @@
 //! Only the standard Mac CLI installations may use the host's login.
 //! CLI credentials and browser callbacks stay with the CLI.
 use super::*;
-use cadre_provider_core::{AuthMethod, Process};
+use cadre_provider_core::{AuthMethod, Model, Process};
 use std::process::Stdio;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,6 +121,19 @@ impl LocalCli {
         }
     }
 
+    pub(super) async fn antigravity_models(
+        self,
+        provider: &Provider,
+    ) -> Result<AntigravityCatalog> {
+        ensure!(self == Self::Antigravity, "Expected Antigravity");
+        let mut command = self.command(provider)?;
+        let response = timeout(Duration::from_secs(8), command.arg("models").output()).await??;
+        ensure!(response.status.success(), "Model listing unavailable");
+        Ok(parse_antigravity_models(std::str::from_utf8(
+            &response.stdout,
+        )?))
+    }
+
     pub(super) async fn login(self, provider: &Provider) -> Result<()> {
         let mut child = self
             .command(provider)?
@@ -153,6 +166,104 @@ impl LocalCli {
     }
 }
 
+#[derive(Default)]
+pub(super) struct AntigravityCatalog {
+    pub(super) models: Vec<Model>,
+    pub(super) reasoning: HashMap<String, Value>,
+}
+
+// `agy models` lists one row per effort, while ACP selects the base model and
+// thought_level separately. Names such as "Orchestrator (Neon)" are literal.
+fn parse_antigravity_models(output: &str) -> AntigravityCatalog {
+    const LEVELS: [(&str, &str); 6] = [
+        ("none", "None"),
+        ("low", "Low"),
+        ("medium", "Medium"),
+        ("high", "High"),
+        ("xhigh", "Extra"),
+        ("max", "Max"),
+    ];
+    let mut catalog = AntigravityCatalog::default();
+    let mut levels = HashMap::<&str, [bool; LEVELS.len()]>::new();
+    for line in output.lines() {
+        let Some((id, name)) = line.split_once('\t') else {
+            continue;
+        };
+        if id.is_empty()
+            || id.len() > 512
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_./:".contains(&c))
+            || name.trim().is_empty()
+            || name.len() > 512
+            || name.chars().any(char::is_control)
+        {
+            continue;
+        }
+        let mut effort = None;
+        let (id, name) = if let Some((base, level)) = id.rsplit_once('-')
+            && let Some((title, label)) = name.strip_suffix(')').and_then(|s| s.rsplit_once(" ("))
+            && !base.is_empty()
+            && !title.is_empty()
+            && label.eq_ignore_ascii_case(level)
+            && let Some(index) = LEVELS.iter().position(|(key, _)| *key == level)
+        {
+            effort = Some(index);
+            (base, title)
+        } else {
+            (id, name)
+        };
+        if levels.len() >= 512 && !levels.contains_key(id) {
+            continue;
+        }
+        let available = levels.entry(id).or_insert_with(|| {
+            catalog.models.push(Model {
+                id: id.into(),
+                name: name.into(),
+                selected: catalog.models.is_empty(),
+            });
+            [false; LEVELS.len()]
+        });
+        if let Some(index) = effort {
+            available[index] = true;
+        }
+    }
+    for (id, available) in levels {
+        let choices: Vec<_> = LEVELS
+            .into_iter()
+            .zip(available)
+            .filter_map(|(level, listed)| listed.then_some(level))
+            .collect();
+        if choices.len() < 2 {
+            continue;
+        }
+        // The CLI doesn't flag defaults. A live ACP session supplies its actual
+        // descriptor and validates any selected level before sending the prompt.
+        let preferred = if id.starts_with("claude-") {
+            "medium"
+        } else {
+            "high"
+        };
+        let current = choices
+            .iter()
+            .find(|(k, _)| *k == preferred)
+            .unwrap_or(&choices[0])
+            .0;
+        let options: Vec<_> = choices
+            .into_iter()
+            .map(|(key, label)| json!({"id":key, "label":label, "isDefault":key == current}))
+            .collect();
+        catalog.reasoning.insert(
+            id.into(),
+            json!({
+                "id":"thought_level", "label":"Thinking Level", "type":"select",
+                "role":"reasoning", "currentValue":current, "options":options
+            }),
+        );
+    }
+    catalog
+}
+
 impl Provider {
     pub(super) async fn local_login_current(&self) -> Result<bool> {
         match self.local_cli {
@@ -160,4 +271,45 @@ impl Provider {
             Some(cli) => timeout(Duration::from_secs(6), cli.signed_in(self)).await?,
         }
     }
+}
+
+#[test]
+fn antigravity_catalog_uses_acp_model_ids_and_preserves_named_variants() {
+    let catalog = parse_antigravity_models(
+        "Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\r\n\
+         gemini-4-neon-xhigh\tGemini Neon (XHigh)\n\
+         gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n\
+         claude-sonnet-5-5-low\tClaude Sonnet 5.5 (Low)\n\
+         claude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)\n\
+         gemini-4-neon-low\tGemini Neon (Low)\n\
+         gemini-4-neon-high\tGemini Neon (High)\n\
+         actual-high\tActual\nbad id\tSkip\nother\tSkip\ttoo",
+    );
+    assert_eq!(
+        catalog
+            .models
+            .iter()
+            .map(|m| (m.id.as_str(), m.name.as_str(), m.selected))
+            .collect::<Vec<_>>(),
+        [
+            ("gemini-4-neon", "Gemini Neon", true),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)", false),
+            ("claude-sonnet-5-5", "Claude Sonnet 5.5", false),
+            ("actual-high", "Actual", false),
+        ]
+    );
+    assert_eq!(catalog.reasoning.len(), 2);
+    let neon = &catalog.reasoning["gemini-4-neon"];
+    assert_eq!(neon["currentValue"], "high");
+    assert_eq!(
+        neon["options"],
+        json!([
+            {"id":"low","label":"Low","isDefault":false},
+            {"id":"high","label":"High","isDefault":true},
+            {"id":"xhigh","label":"Extra","isDefault":false},
+        ])
+    );
+    let sonnet = &catalog.reasoning["claude-sonnet-5-5"];
+    assert_eq!(sonnet["currentValue"], "medium");
+    assert_eq!(sonnet["options"].as_array().unwrap().len(), 2);
 }
