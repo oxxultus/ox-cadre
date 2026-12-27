@@ -1,7 +1,11 @@
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, formatModelSlugName } from "@t3tools/shared/model";
 import { foldSearchText } from "@t3tools/shared/path";
 import { isReasoningSelect } from "./modelTraits.ts";
-import { taskModelChoices, type ScheduledTaskModelSource } from "./scheduledTaskModel.ts";
+import {
+  scheduledTaskDefaultModel,
+  taskModelChoices,
+  type ScheduledTaskModelSource,
+} from "./scheduledTaskModel.ts";
 import { sameData } from "./state/sameData.ts";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -1201,6 +1205,7 @@ export type AgentTab = {
   readonly access: AgentAccess;
   readonly projectId: string;
   readonly allowed: boolean;
+  readonly projectIds: readonly string[];
   readonly flow: WorkflowDraft;
   readonly title: string;
   readonly members: readonly WorkflowNode[];
@@ -1233,6 +1238,7 @@ export function isAgentTab(name: string) {
 export function agentTabs(
   files: readonly { name: string; source: string; workflows: readonly string[] }[],
   projectId: string,
+  projectIds: readonly string[] = [projectId],
 ): AgentTab[] {
   const tabs = files
     .flatMap(({ name, source, workflows }) => {
@@ -1241,19 +1247,26 @@ export function agentTabs(
       const version = Number(workflows[0]?.split("@")[1]);
       if (
         !flow ||
-        (name.startsWith("cadre-room-") && flow.projectId !== projectId) ||
         !Number.isSafeInteger(version) ||
         !flow.steps.length ||
         flow.steps.some((s) => s.kind !== "agent" || !s.modelSelection)
       )
         return [];
       const access = flow.access ?? projectAccess(flow.projectId);
+      const allowed = projectIds.filter(
+        (id) => access.allProjects || access.projectIds.includes(id),
+      );
+      const project =
+        allowed.includes(flow.projectId) || name.startsWith("cadre-room-")
+          ? flow.projectId
+          : (allowed[0] ?? flow.projectId);
       return [
         {
           access,
-          projectId,
+          projectId: project,
+          projectIds: allowed,
           flow,
-          allowed: access.allProjects || access.projectIds.includes(projectId),
+          allowed: allowed.includes(project),
           id: name,
           version,
           title: flow.title,
@@ -1267,7 +1280,7 @@ export function agentTabs(
   return tabs.map((t) => {
     if (!t.room) return t;
     const members = t.members.map((n) => people.get(n.id));
-    const allowed = members.every((m) => m?.allowed);
+    const allowed = members.every((m) => m?.projectIds.includes(t.projectId));
     const grant = (key: MiniApp) =>
       !allowed || members.some((m) => m?.access[key] === "off")
         ? "off"
@@ -1313,7 +1326,7 @@ function createAgentTab(
         members.length > 6 ||
         members.some((m) => m.room) ||
         new Set(members.map((m) => m.title)).size !== members.length
-      : !model || !role.trim() || bytes(role) > 4096
+      : !model || bytes(role) > 4096
   )
     return null;
   const steps: WorkflowNode[] = room
@@ -1356,26 +1369,93 @@ export function agentTurns(tab: AgentTab, runs: readonly WorkflowRun[]) {
   return runs.filter((run) => run.workflow === tab.id && run.tags?.[0] === tab.projectId);
 }
 
-export function agentMention(tab: AgentTab, message: string) {
-  if (!tab.room) return undefined;
-  const input = message.trimStart();
-  if (!input.startsWith("@") && !input.startsWith("＠")) return undefined;
-  const names = tab.members.map(({ id, name }) => ({ id, name, key: agentNameKey(name) }));
-  let match: { id: string; name: string; rest: string } | undefined;
-  // Match the longest name, but slice the original message before normalization changes its length.
-  for (const separator of input.matchAll(/[\s,:，：]+|$/gu)) {
-    const key = agentNameKey(input.slice(1, separator.index));
-    if (!key || !names.some((n) => n.key.startsWith(key))) break;
-    const member = names.find((n) => n.key === key);
-    if (member) {
-      match = {
-        id: member.id,
-        name: member.name,
-        rest: input.slice(separator.index + separator[0].length),
-      };
+type AgentReplyPlan = {
+  options: AgentMessageOptions;
+  rounds: number;
+  target?: string;
+  error?: boolean;
+};
+
+// Resolve only explicit requests to a known participant. Discussing an agent is not a handoff.
+export function agentReplyPlan(
+  tab: AgentTab,
+  tabs: readonly AgentTab[],
+  message: string,
+): AgentReplyPlan {
+  const normal = agentNameKey(message);
+  const task = tab.room && /^\/(?:project|프로젝트)(?:\s|$)/u.test(normal);
+  const text = task ? normal.replace(/^\/\S+\s*/u, "") : normal;
+  const options: AgentMessageOptions = task ? { projectTask: true } : {};
+  const invalid = { options, rounds: 1, error: true };
+  const direct = (id: string): AgentReplyPlan => {
+    const agent = tabs.find((t) => t.id === id && !t.room);
+    if (!agent || !agent.projectIds.includes(tab.projectId)) return invalid;
+    if (agent.id === tab.id) return { options, rounds: 1 };
+    if (tab.room && !tab.members.some((m) => m.id === id)) return invalid;
+    return {
+      target: agent.title,
+      rounds: 1,
+      options: tab.room
+        ? { ...options, recipientId: id }
+        : { askAgentId: id, askAgentVersion: agent.version },
+    };
+  };
+  if (!text) return task ? invalid : { options, rounds: 1 };
+  const people = tabs
+    .filter((t) => !t.room)
+    .map((t) => ({ id: t.id, key: agentNameKey(t.title) }))
+    .sort((a, b) => b.key.length - a.key.length);
+  const negated =
+    /(?:하지\s*(?:마|않)|시키지\s*마|보내지\s*마|묻지\s*마|말고|don't|do not|never ask)/u.test(
+      text,
+    );
+  if (!negated) {
+    const mention = text.startsWith("@");
+    const ask = /^(?:please )?(?:ask|tell|have|delegate to) /u.exec(text);
+    if (mention || ask) {
+      const rest = text.slice(ask?.[0].length ?? 1);
+      const target = people.find(
+        (p) =>
+          rest.startsWith(p.key) && /^(?:$|[\s,:，：]|에게|한테)/u.test(rest.slice(p.key.length)),
+      );
+      if (target) return direct(target.id);
+      if (mention && !(tab.room && /^@(?:all|모두)(?:$|[\s,:])/u.test(text))) return invalid;
+    }
+    const request =
+      /(?:요청|부탁|의뢰|전달|위임)(?:을|를)?\s*(?:해(?:줘|주세요|주라|줄래)?|하자|하라고|할래|하세요|바라)(?=$|[\s!?.,])|(?:물어|맡겨|시켜|보내)(?:봐|줘|줄|\s|$)/u;
+    if (request.test(text)) {
+      const targets = new Set<string>();
+      for (const part of text.matchAll(/(?:에게|한테)/gu)) {
+        const before = text.slice(0, part.index).trimEnd();
+        const after = text.slice(part.index + part[0].length);
+        if (!request.test(after) || /^(?:서|받)/u.test(after)) continue;
+        const found = people.find(
+          (p) =>
+            before.endsWith(p.key) &&
+            (!before.slice(0, -p.key.length) ||
+              /[\s@,.:!?]$/u.test(before.slice(0, -p.key.length))),
+        );
+        if (found) targets.add(found.id);
+        else if (!tab.room || !/(?:모두|다들|전원|너희|너네)$/u.test(before)) return invalid;
+      }
+      if (targets.size > 1) return invalid;
+      for (const id of targets) return direct(id);
     }
   }
-  return match;
+  if (!tab.room) return { options, rounds: 1 };
+  if (
+    !negated &&
+    /의논|논의|토론|토의|상의(?:해|하|를|할|해서)|합의|반론|반박|교차\s*검토|서로.{0,20}(?:검토|의견|대화)|\b(?:discuss|debate|deliberate|consensus)\b/u.test(
+      text,
+    )
+  )
+    return { options: { ...options, discussion: true }, rounds: 2 };
+  if (
+    !negated &&
+    /동시에|병렬|각자|독립적|\b(?:parallel|independently|simultaneously)\b/u.test(text)
+  )
+    options.parallel = true;
+  return { options, rounds: 1 };
 }
 
 export function agentSend(
@@ -1385,7 +1465,7 @@ export function agentSend(
   requestId: string,
   options: AgentMessageOptions = {},
 ) {
-  const recipientId = agentMention(tab, message)?.id ?? options.recipientId;
+  const recipientId = options.recipientId;
   return {
     name: tab.id,
     requestId,
@@ -1393,7 +1473,9 @@ export function agentSend(
       ...options,
       projectId: tab.projectId,
       version: tab.version,
-      message: message.trim(),
+      message: options.projectTask
+        ? message.trim().replace(/^\/(?:project|프로젝트)\s+/iu, "")
+        : message.trim(),
       ...(recipientId ? { recipientId, parallel: false } : {}),
       rounds: tab.room && !recipientId ? rounds : 1,
     },
@@ -1412,9 +1494,13 @@ export function agentModelLabel(
   const effort = desc?.options.find(
     (o) => o.id === pick.options?.find((p) => p.id === desc.id)?.value,
   );
-  return [provider?.displayName ?? provider?.driver, model?.name ?? pick.model, effort?.label]
-    .filter(Boolean)
-    .join(" · ");
+  const providerName =
+    provider?.displayName === "localGoogle"
+      ? "Antigravity"
+      : (provider?.displayName ?? provider?.driver);
+  const modelName =
+    !model?.name || model.name === pick.model ? formatModelSlugName(pick.model) : model.name;
+  return [providerName, modelName, effort?.label].filter(Boolean).join(" · ");
 }
 
 export function agentTitle(tab: AgentTab, providers: readonly ServerProvider[]) {
@@ -1456,6 +1542,14 @@ function agentModelChoices(
 export function groupPick(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((i) => i !== id) : ids.length < 6 ? [...ids, id] : ids;
 }
+export function commonAgentProject(chosen: readonly AgentTab[], fallback: string) {
+  const first = chosen[0];
+  if (!first) return fallback;
+  return [first.projectId, fallback, ...first.projectIds].find((id) =>
+    chosen.every((t) => t.projectIds.includes(id)),
+  );
+}
+
 export function agentDraft(
   tabs: AgentTab[],
   ids: string[],
@@ -1470,7 +1564,9 @@ export function agentDraft(
   const chosen = ids.flatMap((id) => tabs.filter((t) => t.id === id && !t.room));
   if (agentNameTaken(tabs, title) || (room && (chosen.length < 2 || chosen.length !== ids.length)))
     return null;
-  return createAgentTab(uuid, project, title, role, model, room ? chosen : [], access);
+  const shared = room ? commonAgentProject(chosen, project) : project;
+  if (!shared) return null;
+  return createAgentTab(uuid, shared, title, role, model, room ? chosen : [], access);
 }
 
 export type AgentDraftState = {
@@ -1480,7 +1576,6 @@ export type AgentDraftState = {
   model: ModelSelection | null;
   ids: string[];
   text: string;
-  twice: boolean;
   confirm: boolean;
   picking: boolean;
   options?: AgentMessageOptions;
@@ -1494,7 +1589,6 @@ export function initialAgentDraft(tabId = ""): AgentDraftState {
     model: null,
     ids: [],
     text: "",
-    twice: false,
     confirm: false,
     picking: false,
   };
@@ -1506,15 +1600,17 @@ export function agentPanelState(
   runs: readonly WorkflowRun[],
   draft: AgentDraftState,
   id: string,
+  projectIds?: readonly string[],
 ) {
-  const tabs = agentTabs(files, project);
+  const tabs = agentTabs(files, project, projectIds);
   const people = tabs.filter((t) => !t.room && t.allowed);
   const active =
     tabs.find((t) => t.id === draft.tabId) ?? (draft.tabId === "" ? tabs[0] : undefined);
   const room = draft.tabId === "room";
   const turns = active ? agentTurns(active, runs) : [];
   const current = turns.find((r) => !r.endedAt);
-  const catalog = agentModelChoices(config, project, draft.model);
+  const preferred = draft.model ?? scheduledTaskDefaultModel(config ?? null, { id: project });
+  const catalog = agentModelChoices(config, project, preferred);
   const save = agentDraft(
     tabs,
     draft.ids,
@@ -1533,6 +1629,8 @@ export { webMiniAppDocument, readMiniAppSave } from "./webMiniApps.ts";
 export type MiniApp = "board" | "notes";
 export type AppData = NonNullable<WorkflowDefinitionFiles["miniApps"]>[string];
 export type AgentMessageOptions = {
+  projectTask?: boolean;
+  discussion?: boolean;
   fresh?: boolean;
   parallel?: boolean;
   recipientId?: string;
@@ -1563,7 +1661,16 @@ export function saveAgentAccess(
   return {
     name: tab.id,
     expectedVersion: tab.version,
-    source: JSON.stringify({ ...tab.flow, title, steps, access }),
+    source: JSON.stringify({
+      ...tab.flow,
+      projectId:
+        access.allProjects || access.projectIds.includes(tab.projectId)
+          ? tab.projectId
+          : (access.projectIds[0] ?? tab.projectId),
+      title,
+      steps,
+      access,
+    }),
   };
 }
 export function saveMiniApp(projectId: string, kind: MiniApp, body: string, revision: number) {

@@ -66,6 +66,7 @@ import {
   type agentPanelState,
   type AgentDraftState,
   agentSend,
+  agentReplyPlan,
   allWorkflowRunNodes,
   groupWorkflowRuns,
   type WorkflowRunNode,
@@ -2297,7 +2298,7 @@ export async function runAgentPanelAction(
   >,
   environmentId: EnvironmentId,
   action: "delete" | "stop" | "send" | "save",
-  { save, active, current }: ReturnType<typeof agentPanelState>,
+  { save, active, current, tabs }: ReturnType<typeof agentPanelState>,
   draft: AgentDraftState,
   requestId: string,
   m: Parameters<typeof atomCommandFailureMessage>[1],
@@ -2314,9 +2315,15 @@ export async function runAgentPanelAction(
   }
   if (!active) return {};
   if (action === "send" && !current && draft.text.trim()) {
+    const plan = agentReplyPlan(active, tabs, draft.text);
+    if (plan.error || (plan.options.askAgentId && draft.options?.miniApp))
+      return { error: (m ?? mSource)(msg("Select an available agent.")) };
     const result = await runAtomCommand(registry, server.startWorkflow, {
       environmentId,
-      input: agentSend(active, draft.text, draft.twice ? 2 : 1, requestId, draft.options),
+      input: agentSend(active, draft.text, plan.rounds, requestId, {
+        ...draft.options,
+        ...plan.options,
+      }),
     });
     return result._tag === "Success"
       ? { sent: true }
@@ -2332,11 +2339,12 @@ export async function runAgentPanelAction(
   if (action === "delete" && !current && draft.confirm) {
     const result = await runAtomCommand(registry, server.deleteWorkflowDefinition, {
       environmentId,
-      input: { name: active.id },
+      input: { name: active.id, expectedVersion: active.version },
     });
-    return result._tag === "Success"
+    if (result._tag !== "Success") return { error: atomCommandFailureMessage(result, m) };
+    return result.value.changed
       ? { show: "" }
-      : { error: atomCommandFailureMessage(result, m) };
+      : { error: result.value.problems.map((p) => p.message).join("\n") };
   }
   return {};
 }

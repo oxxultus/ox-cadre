@@ -5,11 +5,11 @@ import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime
 import {
   agentTabs,
   agentNameTaken,
-  agentMention,
+  agentReplyPlan,
+  commonAgentProject,
   orderAgentTabs,
   agentAccessLabels,
   projectAccess,
-  toggleAgentKey,
   type AppData,
   type AgentMessageOptions,
   agentSend,
@@ -36,14 +36,16 @@ import {
   MessagesSquare,
   Square,
   Trash2,
-  UsersRound,
+  Check,
   SlidersHorizontal,
   LayoutGrid,
+  NotebookPen,
   SquarePen,
   X,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { randomUUID, cn } from "../../lib/utils";
+import { observeResize } from "../../lib/observeResize";
+import { randomUUID } from "../../lib/utils";
 import {
   useConnectedEnvironmentIds,
   usePrimaryEnvironmentId,
@@ -56,15 +58,15 @@ import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { FlowSelect } from "./FlowSelect";
 import { AgentModelField } from "./WorkflowEditor";
 import { AgentSettings, MiniApps, ProfileDetails } from "./AgentAccess";
-import { AgentTabs, Avatar, loadOrder } from "./AgentTabs";
+import { AgentTabs, Avatar, GroupAvatar, loadOrder } from "./AgentTabs";
 import { WebMiniApps } from "./WebMiniApps";
-import styles from "./workflows.module.css";
 
 export function AgentsPage() {
   const gt = useGT();
@@ -85,18 +87,9 @@ export function AgentsPage() {
       search: { env, ...(project ? { project } : {}), ...(tab ? { tab } : {}) },
     });
   return (
-    <main
-      className={cn(
-        styles.cadreFlow,
-        "flex h-full min-w-0 flex-1 flex-col overflow-hidden px-4 pt-3 pb-5 sm:px-6",
-      )}
-    >
-      <header className="flex flex-wrap items-center gap-2 pb-3">
-        <strong className="mr-auto flex items-center gap-2 text-base">
-          <UsersRound size={18} />
-          {gt`Agents`}
-        </strong>
-        {ids.length > 1 || !environmentId ? (
+    <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden px-4 pt-3 pb-5 text-sm text-foreground sm:px-6 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:font-semibold [&_[role=alert]]:text-destructive">
+      {ids.length > 1 || !environmentId ? (
+        <div className="mb-2 flex justify-end">
           <FlowSelect
             label={gt`Environment`}
             value={environmentId ?? ""}
@@ -106,25 +99,12 @@ export function AgentsPage() {
             ])}
             onChange={(v) => open(v)}
           />
-        ) : null}
-        {project && environmentId ? (
-          <FlowSelect
-            label={gt`Project`}
-            value={project.id}
-            options={projects.map((p) => [p.id, p.title])}
-            onChange={(v) =>
-              open(
-                environmentId,
-                v,
-                search.tab?.startsWith("cadre-agent-") ? search.tab : undefined,
-              )
-            }
-          />
-        ) : null}
-      </header>
+        </div>
+      ) : null}
       {environmentId && project ? (
         <Workspace
-          key={JSON.stringify([environmentId, project.id])}
+          key={environmentId}
+          projectIds={projects.map((p) => p.id)}
           environmentId={environmentId}
           projectId={project.id}
           tabId={search.tab}
@@ -142,15 +122,21 @@ function Workspace({
   environmentId,
   projectId,
   tabId,
+  projectIds,
   open,
-}: Context & { tabId: string | undefined }) {
+}: Context & { projectIds: readonly string[]; tabId: string | undefined }) {
   const gt = useGT();
   const defs = useEnvironmentQuery(
     serverEnvironment.workflowDefinition({ environmentId, input: {} }),
   );
   const live = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
-  const orderKey = JSON.stringify(["cadre.agentTabs", environmentId, projectId]);
-  const [order, setOrder] = useState(() => loadOrder(orderKey));
+  const orderKey = JSON.stringify(["cadre.agentTabs", environmentId]);
+  const [order, setOrder] = useState(
+    () =>
+      loadOrder(orderKey) ??
+      loadOrder(JSON.stringify(["cadre.agentTabs", environmentId, projectId])) ??
+      [],
+  );
   const reorder = (ids: string[]) => {
     setOrder(ids);
     try {
@@ -165,7 +151,7 @@ function Workspace({
     serverEnvironment.webApps({ environmentId, input: panel ? { id: panel } : {} }),
   );
   const catalog = library.data?.apps ?? [];
-  const tabs = orderAgentTabs(agentTabs(defs.data?.files ?? [], projectId), order);
+  const tabs = orderAgentTabs(agentTabs(defs.data?.files ?? [], projectId, projectIds), order);
   const active = tabs.find((a) => a.id === tabId) ?? (!tabId ? tabs[0] : undefined);
   const canEdit = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
@@ -203,8 +189,8 @@ function Workspace({
           )
         ) : active ? (
           <Chat
-            key={active.id + active.version}
-            apps={defs.data.miniApps?.[projectId] ?? {}}
+            key={active.id + active.version + active.projectId}
+            apps={defs.data.miniApps?.[active.projectId] ?? {}}
             environmentId={environmentId}
             tab={active}
             tabs={tabs}
@@ -274,7 +260,10 @@ function Create({
   const people = tabs.filter((t) => !t.room && t.allowed);
   const [draftId] = useState(randomUUID);
   const [access, setAccess] = useState(() => projectAccess(projectId));
-  const l = agentAccessLabels(messages);
+  const shared = commonAgentProject(
+    people.filter((p) => selected.includes(p.id)),
+    projectId,
+  );
   const draft = agentDraft(
     tabs,
     selected,
@@ -299,14 +288,21 @@ function Create({
   };
   return (
     <div className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both py-8">
-      <section className="mx-auto flex max-w-xl flex-col gap-5 rounded-3xl border bg-card/60 p-6 shadow-sm">
+      <section className="mx-auto flex max-w-xl flex-col gap-5 rounded-3xl bg-card/80 p-6 shadow-sm sm:p-8">
         <div className="flex items-center gap-3">
           {room ? <MessagesSquare /> : <Bot />}
           <h2>{room ? gt`Group chat` : gt`New agent`}</h2>
         </div>
         <label className="grid gap-2">
           {gt`Name`}
-          <Input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
+          <Input
+            value={title}
+            maxLength={60}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) void submit();
+            }}
+            onChange={(e) => setTitle(e.target.value)}
+          />
         </label>
         {agentNameTaken(tabs, title) ? (
           <p role="alert">
@@ -315,13 +311,13 @@ function Create({
         ) : null}
         {room ? (
           <>
-            <p>{gt`Choose 2–6 agents in reply order. Each receives your message and earlier replies in this room.`}</p>
+            <p>{gt`Choose 2–6 agents. Only messages in this group are shared.`}</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {people.map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  className="flex items-center gap-2 rounded-xl border bg-card/50 p-3 text-left aria-pressed:border-primary aria-pressed:bg-primary/10"
+                  className="flex items-center gap-2 rounded-xl border bg-card/50 p-3 text-left aria-pressed:border-foreground/20 aria-pressed:bg-muted"
                   disabled={!selected.includes(p.id) && selected.length >= 6}
                   aria-pressed={selected.includes(p.id)}
                   onClick={() => setSelected(groupPick(selected, p.id))}
@@ -331,15 +327,16 @@ function Create({
                     <strong className="truncate">{p.title}</strong>
                     <small className="truncate">{agentModelLabel(p.members[0]!, providers)}</small>
                   </span>
-                  {selected.includes(p.id) ? selected.indexOf(p.id) + 1 : null}
+                  {selected.includes(p.id) ? <Check size={16} /> : null}
                 </button>
               ))}
             </div>
-            <p>{gt`Groups use each agent’s current role and model.`}</p>
+            {!shared ? (
+              <p role="alert">{gt`Choose agents with access to the same project.`}</p>
+            ) : null}
           </>
         ) : (
           <>
-            <ProfileDetails access={access} set={setAccess} />
             <div className="grid gap-2">
               <strong>{gt`Model`}</strong>
               <AgentModelField
@@ -350,51 +347,17 @@ function Create({
                 locked={busy}
               />
             </div>
-            <label className="grid gap-2">
-              {gt`Role and instructions`}
-              <Textarea rows={5} value={role} onChange={(e) => setRole(e.target.value)} />
-            </label>
-            <div className="grid gap-3">
-              <strong>{l.projects}</strong>
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-                {[true, false].map((all) => (
-                  <button
-                    key={String(all)}
-                    type="button"
-                    aria-pressed={access.allProjects === all}
-                    className="rounded-lg px-2 py-2 text-sm aria-pressed:bg-card aria-pressed:shadow-sm"
-                    onClick={() => setAccess({ ...access, allProjects: all })}
-                  >
-                    {all ? l.all : l.some}
-                  </button>
-                ))}
+            {!selection ? <p role="alert">{gt`Select a model`}</p> : null}
+            <details className="border-t pt-4">
+              <summary className="text-sm font-medium">{gt`Profile and instructions (optional)`}</summary>
+              <div className="grid gap-4 pt-4">
+                <ProfileDetails access={access} set={setAccess} />
+                <label className="grid gap-2">
+                  {gt`Role and instructions`}
+                  <Textarea rows={3} value={role} onChange={(e) => setRole(e.target.value)} />
+                </label>
               </div>
-              {access.allProjects ? (
-                <small>{l.scope}</small>
-              ) : (
-                <div className="grid max-h-44 gap-1 overflow-auto">
-                  {projects
-                    .filter(
-                      (p) => p.environmentId === environmentId && !p.isScratch && !p.archivedAt,
-                    )
-                    .map((p) => (
-                      <label key={p.id} className="flex items-center gap-2 py-1 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={access.projectIds.includes(p.id)}
-                          onChange={() =>
-                            setAccess({
-                              ...access,
-                              projectIds: toggleAgentKey(access.projectIds, p.id),
-                            })
-                          }
-                        />
-                        {p.title}
-                      </label>
-                    ))}
-                </div>
-              )}
-            </div>
+            </details>
           </>
         )}
         {error ? <p role="alert">{error}</p> : null}
@@ -443,7 +406,6 @@ function Chat({
   const gt = useGT(),
     messages = useMessages();
   const [value, setValue] = useState(""),
-    [rounds, setRounds] = useState(1),
     [error, setError] = useState("");
   const [busy, setBusy] = useState(false),
     [limit, setLimit] = useState(6);
@@ -456,45 +418,32 @@ function Chat({
     serverEnvironment.deleteWorkflowDefinition.permissionAtom(environmentId),
   );
   const current = turns.find((t) => !t.endedAt);
-  const last = turns[0];
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
-  const edge = useRef<HTMLDivElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the DOM scroll position on incoming replies.
+  const log = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Run detail and Markdown finish rendering after the run summary arrives.
   useLayoutEffect(() => {
-    if (last?.updatedAt) edge.current?.scrollIntoView({ block: "nearest" });
-  }, [last?.updatedAt]);
-  const others = tabs.filter((t) => !t.room && t.allowed && t.id !== tab.id);
-  const [person, select] = useState("");
-  const [version, remember] = useState<number>();
-  const direct = (id: string) => {
-    select(id);
-    remember(others.find((t) => t.id === id)?.version);
-  };
-  const [parallel, together] = useState(false);
-  const target = others.find((t) => t.id === person);
-  const mention = agentMention(tab, value);
-  const recipient = tab.room ? mention?.id || person : "";
-  const ask = !tab.room && person !== "";
+    const view = log.current;
+    const content = view?.firstElementChild;
+    if (!view || !content) return;
+    return observeResize([view, content], () => {
+      if (follow.current) view.scrollTop = view.scrollHeight;
+    });
+  }, []);
+  const plan = agentReplyPlan(tab, tabs, value);
+  const ask = !!plan.options.askAgentId;
+  const blocked = plan.error || (ask && !!options.miniApp);
   const send = async () => {
-    if (ask && (!target || target.version !== version)) {
-      setError(gt`Select an available agent.`);
-      return;
-    }
+    if (blocked || confirm) return;
     if (!tab.allowed || busy || !canSend || current || !value.trim()) return;
     setBusy(true);
     setError("");
+    follow.current = true;
     const r = await start({
       environmentId,
-      input: agentSend(tab, value, rounds, randomUUID(), {
-        ...(attached || ask ? { fresh: !!options.fresh } : options),
-        ...(attached ? { webAppId: attached.id } : {}),
-        ...(tab.room
-          ? recipient
-            ? { recipientId: recipient }
-            : { parallel }
-          : target
-            ? { askAgentId: target.id, askAgentVersion: target.version }
-            : {}),
+      input: agentSend(tab, value, plan.rounds, randomUUID(), {
+        ...(attached ? { fresh: !!options.fresh, webAppId: attached.id } : options),
+        ...plan.options,
       }),
     });
     setBusy(false);
@@ -502,7 +451,6 @@ function Chat({
     else {
       setValue("");
       detach();
-      direct("");
       choose({});
       showApps(false);
     }
@@ -510,12 +458,19 @@ function Chat({
   const manage = async () => {
     setBusy(true);
     setError("");
-    const res = current
-      ? await cancel({ environmentId, input: { runId: current.runId } })
-      : await remove({ environmentId, input: { name: tab.id } });
+    if (current) {
+      const res = await cancel({ environmentId, input: { runId: current.runId } });
+      if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
+    } else if (confirm) {
+      const res = await remove({
+        environmentId,
+        input: { name: tab.id, expectedVersion: tab.version },
+      });
+      if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
+      else if (!res.value.changed) setError(res.value.problems.map((p) => p.message).join("\n"));
+      else open();
+    }
     setBusy(false);
-    if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
-    else if (!current) open();
   };
   if (settings && canRemove && !tab.room)
     return (
@@ -530,19 +485,39 @@ function Chat({
       />
     );
   return (
-    <section className="mx-auto flex min-h-0 min-w-0 w-full max-w-4xl flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b py-4">
-        <Avatar room={tab.room} member={tab.title} photo={tab.access.avatar} />
+    <section className="mx-auto flex min-h-0 min-w-0 w-full max-w-3xl flex-1 flex-col">
+      <header className="flex items-center gap-3 border-b border-foreground/10 py-4">
+        {tab.room ? (
+          <GroupAvatar tab={tab} tabs={tabs} />
+        ) : (
+          <Avatar large member={tab.title} photo={tab.access.avatar} />
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="truncate">{tab.title}</h2>
-          <p className="truncate text-xs">{agentTitle(tab, providers)}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {tab.room ? tab.members.map((m) => m.name).join(" · ") : agentTitle(tab, providers)}
+          </p>
           {!tab.room && tab.access.description ? (
-            <p className="mt-1 line-clamp-2 text-sm">{tab.access.description}</p>
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+              {tab.access.description}
+            </p>
           ) : null}
         </div>
+        {tab.allowed && !current && turns.length > 0 ? (
+          <Button
+            variant={options.fresh ? "outline" : "ghost"}
+            size="icon-sm"
+            title={options.fresh ? l.resume : l.fresh}
+            aria-label={options.fresh ? l.resume : l.fresh}
+            onClick={() => choose({ ...options, fresh: !options.fresh })}
+          >
+            <SquarePen />
+          </Button>
+        ) : null}
         {!tab.room && canRemove ? (
           <Button
             variant="ghost"
+            size="icon-sm"
             aria-label={l.settings}
             title={l.settings}
             onClick={() => {
@@ -551,7 +526,6 @@ function Chat({
             }}
           >
             <SlidersHorizontal />
-            <span className="hidden sm:inline">{l.settings}</span>
           </Button>
         ) : null}
         {!current && canRemove ? (
@@ -566,45 +540,21 @@ function Chat({
         ) : null}
       </header>
       {confirm && !current ? (
-        <div className="flex items-center gap-3 py-2">
-          <p className="mr-auto">{gt`Remove this tab? History stays available. Groups need all their members to continue.`}</p>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-card/80 p-3">
+          <p className="mr-auto">
+            {tab.room
+              ? gt`Delete this group, its messages and its execution threads? This cannot be undone.`
+              : gt`Remove this tab? History stays available. Groups need all their members to continue.`}
+          </p>
           <Button variant="ghost" onClick={() => setConfirm(false)}>{gt`Cancel`}</Button>
-          <Button disabled={busy} onClick={() => void manage()}>{gt`Delete`}</Button>
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => void manage()}
+          >{gt`Delete`}</Button>
         </div>
       ) : null}
-      {tab.allowed ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button
-            variant={options.fresh ? "outline" : "ghost"}
-            size="sm"
-            onClick={() => choose({ ...options, fresh: !options.fresh })}
-          >
-            <SquarePen />
-            {options.fresh ? l.resume : l.fresh}
-          </Button>
-          {!ask && !attached && (tab.access.board !== "off" || tab.access.notes !== "off") ? (
-            <Button size="sm" variant="ghost" onClick={() => showApps(!mini)}>
-              <LayoutGrid />
-              {gt`Project board and notes`}
-            </Button>
-          ) : null}
-          {attached ? (
-            <Button variant="outline" size="sm" onClick={detach}>
-              <LayoutGrid />
-              <span className="max-w-40 truncate">{attached.title}</span>
-              <X />
-            </Button>
-          ) : null}
-          {!attached && !ask && options.miniApp ? (
-            <Button variant="outline" size="sm" onClick={() => choose({ fresh: !!options.fresh })}>
-              {l[options.miniApp]} · {options.append ? l.append : l.read}
-              <X />
-            </Button>
-          ) : null}
-        </div>
-      ) : (
-        <p className="py-4 text-sm">{l.denied}</p>
-      )}
+      {!tab.allowed ? <p className="py-4 text-sm">{l.denied}</p> : null}
       {mini && !ask && !attached && tab.allowed ? (
         <MiniApps
           environmentId={environmentId}
@@ -615,110 +565,123 @@ function Chat({
           choose={(v) => choose({ ...v, fresh: !!options.fresh })}
         />
       ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both py-4" role="log">
-        {!options.fresh && turns.length > limit ? (
-          <Button
-            variant="ghost"
-            onClick={() => setLimit(limit + 6)}
-          >{gt`Load earlier messages`}</Button>
-        ) : null}
-        {options.fresh || turns.length === 0 ? (
-          <div className="mx-auto mt-6 grid max-w-lg gap-3">
-            {tab.members.map((m) => (
-              <div key={m.id} className="flex gap-3 rounded-2xl border bg-card/50 p-4">
-                <Avatar member={m.name} photo={tabs.find((t) => t.id === m.id)?.access.avatar} />
-                <div className="min-w-0">
-                  <strong>{m.name}</strong>
-                  <p className="mt-1 line-clamp-4 whitespace-pre-wrap">{m.prompt}</p>
-                </div>
-              </div>
+      <div
+        ref={log}
+        onScroll={(event) => {
+          const view = event.currentTarget;
+          follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 56;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both"
+        role="log"
+      >
+        <div className="py-4">
+          {!options.fresh && turns.length > limit ? (
+            <Button
+              variant="ghost"
+              onClick={() => setLimit(limit + 6)}
+            >{gt`Load earlier messages`}</Button>
+          ) : null}
+          {options.fresh || turns.length === 0 ? (
+            <div className="flex min-h-56 flex-col items-center justify-center gap-3 py-6 text-center">
+              {tab.room ? (
+                <GroupAvatar tab={tab} tabs={tabs} large />
+              ) : (
+                <Avatar large member={tab.title} photo={tab.access.avatar} />
+              )}
+              <h2>{tab.title}</h2>
+              <p className="max-w-md text-sm leading-relaxed text-muted-foreground line-clamp-5">
+                {tab.room
+                  ? gt`Ask the group to discuss a topic or mention one member with @.`
+                  : tab.access.description ||
+                    tab.members[0]?.prompt ||
+                    gt`Ask a question or name another agent to request help.`}
+              </p>
+            </div>
+          ) : null}
+          {(options.fresh ? [] : turns)
+            .slice(0, limit)
+            .reverse()
+            .map((run) => (
+              <Exchange
+                catalog={catalog}
+                tabs={tabs}
+                show={show}
+                key={run.runId}
+                run={run}
+                environmentId={environmentId}
+              />
             ))}
+        </div>
+      </div>
+      <div className="grid shrink-0 gap-2 rounded-3xl bg-card/90 p-3 shadow-sm ring-1 ring-foreground/5 focus-within:ring-foreground/15">
+        {attached ? (
+          <div>
+            <Button variant="outline" size="sm" onClick={detach}>
+              <LayoutGrid />
+              <span className="max-w-40 truncate">{attached.title}</span>
+              <X />
+            </Button>
+          </div>
+        ) : options.miniApp ? (
+          <div>
+            <Button variant="outline" size="sm" onClick={() => choose({ fresh: !!options.fresh })}>
+              {l[options.miniApp]} · {options.append ? l.append : l.read}
+              <X />
+            </Button>
           </div>
         ) : null}
-        {(options.fresh ? [] : turns)
-          .slice(0, limit)
-          .reverse()
-          .map((run) => (
-            <Exchange
-              catalog={catalog}
-              show={show}
-              key={run.runId}
-              run={run}
-              environmentId={environmentId}
-            />
-          ))}
-        <div ref={edge} />
-      </div>
-      <div className="grid gap-2 rounded-2xl border bg-card/80 p-3 shadow-sm">
-        <Textarea
-          aria-label={gt`Message`}
-          placeholder={tab.room ? gt`Message the group` : gt`Message`}
-          value={value}
-          rows={2}
-          disabled={!tab.allowed || !canSend || busy}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-        />
+        <div className="[&_textarea]:max-h-48 [&_textarea]:resize-none [&_textarea]:bg-transparent [&_textarea]:px-1.5 [&_textarea]:text-base [&_textarea]:leading-6">
+          <Textarea
+            unstyled
+            aria-label={gt`Message`}
+            placeholder={tab.room ? gt`Message the group` : gt`Message`}
+            value={value}
+            rows={2}
+            disabled={!tab.allowed || !canSend || busy}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+        </div>
         {error ? <p role="alert">{error}</p> : null}
-        <div className="flex flex-wrap items-center gap-2">
-          {tab.room ? (
-            <FlowSelect
-              label={gt`Who replies`}
-              value={recipient}
-              options={[
-                ["", gt`Everyone`],
-                ...tab.members.map((m) => [m.id, "@" + m.name] as const),
-              ]}
-              onChange={(v) => {
-                direct(v);
-                if (mention) setValue(mention.rest);
-              }}
-            />
-          ) : others.length ? (
-            <FlowSelect
-              label={gt`Ask another agent`}
-              value={person}
-              options={[
-                ["", gt`Ask another agent`],
-                ...others.map((t) => [t.id, "→ " + t.title] as const),
-              ]}
-              onChange={direct}
-            />
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => show("")}>
+            <LayoutGrid />
+            {l.mini}
+          </Button>
+          {!ask && !attached && (tab.access.board !== "off" || tab.access.notes !== "off") ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title={gt`Project board and notes`}
+              aria-label={gt`Project board and notes`}
+              onClick={() => showApps(!mini)}
+            >
+              <NotebookPen />
+            </Button>
           ) : null}
-          {tab.room && !recipient ? (
-            <FlowSelect
-              label={gt`Reply order`}
-              value={parallel ? "parallel" : "order"}
-              options={[
-                ["order", gt`In order`],
-                ["parallel", gt`In parallel`],
-              ]}
-              onChange={(v) => together(v === "parallel")}
-            />
-          ) : null}
-          {tab.room && !recipient ? (
-            <FlowSelect
-              label={gt`Rounds`}
-              value={String(rounds)}
-              options={[
-                ["1", gt`One round`],
-                ["2", gt`Two rounds`],
-              ]}
-              onChange={(v) => setRounds(Number(v))}
-            />
-          ) : null}
-          <small className="mr-auto">
-            {tab.room
-              ? gt`Messages and replies are shared with all members.`
-              : ask
-                ? gt`The other agent receives the request, then your agent reviews the reply.`
-                : gt`Supervised`}
-          </small>
+          <div
+            aria-live="polite"
+            className="mr-auto min-w-0 truncate text-xs text-muted-foreground"
+          >
+            {blocked
+              ? gt`Select an available agent.`
+              : plan.target
+                ? "→ " + plan.target
+                : plan.options.projectTask
+                  ? gt`Project`
+                  : plan.options.discussion
+                    ? gt`Discussion`
+                    : plan.options.parallel
+                      ? gt`In parallel`
+                      : tab.room
+                        ? gt`Use /project for project work.`
+                        : null}
+          </div>
           {current ? (
             <Button disabled={busy || !canSend} variant="outline" onClick={() => void manage()}>
               <Square />
@@ -726,9 +689,9 @@ function Chat({
             </Button>
           ) : (
             <Button
-              size="icon"
+              size="icon-sm-pill"
               aria-label={gt`Send`}
-              disabled={!tab.allowed || !canSend || busy || !value.trim()}
+              disabled={!tab.allowed || !canSend || busy || confirm || blocked || !value.trim()}
               onClick={() => void send()}
             >
               <ArrowUp />
@@ -742,17 +705,21 @@ function Chat({
 
 function Exchange({
   run,
+  tabs,
   environmentId,
   catalog,
   show,
-}: { run: WorkflowRun; environmentId: EnvironmentId } & Pick<ChatProps, "catalog" | "show">) {
+}: { run: WorkflowRun; environmentId: EnvironmentId } & Pick<
+  ChatProps,
+  "catalog" | "show" | "tabs"
+>) {
   const gt = useGT();
   const { data, error } = useEnvironmentQuery(
     serverEnvironment.workflowRun({ environmentId, input: { runId: run.runId } }),
   );
   if (!data) return <p>{error ?? gt`Loading…`}</p>;
   return (
-    <div className="mb-5 flex flex-col gap-5 px-1">
+    <div className="mb-6 flex flex-col gap-7 px-1">
       <div
         className="max-w-[85%] self-end rounded-2xl bg-card px-4 py-3 whitespace-pre-wrap shadow-sm wrap-anywhere"
         dir="auto"
@@ -761,10 +728,13 @@ function Exchange({
       </div>
       {data.steps.map((step) => (
         <article className="flex gap-3" key={step.name}>
-          <Avatar member={step.name} />
+          <Avatar
+            member={step.name.replace(/ · 2$/u, "")}
+            photo={tabs.find((t) => t.title === step.name.replace(/ · 2$/u, ""))?.access.avatar}
+          />
           <div className="grid min-w-0 flex-1 gap-1.5">
             <header className="flex items-center gap-3">
-              <strong>{step.name}</strong>
+              <strong>{step.name.replace(/ · 2$/u, "")}</strong>
               {step.threadId ? (
                 <Link
                   className="text-xs text-muted-foreground hover:underline"
@@ -776,10 +746,17 @@ function Exchange({
                 >{gt`Open thread`}</Link>
               ) : null}
             </header>
-            <div dir="auto" className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
-              {typeof step.result === "string"
-                ? step.result
-                : (step.detail ?? (step.status === "running" ? gt`Running` : null))}
+            <div dir="auto" className="min-w-0 text-sm leading-relaxed wrap-anywhere">
+              {typeof step.result === "string" ? (
+                <ChatMarkdown
+                  text={step.result}
+                  cwd={undefined}
+                  environmentId={environmentId}
+                  parseRawHtml={false}
+                />
+              ) : (
+                (step.detail ?? (step.status === "running" ? gt`Running` : null))
+              )}
             </div>
             {step.webAppId ? (
               <div>

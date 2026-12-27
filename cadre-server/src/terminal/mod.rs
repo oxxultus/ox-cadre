@@ -238,11 +238,32 @@ impl Manager {
         input: &Value,
         removed: &mut Vec<String>,
     ) -> Result<Value> {
+        self.with_deletion_guard(|check| {
+            store.mutate_checked(input, false, |id| {
+                check(id)?;
+                removed.push(id.to_owned());
+                Ok(())
+            })
+        })
+    }
+
+    pub(crate) fn delete_thread(&self, store: &Store, input: &Value, id: &str) -> Result<u64> {
+        self.with_deletion_guard(|check| {
+            check(id)?;
+            store.dispatch(input)
+        })
+    }
+
+    pub(crate) fn with_deletion_guard<T>(
+        &self,
+        apply: impl FnOnce(&dyn Fn(&str) -> Result<()>) -> Result<T>,
+    ) -> Result<T> {
+        // Terminal creation takes the same lock before resolving the thread in SQLite.
         let state = self
             .state
             .lock()
             .map_err(|_| anyhow::anyhow!("Terminal state unavailable"))?;
-        store.mutate_checked(input, false, |id| {
+        apply(&|id| {
             ensure!(
                 !state
                     .sessions
@@ -250,25 +271,8 @@ impl Manager {
                     .any(|(key, s)| key.0 == id && s.process.is_some()),
                 "Close active terminals first"
             );
-            removed.push(id.to_owned());
             Ok(())
         })
-    }
-
-    pub(crate) fn delete_thread(&self, store: &Store, input: &Value, id: &str) -> Result<u64> {
-        // Terminal creation takes the same lock before resolving the thread in SQLite.
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Terminal state unavailable"))?;
-        ensure!(
-            !state
-                .sessions
-                .iter()
-                .any(|(key, s)| key.0 == id && s.process.is_some()),
-            "Close active terminals first"
-        );
-        store.dispatch(input)
     }
 
     pub fn new(shell: PathBuf) -> Result<Self> {

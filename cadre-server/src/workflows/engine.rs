@@ -34,7 +34,7 @@ pub(super) fn start_manual(
         )
         .context("Unknown workflow")?;
     let mut d: Flow = serde_json::from_str(&text)?;
-    d.validate()?;
+    d.validate(conversation::kind(name).is_some())?;
     let profiles = conversation::kind(name)
         .map(|room| access::bind(db, name, &mut d, input, room))
         .transpose()?
@@ -102,6 +102,10 @@ pub(super) fn start_manual(
             state["webAppId"] = id.clone();
         }
         state["webAccess"] = json!(web_access);
+        let room = conversation::kind(name) == Some(true);
+        state["roomChat"] = json!(room && input["projectTask"] != true);
+        state["group"] = json!(room);
+        state["discussion"] = json!(room && input["rounds"] == 2 && input["parallel"] != true);
         state["speakers"] = speakers;
         state["askAgent"] = json!(input.get("askAgentId").is_some());
         state["profiles"] = profiles;
@@ -178,7 +182,7 @@ fn finish(s: &mut Value, status: &str) {
 fn find(s: &Value, id: &str) -> Option<usize> {
     s["steps"].as_array()?.iter().position(|a| a["id"] == id)
 }
-fn rendered(s: &Value, node: &definition::Node) -> String {
+pub(super) fn rendered(s: &Value, node: &definition::Node) -> String {
     let mut text = node.prompt.clone();
     if s["askAgent"] == true {
         if node.id == "requested-agent" {
@@ -196,6 +200,9 @@ fn rendered(s: &Value, node: &definition::Node) -> String {
             text.push_str(s["agentMessage"].as_str().unwrap_or_default());
             return text;
         }
+    }
+    if s["group"] == true {
+        conversation::guide(s, node, &mut text);
     }
     if let Some(message) = s["agentMessage"].as_str() {
         text.push_str("\n\n");
@@ -239,13 +246,25 @@ fn rendered(s: &Value, node: &definition::Node) -> String {
     }
     text
 }
-fn launch(app: &App, s: &mut Value, d: &Flow, node: &definition::Node, idx: usize) -> Result<()> {
-    let thread = Uuid::new_v4().to_string();
-    let message = Uuid::new_v4().to_string();
-    s["steps"][idx]["threadId"] = json!(thread);
-    s["steps"][idx]["messageId"] = json!(message);
-    // Persist the intent first. An interrupted attempt is reconciled by its message, never blindly replayed.
-    save(&*app.store.connection()?, s)?;
+pub(super) struct RoomReply {
+    receiver: tokio::sync::oneshot::Receiver<Result<String>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for RoomReply {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn launch(
+    app: &App,
+    s: &mut Value,
+    d: &Flow,
+    node: &definition::Node,
+    idx: usize,
+    streams: &mut Streams,
+) -> Result<()> {
     let mut profile = Value::Null;
     if let Some(rows) = s["speakers"]
         .as_array()
@@ -268,6 +287,34 @@ fn launch(app: &App, s: &mut Value, d: &Flow, node: &definition::Node, idx: usiz
     if s["webAccess"] == true && (s["askAgent"] != true || node.id == "requested-agent") {
         web_apps::instructions(&*app.store.connection()?, s, &mut text)?;
     }
+    let message = Uuid::new_v4().to_string();
+    s["steps"][idx]["messageId"] = json!(message);
+    if s["roomChat"] == true {
+        let selection = node.model_selection.clone().context("Missing model")?;
+        crate::provider::validate_model(app, &selection, "approval-required")?;
+        save(&*app.store.connection()?, s)?;
+        let (send, receiver) = tokio::sync::oneshot::channel();
+        let wake = streams.wake.clone();
+        let owner = app.clone();
+        let task = tokio::spawn(async move {
+            let request =
+                crate::provider::isolated_text(&owner, selection, text, "agent-room", &Value::Null);
+            let result = match tokio::time::timeout(Duration::from_secs(600), request).await {
+                Ok(answer) => answer.map(|(_, text)| text),
+                Err(_) => Err(anyhow::anyhow!("Group reply timed out")),
+            };
+            let _ = send.send(result);
+            wake.notify_one();
+        });
+        streams
+            .replies
+            .insert(message, RoomReply { receiver, task });
+        return Ok(());
+    }
+    let thread = Uuid::new_v4().to_string();
+    s["steps"][idx]["threadId"] = json!(thread);
+    // Persist the intent first. An interrupted attempt is reconciled by its message, never blindly replayed.
+    save(&*app.store.connection()?, s)?;
     let cmd = json!({"threadId":thread,"commandId":format!("workflow-{message}"),"title":node.name,"projectId":d.project_id,"generateTitle":false,"modelSelection":node.model_selection,"workspaceStrategy":{"type":"root"},"runtimeMode":"approval-required","interactionMode":"default","creationSource":"web","initialMessage":{"messageId":message,"text":text,"attachments":[]}});
     if let Err(err) = crate::provider::dispatch_workflow(app.clone(), cmd, &meta) {
         fail(&mut s["steps"][idx], &err.to_string());
@@ -312,16 +359,48 @@ fn agent_status(db: &Connection, step: &mut Value, web_run: Option<&str>) -> Res
     }
     Ok(())
 }
-fn advance(app: &App, s: &mut Value) -> Result<()> {
-    let d: Flow = serde_json::from_value(s["definition"].clone())?;
+fn room_status(
+    app: &App,
+    streams: &mut Streams,
+    step: &mut Value,
+    web_run: Option<&str>,
+) -> Result<()> {
+    use tokio::sync::oneshot::error::TryRecvError;
+    let id = required(step, "messageId")?;
+    let Some(reply) = streams.replies.get_mut(id) else {
+        // After a restart only an explicit resume may run this model again.
+        fail(step, "Group reply interrupted");
+        step["uncertain"] = json!(true);
+        return Ok(());
+    };
+    let result = match reply.receiver.try_recv() {
+        Err(TryRecvError::Empty) => return Ok(()),
+        Err(TryRecvError::Closed) => Err(anyhow::anyhow!("Group reply interrupted")),
+        Ok(answer) => answer,
+    };
+    streams.replies.remove(id);
+    match result.and_then(|text| match web_run {
+        Some(run) => web_apps::finish_reply(&*app.store.connection()?, run, step, &text),
+        None => Ok(text.chars().take(8192).collect()),
+    }) {
+        Ok(text) => complete(step, json!(text)),
+        Err(e) => fail(step, &e.to_string()),
+    }
+    Ok(())
+}
+
+fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
+    let mut d: Flow = serde_json::from_value(s["definition"].clone())?;
     let ts = Utc::now().timestamp_millis();
     let web_run =
         (s["webAccess"] == true).then(|| s["run"]["runId"].as_str().unwrap_or_default().to_owned());
+    let room_chat = s["roomChat"] == true;
     for step in s["steps"].as_array_mut().context("Missing steps")? {
         if step["status"] != "running" {
             continue;
         }
         match step["kind"].as_str() {
+            Some("agent") if room_chat => room_status(app, streams, step, web_run.as_deref())?,
             Some("agent") => agent_status(&*app.store.connection()?, step, web_run.as_deref())?,
             Some("sleep") if step["due"].as_i64().is_some_and(|due| due <= ts) => {
                 complete(step, Value::Null)
@@ -329,6 +408,7 @@ fn advance(app: &App, s: &mut Value) -> Result<()> {
             _ => {}
         }
     }
+    conversation::handoff(s, &mut d)?;
     for _ in 0..d.steps.len() + 3 {
         let mut advanced = false;
         for node in &d.steps {
@@ -395,8 +475,10 @@ fn advance(app: &App, s: &mut Value) -> Result<()> {
                 rows.push(step);
                 rows.len() - 1
             };
-            if node.kind == "agent" {
-                launch(app, s, &d, node, idx)?
+            if node.kind == "agent"
+                && let Err(error) = launch(app, s, &d, node, idx, streams)
+            {
+                fail(&mut s["steps"][idx], &error.to_string());
             }
             advanced = true;
         }
@@ -433,7 +515,13 @@ fn advance(app: &App, s: &mut Value) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn action(app: &App, current: Uuid, tag: &str, input: &Value) -> Result<()> {
+pub(super) fn action(
+    app: &App,
+    current: Uuid,
+    tag: &str,
+    input: &Value,
+    streams: &mut Streams,
+) -> Result<()> {
     let id = required(input, "runId")?;
     let mut s = load(&*app.store.connection()?, id)?;
     ensure!(s["run"]["endedAt"].is_null(), "Run already ended");
@@ -498,7 +586,15 @@ pub(super) fn action(app: &App, current: Uuid, tag: &str, input: &Value) -> Resu
     }
     save(&*app.store.connection()?, &mut s)?;
     if tag == "workflows.cancel" {
-        interrupt(app, &s)?;
+        if s["roomChat"] == true {
+            for step in s["steps"].as_array().unwrap() {
+                if let Some(id) = step["messageId"].as_str() {
+                    streams.replies.remove(id);
+                }
+            }
+        } else {
+            interrupt(app, &s)?;
+        }
     }
     Ok(())
 }
@@ -560,7 +656,7 @@ fn tick(app: App) -> Result<Duration> {
     for id in ids {
         let mut state = load(&*app.store.connection()?, &id)?;
         let prev = state.clone();
-        if let Err(e) = advance(&app, &mut state) {
+        if let Err(e) = advance(&app, &mut state, &mut streams) {
             state["run"]["detail"] = json!(e.to_string());
             state["run"]["status"] = json!("paused");
             state["run"]["pauses"] = json!(state["run"]["pauses"].as_u64().unwrap_or(0) + 1);

@@ -181,6 +181,9 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
     (p) => p.environmentId === environmentId && !p.archivedAt && !p.isScratch,
   );
   const [project, select] = useState(tab.projectId);
+  const [home, changeHome] = useState(tab.projectId);
+  const workspaces = projects.filter((p) => access.allProjects || access.projectIds.includes(p.id));
+  const scoped = workspaces.find((p) => p.id === home) ?? workspaces[0];
   const [loading, setLoading] = useState(false);
   const load = async (id: string) => {
     if (loading || !allowed) return;
@@ -213,11 +216,11 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={close}>{gt`Cancel`}</Button>
           <Button
-            disabled={busy || duplicate || !title.trim() || !role.trim() || !model}
+            disabled={busy || duplicate || !title.trim() || !model}
             onClick={() =>
               void submit(
                 saveAgentAccess(
-                  tab,
+                  { ...tab, projectId: scoped?.id ?? tab.projectId },
                   {
                     ...access,
                     projectIds: access.projectIds.filter((id) => projects.some((p) => p.id === id)),
@@ -268,7 +271,7 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
                 <strong>{gt`Model`}</strong>
                 <AgentModelField
                   environmentId={environmentId}
-                  projectId={projects.find((p) => p.id === tab.projectId)?.id ?? null}
+                  projectId={scoped?.id ?? null}
                   selection={model}
                   onChange={pick}
                   locked={busy}
@@ -295,6 +298,17 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
                 ))}
               </div>
               {access.allProjects ? <small>{l.scope}</small> : null}
+              {scoped ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b py-3">
+                  <span>{gt`Working project`}</span>
+                  <FlowSelect
+                    label={gt`Working project`}
+                    value={scoped.id}
+                    options={workspaces.map((p) => [p.id, p.title])}
+                    onChange={changeHome}
+                  />
+                </div>
+              ) : null}
               <div className="divide-y">
                 {projects.map((p) => (
                   <label key={p.id} className="flex items-center gap-3 py-4 text-sm">

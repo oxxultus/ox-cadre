@@ -315,7 +315,7 @@ fn delete_threads(
     id: &str,
     now: &str,
     command: &str,
-    mut check: impl FnMut(&str) -> Result<()>,
+    check: impl FnMut(&str) -> Result<()>,
 ) -> Result<Vec<Change>> {
     let project = load(tx, id)?;
     ensure!(
@@ -355,6 +355,16 @@ fn delete_threads(
             "Missing thread list"
         );
     }
+    delete_thread_batch(tx, threads, now, command, check)
+}
+
+pub(crate) fn delete_thread_batch(
+    tx: &Connection,
+    threads: Vec<String>,
+    now: &str,
+    command: &str,
+    mut check: impl FnMut(&str) -> Result<()>,
+) -> Result<Vec<Change>> {
     let mut updates = Vec::new();
     for thread in threads {
         check(&thread)?;

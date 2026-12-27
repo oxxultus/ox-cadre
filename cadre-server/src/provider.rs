@@ -380,7 +380,7 @@ pub(crate) async fn isolated_text(
             )
             .await
     };
-    let text = text::generate(send, schema, |usage| {
+    let text = text::generate(send, schema, purpose == "agent-room", |usage| {
         crate::diagnostics::usage::record_generation(app, &usage_id, usage)
     })
     .await?;

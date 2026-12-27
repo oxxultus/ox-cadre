@@ -27,6 +27,7 @@ pub struct Engine {
     serial: Mutex<Streams>,
 }
 struct Streams {
+    replies: std::collections::HashMap<String, engine::RoomReply>,
     full: broadcast::Sender<Arc<Value>>,
     changes: broadcast::Sender<Arc<Value>>,
     counts: broadcast::Sender<Arc<Value>>,
@@ -37,6 +38,7 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             serial: Mutex::new(Streams {
+                replies: Default::default(),
                 full: broadcast::channel(8).0,
                 changes: broadcast::channel(8).0,
                 counts: broadcast::channel(8).0,
@@ -173,6 +175,9 @@ pub async fn call(
                 json!({"_tag":"OrchestrationGetWorkflowScriptError","reason":reason,"scriptPath":path})
             });
         }
+        if tag=="workflows.deleteDefinition" && input["name"].as_str().and_then(conversation::kind)==Some(true) && !access.editable {
+            return Err(denied("orchestration:operate"));
+        }
         if tag=="workflows.start" && input["input"].get("miniApp").is_some() {
             if !access.file_read {return Err(denied("filesystem:read"))}
             if input["input"]["append"]==true && !access.terminal_operate {return Err(denied("terminal:operate"))}
@@ -211,9 +216,49 @@ fn invoke(
         tag,
         "workflows.resume" | "workflows.answer" | "workflows.cancel"
     ) {
-        engine::action(app, current, tag, input)?;
+        engine::action(app, current, tag, input, &mut streams)?;
         streams.changed(&*app.store.connection()?)?;
         return Ok((Value::Null, None));
+    }
+    if tag == "workflows.deleteDefinition"
+        && input["name"].as_str().and_then(conversation::kind) == Some(true)
+    {
+        let mut delete = |check: &dyn Fn(&str) -> Result<()>| {
+            let db = app.store.connection()?;
+            let version = input["expectedVersion"]
+                .as_i64()
+                .context("Confirm group history deletion")?;
+            let changes = conversation::delete_room(&db, required(input, "name")?, version, check)?;
+            let mut removed = Vec::new();
+            for change in changes {
+                if let Some(id) = change.shell["removed"].as_str() {
+                    removed.push(id.to_owned());
+                }
+                if let Some(sender) = &app.store.changes {
+                    let _ = sender.send(Arc::new(change));
+                }
+            }
+            streams.changed(&db)?;
+            Ok(removed)
+        };
+        let result = match &app.terminals {
+            Some(manager) => manager.with_deletion_guard(delete),
+            None => delete(&|_| Ok(())),
+        };
+        let changes = match result {
+            Ok(changes) => changes,
+            Err(e) => {
+                return Ok((
+                    json!({"changed":false,"problems":[{"message":e.to_string()}]}),
+                    None,
+                ));
+            }
+        };
+        drop(streams);
+        for id in changes {
+            crate::provider::forget_thread(app, &id);
+        }
+        return Ok((json!({"changed":true,"problems":[]}), None));
     }
     let db = app.store.connection()?;
     let res = match tag {
@@ -394,6 +439,7 @@ mod tests {
         };
         assert!(save(&room, json!([a])).is_err());
         let mut a = a;
+        a["prompt"] = json!("");
         let mut b = b;
         a["id"] = json!(format!("cadre-agent-{}", Uuid::new_v4()));
         b["id"] = json!(format!("cadre-agent-{}", Uuid::new_v4()));
@@ -409,6 +455,31 @@ mod tests {
         assert!(send(&room, v, "limit", 3).is_err());
         let id = send(&room, v, "first", 2)?;
         assert_eq!(id, send(&room, v, "first", 2)?);
+        let mut debate = engine::load(&db, &id)?;
+        assert_eq!(debate["roomChat"], true);
+        let flow: Flow = serde_json::from_value(debate["definition"].clone())?;
+        assert!(engine::rendered(&debate, &flow.steps[0]).contains("opening"));
+        debate["steps"] = json!([{"id":a["id"],"name":"Alpha","result":"physical AI: field trial A"},{"id":b["id"],"name":"Beta","result":"field trial B"},{"id":"round2-0","name":"Alpha · 2","result":"revised estimate"}]);
+        let response = engine::rendered(&debate, &flow.steps[1]);
+        assert!(response.contains("field trial A") && response.contains("challenge"));
+        let last = engine::rendered(&debate, &flow.steps[3]);
+        assert!(last.contains("revised estimate") && last.contains("unresolved"));
+        let mut three = flow.clone();
+        three.steps.insert(
+            2,
+            serde_json::from_value(json!({"id":"c","name":"Iris","kind":"agent"}))?,
+        );
+        three.steps.push(serde_json::from_value(
+            json!({"id":"r2-c","name":"Iris · 2","kind":"agent"}),
+        )?);
+        debate["speakers"] = json!(["Alpha", "Beta", "Iris"]);
+        debate["steps"] =
+            json!([{"status":"completed","result":"@Iris, what about field trials?"}]);
+        conversation::handoff(&mut debate, &mut three)?;
+        assert_eq!(debate["speakers"], json!(["Alpha", "Iris", "Beta"]));
+        assert_eq!(three.steps[1].name, "Iris");
+        assert_eq!(three.steps[4].name, "Iris · 2");
+        assert_eq!(three.steps[2].after[1], "c");
         assert!(send(&room, v, "concurrent", 1).is_err());
         let mut state = engine::load(&db, &id)?;
         assert_eq!(
@@ -425,6 +496,12 @@ mod tests {
             engine::save(&db, &mut state)?;
             Ok(state)
         };
+        let project_task = routed(
+            &room,
+            "project",
+            json!({"version":v,"message":"work","projectTask":true}),
+        )?;
+        assert_eq!(project_task["roomChat"], false);
         let parallel = routed(
             &room,
             "parallel",
@@ -529,6 +606,18 @@ mod tests {
         assert_eq!(other_project["input"], json!([]));
         share(false, "p", "off")?;
         assert!(access::switches(&db, &thread).is_err());
+        let delete = |version| conversation::delete_room(&db, &room, version, &|_| Ok(()));
+        assert!(delete(v).is_err());
+        let mut finished = next;
+        finished["run"]["status"] = json!("cancelled");
+        engine::save(&db, &mut finished)?;
+        assert!(delete(v + 1).is_err());
+        assert_eq!(history::get(&db, &id)?["agentMessage"], "hello");
+        delete(v)?;
+        assert!(history::get(&db, &id).is_err());
+        assert!(engine::load(&db, required(&finished["run"], "runId")?).is_err());
+        assert!(engine::load(&db, required(&isolated["run"], "runId")?).is_ok());
+        assert!(send(&room, v, "first", 1).is_err());
         Ok(())
     }
 }

@@ -109,8 +109,14 @@ fn written(db: &Connection, thread: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
+fn author_key(step: &Value) -> Result<&str> {
+    step["threadId"]
+        .as_str()
+        .or_else(|| step["messageId"].as_str())
+        .context("Missing mini app author")
+}
 fn write(db: &Connection, run: &str, step: &Value, input: &Value) -> Result<Value> {
-    let thread = required(step, "threadId")?;
+    let thread = author_key(step)?;
     let action = required(input, "action")?;
     let tx = db.unchecked_transaction()?;
     ensure!(
@@ -283,7 +289,7 @@ pub(super) fn finish_reply(
     step: &mut Value,
     reply: &str,
 ) -> Result<String> {
-    let prior = written(db, required(step, "threadId")?)?;
+    let prior = written(db, author_key(step)?)?;
     let plain = reply.replace("\r\n", "\n");
     let mut text = reply;
     if let Some(id) = prior {

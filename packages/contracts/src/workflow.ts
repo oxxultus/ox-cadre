@@ -238,7 +238,11 @@ export const WorkflowDefinitionSaveInput = Schema.Struct({
   name: Schema.String,
   source: Schema.String,
 });
-export const WorkflowDefinitionDeleteInput = Schema.Struct({ name: Schema.String });
+export const WorkflowDefinitionDeleteInput = Schema.Struct({
+  name: Schema.String,
+  /** Rooms require confirmation against the version shown to the user. */
+  expectedVersion: Schema.optionalKey(Schema.Number),
+});
 export const WorkflowDefinitionChangeResult = Schema.Struct({
   /** The file was written or deleted. */
   changed: Schema.Boolean,

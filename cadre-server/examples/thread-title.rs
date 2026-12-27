@@ -44,7 +44,7 @@ async fn main() -> Result<()> {
                 )
                 .await
         };
-        text::generate(send, schema, |_| std::future::ready(())).await
+        text::generate(send, schema, false, |_| std::future::ready(())).await
     };
     let reply = tokio::time::timeout(Duration::from_secs(90), generate).await??;
     fs::write(dir.join("reply.json"), reply)?;

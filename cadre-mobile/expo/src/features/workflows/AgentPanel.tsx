@@ -1,7 +1,8 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  agentMention,
+  agentReplyPlan,
   agentNameTaken,
+  commonAgentProject,
   agentPanelState,
   matchesAgentTab,
   orderAgentTabs,
@@ -36,14 +37,11 @@ import type {
   WebMiniAppSummary,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { useState, type ReactNode } from "react";
-import { msg } from "gt-react-native";
+import { useContext, useState, type ReactNode } from "react";
+import { msg, useMessages } from "gt-react-native";
 
-import { RegistryContext } from "@effect/atom-react";
-import { useContext } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { View, TextInput, ScrollView } from "react-native";
-import { useMessages } from "gt-react-native";
 import { uuidv4 as randomUUID } from "../../lib/uuid";
 import { serverEnvironment } from "../../state/server";
 import { useProjects } from "../../state/entities";
@@ -52,6 +50,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsDragHandle } from "../settings/components/SettingsDragHandle";
+import { Menu } from "../../components/ui/Menu";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { IconButton } from "../../components/ui/IconButton";
+import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { AgentAvatar, pickAvatar } from "./AgentAvatar";
 import { MiniAppCard, MiniAppLibrary } from "./MiniAppLibrary";
 import { agentAppsAtom } from "./WebMiniAppScreen";
@@ -95,6 +98,28 @@ type FieldProps = {
   focus?: boolean;
   multiline?: boolean;
 };
+type Action = { id: string; title: string; run: () => void; destructive?: boolean };
+function Actions({ items }: { items: Action[] }) {
+  const m = useMessages();
+  const select = (id: string) => items.find((item) => item.id === id)?.run();
+  return (
+    <Menu
+      accessibilityLabel={m(msg("More actions"))}
+      accessibilityRole="button"
+      actions={items.map(({ id, title, destructive }) => ({
+        id,
+        title,
+        attributes: { destructive: !!destructive },
+      }))}
+      onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
+    >
+      <View className="size-12 items-center justify-center">
+        <SymbolView name="ellipsis" size={21} tintColorClassName="accent-foreground" />
+      </View>
+    </Menu>
+  );
+}
+
 type Env = { environmentId: EnvironmentId; label?: string | null };
 export function AgentPanel({
   open,
@@ -107,53 +132,59 @@ export function AgentPanel({
 }) {
   const m = useMessages();
   const [env, setEnv] = useState<EnvironmentId>();
-  const [project, setProject] = useState<ProjectId>();
   const current = environments.find((e) => e.environmentId === env) ?? environments[0];
-  const projects = useProjects().filter((p) => p.environmentId === current?.environmentId);
-  const [agent, keep] = useState("");
-  const selected = projects.find((p) => p.id === project) ?? projects[0];
+  const projects = useProjects().filter(
+    (p) => p.environmentId === current?.environmentId && !p.isScratch && !p.archivedAt,
+  );
+  const [last, keep] = useState<{ environmentId: EnvironmentId; tab: string }>();
+  if (!open)
+    return (
+      <Stack>
+        <Button label={m(msg("Agents"))} onPress={onToggle} />
+      </Stack>
+    );
+  const back = (
+    <Button
+      label={m(msg("Workflows"))}
+      icon="chevron.left"
+      tone="text"
+      size="compact"
+      onPress={onToggle}
+    />
+  );
   return (
     <Stack>
-      <Button label={open ? m(msg("Workflows")) : m(msg("Agents"))} onPress={onToggle} />
-      {open ? (
-        <>
-          <Row>
-            {environments.length > 1
-              ? environments.map((e) => (
-                  <Button
-                    key={e.environmentId}
-                    tone={current === e ? "primary" : "secondary"}
-                    label={e.label ?? e.environmentId}
-                    onPress={() => setEnv(e.environmentId)}
-                  />
-                ))
-              : null}
-            {projects.map((p) => (
-              <Button
-                key={p.id}
-                tone={selected === p ? "primary" : "secondary"}
-                label={p.title}
-                onPress={() => setProject(p.id)}
-              />
-            ))}
-          </Row>
-          {current && selected ? (
-            <Tabs
-              key={JSON.stringify([current.environmentId, selected.id])}
-              environmentId={current.environmentId}
-              initial={agent}
-              keep={keep}
-              projectId={selected.id}
-              projects={projects}
+      {environments.length > 1 ? (
+        <Row>
+          {environments.map((e) => (
+            <Button
+              key={e.environmentId}
+              tone={current === e ? "primary" : "secondary"}
+              label={e.label ?? e.environmentId}
+              onPress={() => setEnv(e.environmentId)}
             />
-          ) : (
-            <>
-              <Label>{m(msg("Open a project to create an agent."))}</Label>
-              {current ? <MiniAppLibrary environmentId={current.environmentId} /> : null}
-            </>
-          )}
-        </>
+          ))}
+        </Row>
       ) : null}
+      {current && projects[0] ? (
+        <Tabs
+          key={current.environmentId}
+          environmentId={current.environmentId}
+          initial={last?.environmentId === current.environmentId ? last.tab : ""}
+          keep={(tab) => keep({ environmentId: current.environmentId, tab })}
+          projectId={projects[0].id}
+          projects={projects}
+          back={back}
+        />
+      ) : (
+        <>
+          {back}
+          <Label>{m(msg("Open a project to create an agent."))}</Label>
+          {current ? (
+            <MiniAppLibrary key={current.environmentId} environmentId={current.environmentId} />
+          ) : null}
+        </>
+      )}
     </Stack>
   );
 }
@@ -164,7 +195,13 @@ function Tabs({
   projects,
   initial,
   keep,
-}: Target & { initial: string; keep: (v: string) => void; projects: EditProps["projects"] }) {
+  back,
+}: Target & {
+  back: ReactNode;
+  initial: string;
+  keep: (v: string) => void;
+  projects: EditProps["projects"];
+}) {
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -174,7 +211,11 @@ function Tabs({
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
   );
   const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
-  const key = JSON.stringify([environmentId, projectId]);
+  const canStop = useAtomValue(serverEnvironment.cancelWorkflowRun.permissionAtom(environmentId));
+  const canDelete = useAtomValue(
+    serverEnvironment.deleteWorkflowDefinition.permissionAtom(environmentId),
+  );
+  const key = JSON.stringify([environmentId]);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const orders = AsyncResult.getOrElse(preferences, () => null)?.agentTabOrders;
@@ -190,14 +231,16 @@ function Tabs({
   const libraryQuery = useAtomValue(serverEnvironment.webApps({ environmentId, input: {} }));
   const webApps = AsyncResult.getOrElse(libraryQuery, () => null)?.apps ?? [];
   const canChange = useAtomValue(serverEnvironment.changeWebApp.permissionAtom(environmentId));
-  const [reply, setReply] = useState<AgentMessageOptions>({});
+  const [mode, setMode] = useState<"chat" | "settings" | "sort" | "advanced">("chat");
+  const [attachedProject, bindProject] = useState<string>();
+  const [working, selectProject] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const update = (p: Partial<AgentDraftState>) => set((old) => ({ ...old, ...p }));
   const show = (tab: string) => {
-    keep(tab.startsWith("cadre-agent-") ? tab : "");
+    keep(tab === "new" || tab === "room" ? "" : tab);
     set(initialAgentDraft(tab));
-    setReply({});
+    if (mode !== "sort") setMode("chat");
     newId(randomUUID());
     setError("");
   };
@@ -205,47 +248,70 @@ function Tabs({
   const feed = AsyncResult.getOrElse(live, () => null);
   if (!source || !feed)
     return (
-      <Label>
-        {files._tag === "Failure" || live._tag === "Failure"
-          ? m(msg("Could not load agents."))
-          : m(msg("Loading…"))}
-      </Label>
+      <>
+        {back}
+        <Label>
+          {files._tag === "Failure" || live._tag === "Failure"
+            ? m(msg("Could not load agents."))
+            : m(msg("Loading…"))}
+        </Label>
+      </>
     );
-  const panel = agentPanelState(config, projectId, source.files, feed.runs, draft, id);
-  const { tabs, people, active, room, turns, current, catalog, save } = panel;
-  const mention = active && agentMention(active, draft.text);
-  const destination = mention ? { recipientId: mention.id } : reply;
-  const duplicate = !active && agentNameTaken(tabs, draft.name);
-  const sorted = orderAgentTabs(tabs, orders?.[key] ?? []);
-  if (draft.tabId === "" && sorted[0]) set({ ...draft, tabId: sorted[0].id });
+  const projectIds = projects.map((p) => p.id);
   const selection = draft.access ?? projectAccess(projectId);
+  const available =
+    mode === "settings"
+      ? projects.filter((p) => selection.allProjects || selection.projectIds.includes(p.id))
+      : [];
+  const work = available.find((p) => p.id === working) ?? available[0];
+  const panel = agentPanelState(
+    config,
+    work?.id ?? projectId,
+    source.files,
+    feed.runs,
+    draft,
+    id,
+    projectIds,
+  );
+  const { tabs, people, active, room, turns, current, catalog, save } = panel;
+  const plan = active ? agentReplyPlan(active, tabs, draft.text) : undefined;
+  const duplicate = !active && agentNameTaken(tabs, draft.name);
+  const sharedProject =
+    room &&
+    commonAgentProject(
+      people.filter((p) => draft.ids.includes(p.id)),
+      projectId,
+    );
+  const sorted = orderAgentTabs(
+    tabs,
+    orders?.[key] ?? orders?.[JSON.stringify([environmentId, projectId])] ?? [],
+  );
+  if (draft.tabId === "" && sorted[0]) set({ ...draft, tabId: sorted[0].id });
   const composerId = canChange && canSend && active?.allowed && !current && !busy ? id : undefined;
   const selectedApp = webApps.find((app) => app.id === options.webAppId);
-  const targets = people.filter((p) => p.id !== active?.id);
-  const invalidApp = !!options.webAppId && (!selectedApp || !canChange);
-  const invalidTarget =
-    !!reply.askAgentId &&
-    (!targets.some((p) => p.id === reply.askAgentId && p.version === reply.askAgentVersion) ||
-      !!options.miniApp);
+  const invalidApp =
+    (!!options.webAppId && (!selectedApp || !canChange)) ||
+    (!!options.miniApp &&
+      (attachedProject !== active?.projectId ||
+        !active?.allowed ||
+        active.access[options.miniApp] === "off" ||
+        (options.append && (!canEdit || active.access[options.miniApp] !== "write"))));
+  const forwarding = !!plan?.options.askAgentId && !!options.miniApp;
+  const blocked = !!plan?.error || forwarding || !!invalidApp;
   const choose = (options: AgentMessageOptions) => {
-    if (options.miniApp && reply.askAgentId) setReply({});
+    if (library && options.miniApp) bindProject(active?.projectId);
     setApps({ library: false, options });
   };
+  const model = draft.model ?? catalog.selected;
+  const modelLabel = model
+    ? agentModelLabel({ modelSelection: model }, config?.providers ?? [])
+    : m(msg("Choose model"));
   const models = (
-    <ModelPicker
-      catalog={catalog}
-      label={
-        draft.model
-          ? agentModelLabel({ modelSelection: draft.model }, config?.providers ?? [])
-          : m(msg("Choose model"))
-      }
-      picking={draft.picking}
-      update={update}
-    />
+    <ModelPicker catalog={catalog} label={modelLabel} picking={draft.picking} update={update} />
   );
   const l = agentAccessLabels(m);
   const act = async (action: "delete" | "stop" | "send" | "save") => {
-    if (busy || (action === "send" && (invalidTarget || invalidApp))) return;
+    if (busy || (action === "send" && (blocked || !canSend || !active?.allowed || current))) return;
     setBusy(true);
     setError("");
     const result = await runAgentPanelAction(
@@ -254,11 +320,7 @@ function Tabs({
       environmentId,
       action,
       panel,
-      {
-        ...draft,
-        twice: !destination.recipientId && draft.twice,
-        options: { ...options, ...destination },
-      },
+      { ...draft, options },
       id,
       m,
     );
@@ -266,254 +328,339 @@ function Tabs({
     if (result.error) setError(result.error);
     if (result.show !== undefined) show(result.show);
     if (result.sent) {
-      update({ text: "", twice: false });
-      setReply({});
+      update({ text: "" });
       newId(randomUUID());
     }
   };
+  const actions: Action[] = [];
+  const editing = mode === "settings" && active && !active.room && canEdit;
+  if (canEdit) {
+    actions.push({ id: "new", title: m(msg("New agent")), run: () => show("new") });
+    if (people.length >= 2)
+      actions.push({ id: "room", title: m(msg("Group chat")), run: () => show("room") });
+  }
+  if (active) {
+    if (canEdit && !active.room)
+      actions.push({
+        id: "settings",
+        title: l.settings,
+        run: () => {
+          selectProject(active.projectId);
+          update({
+            model: active.members[0]?.modelSelection ?? null,
+            access: active.access,
+            picking: false,
+          });
+          setMode("settings");
+        },
+      });
+    if (sorted.length > 1)
+      actions.push({ id: "sort", title: m(msg("Reorder tabs")), run: () => setMode("sort") });
+    if (active.allowed && canSend && !current)
+      actions.push({
+        id: "fresh",
+        title: options.fresh ? l.resume : l.fresh,
+        run: () => choose({ ...options, fresh: !options.fresh }),
+      });
+    if (canDelete && !current)
+      actions.push({
+        id: "delete",
+        title: m(msg("Delete")),
+        destructive: true,
+        run: () => update({ confirm: true }),
+      });
+  }
+  const sorting = mode === "sort" && !!active && sorted.length > 1;
+  const confirming = !!active && canDelete && !current && draft.confirm;
+  const normal = !editing && !library && !confirming && !sorting;
   return (
-    <Stack>
-      <AgentTabBar sorted={sorted} active={active} persist={persist} busy={busy} select={show} />
-      <Row>
-        <Button
-          icon={library ? "chevron.left" : "square.grid.2x2"}
-          label={library ? m(msg("Back")) : l.mini}
-          disabled={busy}
-          onPress={() => setApps({ ...apps, library: !library })}
+    <>
+      {normal ? (
+        <View className="flex-row items-center justify-between">
+          <View className="flex-1">{back}</View>
+          <Button
+            tone="text"
+            size="compact"
+            icon="square.grid.2x2"
+            label={l.mini}
+            disabled={busy}
+            onPress={() => setApps({ ...apps, library: true })}
+          />
+          {!busy && actions.length ? <Actions items={actions} /> : null}
+        </View>
+      ) : null}
+      {normal || sorting ? (
+        <AgentTabBar
+          sorted={sorted}
+          active={active}
+          persist={persist}
+          busy={busy}
+          select={show}
+          sorting={sorting}
+          done={() => setMode("chat")}
         />
-        {canEdit ? (
-          <>
-            <Button label={m(msg("New agent"))} disabled={busy} onPress={() => show("new")} />
-            <Button
-              label={m(msg("Group chat"))}
-              disabled={busy || people.length < 2}
-              onPress={() => show("room")}
-            />
-          </>
-        ) : null}
-      </Row>
-      {library ? <MiniAppLibrary environmentId={environmentId} composerId={composerId} /> : null}
-      {active ? (
+      ) : null}
+      {library ? (
+        <>
+          <Button
+            label={m(msg("Back"))}
+            tone="text"
+            icon="chevron.left"
+            onPress={() => setApps({ ...apps, library: false })}
+          />
+          <MiniAppLibrary environmentId={environmentId} composerId={composerId} />
+        </>
+      ) : null}
+      {active && (library || editing) ? (
+        <AccessPanel
+          key={JSON.stringify([active.id, active.version, active.projectId])}
+          tab={active}
+          environmentId={environmentId}
+          projects={projects}
+          apps={source.miniApps?.[active.projectId] ?? {}}
+          canEdit={!!canEdit}
+          options={options}
+          libraryOpen={library}
+          choose={choose}
+          modelPicker={models}
+          model={model}
+          tabs={tabs}
+          access={selection}
+          set={(access) => update({ access })}
+          available={available}
+          work={work}
+          selectProject={selectProject}
+          close={() => setMode("chat")}
+        />
+      ) : null}
+      {confirming ? (
         <Stack>
-          {!library ? (
+          <Label>{active.title}</Label>
+          <Label>
+            {active.room
+              ? m(
+                  msg(
+                    "Delete this group, its messages and its execution threads? This cannot be undone.",
+                  ),
+                )
+              : m(
+                  msg(
+                    "Remove this tab? History stays available. Groups need all their members to continue.",
+                  ),
+                )}
+          </Label>
+          <Row>
+            <Button
+              label={m(msg("Cancel"))}
+              disabled={busy}
+              onPress={() => update({ confirm: false })}
+            />
+            <Button
+              disabled={busy}
+              tone="danger"
+              label={m(msg("Delete"))}
+              onPress={() => void act("delete")}
+            />
+          </Row>
+        </Stack>
+      ) : null}
+      {normal && active ? (
+        <>
+          <AgentHeader
+            tab={active}
+            model={
+              active.room
+                ? active.members.map((p) => p.name).join(" · ")
+                : agentTitle(active, config?.providers ?? [])
+            }
+          />
+          {options.fresh && !current ? (
+            <Button
+              label={l.resume}
+              tone="text"
+              onPress={() => choose({ ...options, fresh: false })}
+            />
+          ) : (
+            turns
+              .slice(0, 6)
+              .reverse()
+              .map((run) => (
+                <Reply
+                  key={run.runId}
+                  environmentId={environmentId}
+                  run={run}
+                  apps={webApps}
+                  composerId={composerId}
+                />
+              ))
+          )}
+          {!active.allowed ? (
+            <Label>{m(msg("Check project access in agent settings."))}</Label>
+          ) : null}
+          {current ? (
+            canStop ? (
+              <Button
+                label={m(msg("Stop"))}
+                tone="danger"
+                disabled={busy}
+                onPress={() => void act("stop")}
+              />
+            ) : null
+          ) : canSend && active.allowed ? (
             <>
-              <AgentHeader tab={active} model={agentTitle(active, config?.providers ?? [])} />
-              {active.room ? (
-                <Label>{m(msg("Group members use their current profiles."))}</Label>
+              {options.webAppId || options.miniApp ? (
+                <Button
+                  label={
+                    (options.miniApp
+                      ? l[options.miniApp] + " · " + (options.append ? l.append : l.read)
+                      : (selectedApp?.title ?? m(msg("This app cannot be shown.")))) + " ×"
+                  }
+                  icon="square.grid.2x2"
+                  onPress={() => choose({ fresh: !!options.fresh })}
+                />
               ) : null}
+              {plan?.error ? (
+                <Label>{m(msg("That agent is unavailable or lacks project access."))}</Label>
+              ) : forwarding ? (
+                <Label>{m(msg("Remove the board or notes before asking another agent."))}</Label>
+              ) : invalidApp ? (
+                <Label>{m(msg("This app cannot be shown."))}</Label>
+              ) : plan?.target ? (
+                <Label>{"→ " + plan.target}</Label>
+              ) : plan?.options.projectTask ? (
+                <Label>{m(msg("Project"))}</Label>
+              ) : plan?.options.discussion ? (
+                <Label>{m(msg("Discussion"))}</Label>
+              ) : plan?.options.parallel ? (
+                <Label>{m(msg("In parallel"))}</Label>
+              ) : active.room ? (
+                <Label>{m(msg("Use /project for project work."))}</Label>
+              ) : null}
+              <ChatComposer
+                key={id}
+                focus={apps.request || !!options.webAppId || !!options.miniApp}
+                text={draft.text}
+                change={(text) => update({ text })}
+                placeholder={
+                  apps.request ? m(msg("Describe the mini app you want")) : m(msg("Message"))
+                }
+                disabled={busy || blocked || !draft.text.trim()}
+                send={() => void act("send")}
+              />
             </>
           ) : null}
-          <AccessPanel
-            key={active.id + active.version}
-            tab={active}
-            projectId={projectId}
-            environmentId={environmentId}
-            projects={projects}
-            apps={source.miniApps?.[projectId] ?? {}}
-            canEdit={!!canEdit}
-            options={options}
-            libraryOpen={library}
-            choose={choose}
-            modelPicker={models}
-            editModel={() =>
-              update({ model: active.members[0]?.modelSelection ?? null, picking: false })
-            }
-            model={draft.model}
-            tabs={tabs}
-          />
-          {library ? null : (
-            <>
-              {(options.fresh ? [] : turns)
-                .slice(0, 6)
-                .reverse()
-                .map((run) => (
-                  <Reply
-                    key={run.runId}
-                    environmentId={environmentId}
-                    run={run}
-                    apps={webApps}
-                    composerId={composerId}
-                  />
-                ))}
-              {canSend && (active.allowed || current) ? (
-                current ? (
-                  <Button
-                    tone="danger"
-                    label={m(msg("Stop"))}
-                    disabled={busy}
-                    onPress={() => void act("stop")}
-                  />
-                ) : (
-                  <>
-                    <ReplyOptions
-                      key={"replies-" + id}
-                      active={active}
-                      targets={targets}
-                      reply={destination}
-                      mention={mention?.name}
-                      setReply={(next) => {
-                        setReply(next);
-                        if (next.recipientId) update({ twice: false });
-                      }}
-                      twice={draft.twice}
-                      toggleRounds={() => update({ twice: !draft.twice })}
-                      projectApp={!!options.miniApp}
-                    />
-                    {invalidTarget ? <Label>{m(msg("Choose an available agent."))}</Label> : null}
-                    {options.webAppId ? (
-                      <Button
-                        label={(selectedApp?.title ?? m(msg("This app cannot be shown."))) + " ×"}
-                        icon="square.grid.2x2"
-                        onPress={() => choose({ fresh: !!options.fresh })}
-                      />
-                    ) : (
-                      <Button
-                        tone="text"
-                        icon="square.grid.2x2"
-                        label={l.mini}
-                        onPress={() => setApps({ ...apps, library: true })}
-                        disabled={busy}
-                      />
-                    )}
-                    <Field
-                      key={id}
-                      focus={apps.request || !!options.webAppId || !!options.miniApp}
-                      text={draft.text}
-                      change={(text) => update({ text })}
-                      placeholder={
-                        apps.request ? m(msg("Describe the mini app you want")) : m(msg("Message"))
-                      }
-                    />
-                    <Button
-                      tone="primary"
-                      label={m(msg("Send"))}
-                      disabled={busy || invalidTarget || invalidApp || !draft.text.trim()}
-                      onPress={() => void act("send")}
-                    />
-                  </>
-                )
-              ) : null}
-              {canEdit && !current ? (
-                draft.confirm ? (
-                  <>
-                    <Label>
-                      {m(msg("Remove this tab? Existing runs and copies in groups will remain."))}
-                    </Label>
-                    <Button label={m(msg("Cancel"))} onPress={() => update({ confirm: false })} />
-                    <Button
-                      disabled={busy}
-                      tone="danger"
-                      label={m(msg("Delete"))}
-                      onPress={() => void act("delete")}
-                    />
-                  </>
-                ) : (
-                  <Button
-                    label={m(msg("Delete"))}
-                    tone="text"
-                    onPress={() => update({ confirm: true })}
-                  />
-                )
-              ) : null}
-            </>
-          )}
-        </Stack>
-      ) : library ? null : canEdit ? (
-        <Stack key={id}>
-          <Field
-            text={draft.name}
-            change={(name) => update({ name })}
-            placeholder={m(msg("Name"))}
-            multiline={false}
-          />
-          {duplicate ? <Label>{m(msg("Name already in use"))}</Label> : null}
-          {room ? (
-            <>
-              <Label>
-                {draft.ids.length === 0
-                  ? m(
-                      msg(
-                        "Choose 2–6 agents in reply order. Each receives your message and earlier replies in this room.",
-                      ),
-                    )
-                  : m(msg("Choose 2–6 agents. You can change the reply mode before sending."))}
-              </Label>
-              {people.map((p) => (
-                <Button
-                  key={p.id}
-                  tone={draft.ids.includes(p.id) ? "primary" : "secondary"}
-                  label={
-                    draft.ids.includes(p.id)
-                      ? String(draft.ids.indexOf(p.id) + 1) + " · " + p.title
-                      : p.title
-                  }
-                  onPress={() => update({ ids: groupPick(draft.ids, p.id) })}
-                />
-              ))}
-              {draft.ids.length >= 2 ? (
+        </>
+      ) : null}
+      {normal && !active ? (
+        canEdit ? (
+          <Stack key={id}>
+            <Label>{room ? m(msg("Group chat")) : m(msg("New agent"))}</Label>
+            <Field
+              text={draft.name}
+              change={(name) => update({ name })}
+              placeholder={m(msg("Name"))}
+              multiline={false}
+            />
+            {duplicate ? <Label>{m(msg("Name already in use"))}</Label> : null}
+            {room ? (
+              <>
                 <Label>
-                  {m(msg("Members and their roles are copied when you create a group."))}
+                  {m(msg("Choose 2–6 agents. Only messages in this group are shared."))}
                 </Label>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <Profile access={selection} change={(access) => update({ access })} />
-              <Field
-                text={draft.role}
-                change={(role) => update({ role })}
-                placeholder={m(msg("Role and instructions"))}
-              />
-              <Label>{l.projects}</Label>
-              <Button
-                tone={selection.allProjects ? "primary" : "secondary"}
-                label={l.all}
-                onPress={() => update({ access: { ...selection, allProjects: true } })}
-              />
-              <Button
-                tone={!selection.allProjects ? "primary" : "secondary"}
-                label={l.some}
-                onPress={() => update({ access: { ...selection, allProjects: false } })}
-              />
-              {selection.allProjects ? (
-                <Label>{l.scope}</Label>
-              ) : (
-                projects.map((p) => (
+                {people.map((p) => (
                   <Button
                     key={p.id}
                     label={p.title}
-                    tone={selection.projectIds.includes(p.id) ? "primary" : "secondary"}
-                    onPress={() =>
-                      update({
-                        access: {
-                          ...selection,
-                          projectIds: toggleAgentKey(selection.projectIds, p.id),
-                        },
-                      })
-                    }
+                    disabled={!draft.ids.includes(p.id) && draft.ids.length >= 6}
+                    tone={draft.ids.includes(p.id) ? "primary" : "secondary"}
+                    onPress={() => update({ ids: groupPick(draft.ids, p.id) })}
                   />
-                ))
-              )}
-              {models}
-            </>
-          )}
-          <Button
-            tone="primary"
-            disabled={
-              busy ||
-              duplicate ||
-              !save ||
-              (!room && Array.from(selection.description ?? "").length > 500)
-            }
-            label={m(msg("Create"))}
-            onPress={() => void act("save")}
-          />
-        </Stack>
-      ) : (
-        <Label>{m(msg("Read only"))}</Label>
-      )}
+                ))}
+                {draft.ids.length >= 2 && !sharedProject ? (
+                  <Label>{m(msg("Choose agents with access to a shared project."))}</Label>
+                ) : null}
+              </>
+            ) : (
+              <>
+                {mode !== "advanced" ? (
+                  <Label>{catalog.selected ? modelLabel : m(msg("No models available"))}</Label>
+                ) : null}
+                <Button
+                  tone="text"
+                  label={
+                    mode === "advanced"
+                      ? m(msg("Show less"))
+                      : m(msg("Model, profile and instructions (optional)"))
+                  }
+                  onPress={() => setMode(mode === "advanced" ? "chat" : "advanced")}
+                />
+                {mode === "advanced" ? (
+                  <>
+                    {models}
+                    <Profile access={selection} change={(access) => update({ access })} />
+                    <Field
+                      text={draft.role}
+                      change={(role) => update({ role })}
+                      placeholder={m(msg("Role and instructions"))}
+                    />
+                  </>
+                ) : null}
+              </>
+            )}
+            <Row>
+              <Button
+                tone="primary"
+                disabled={
+                  busy ||
+                  duplicate ||
+                  !save ||
+                  (!room && Array.from(selection.description ?? "").length > 500)
+                }
+                label={m(msg("Create"))}
+                onPress={() => void act("save")}
+              />
+              {tabs.length ? (
+                <Button label={m(msg("Cancel"))} disabled={busy} onPress={() => show("")} />
+              ) : null}
+            </Row>
+          </Stack>
+        ) : (
+          <Label>{m(msg("Read only"))}</Label>
+        )
+      ) : null}
       {error ? <Label>{error}</Label> : null}
-    </Stack>
+    </>
+  );
+}
+
+function ChatComposer({
+  text,
+  change,
+  placeholder,
+  focus,
+  send,
+  disabled,
+}: FieldProps & { send: () => void; disabled: boolean }) {
+  const m = useMessages();
+  return (
+    <View className="flex-row items-end gap-2 rounded-[26px] border border-composer-border bg-glass-surface p-1">
+      <TextInput
+        value={text}
+        onChangeText={change}
+        autoFocus={focus}
+        multiline
+        placeholder={placeholder}
+        accessibilityLabel={placeholder}
+        className="min-h-12 max-h-36 flex-1 pl-3 py-3 text-base text-foreground"
+      />
+      <IconButton
+        variant="primary"
+        accessibilityLabel={m(msg("Send"))}
+        icon="arrow.up"
+        disabled={disabled}
+        onPress={send}
+      />
+    </View>
   );
 }
 
@@ -529,6 +676,7 @@ function Reply({
   composerId?: string;
 }) {
   const m = useMessages();
+  const styles = useMarkdownPreviewStyles();
   const navigation = useNavigation();
   const result = useAtomValue(
     serverEnvironment.workflowRun({ environmentId, input: { runId: run.runId } }),
@@ -536,14 +684,28 @@ function Reply({
   const detail = AsyncResult.getOrElse(result, () => null);
   return (
     <Stack>
-      {detail?.agentMessage ? <Label>{detail.agentMessage}</Label> : null}
-      {detail?.steps.map((step) => (
-        <Label key={step.name}>
-          {step.name +
-            " · " +
-            (step.said ?? (typeof step.result === "string" ? step.result : (step.detail ?? "…")))}
-        </Label>
-      ))}
+      {detail?.agentMessage ? (
+        <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
+          <Text selectable className="text-sm text-user-bubble-foreground">
+            {detail.agentMessage}
+          </Text>
+        </View>
+      ) : null}
+      {detail?.steps.map((step) => {
+        const message = typeof step.result === "string" ? step.result : step.said || step.detail;
+        return (
+          <View key={step.name} className="gap-1">
+            <Text className="font-t3-semibold text-sm text-foreground-muted">
+              {step.name.replace(/ · 2$/u, "")}
+            </Text>
+            {message ? (
+              <SelectableMarkdownText markdown={message} textStyle={styles.nativeTextStyle} />
+            ) : (
+              <Label>…</Label>
+            )}
+          </View>
+        );
+      })}
       {apps
         .filter(
           (app) =>
@@ -557,14 +719,24 @@ function Reply({
             composerId={composerId}
           />
         ))}
+      {run.detail && run.status === "completed" ? <Label>{run.detail}</Label> : null}
       <Button
-        label={m(msg("Workflows"))}
+        label={m(msg("Details"))}
+        tone="text"
+        size="compact"
         onPress={() => navigation.navigate("WorkflowRun", { environmentId, runId: run.runId })}
       />
     </Stack>
   );
 }
-type EditProps = Target & {
+type Project = { id: ProjectId; title: string };
+type EditProps = {
+  access: AgentAccess;
+  set: (access: AgentAccess) => void;
+  available: readonly Project[];
+  work: Project | undefined;
+  selectProject: (id: string) => void;
+  environmentId: EnvironmentId;
   tab: AgentTab;
   apps: AppData;
   canEdit: boolean;
@@ -572,14 +744,18 @@ type EditProps = Target & {
   libraryOpen: boolean;
   modelPicker: ReactNode;
   model: AgentDraftState["model"];
-  editModel: () => void;
+  close: () => void;
   tabs: readonly AgentTab[];
   choose: (options: AgentMessageOptions) => void;
-  projects: readonly { id: ProjectId; title: string }[];
+  projects: readonly Project[];
 };
 function AccessPanel({
+  access,
+  set,
+  available,
+  work,
+  selectProject,
   environmentId,
-  projectId,
   tab,
   apps,
   canEdit,
@@ -589,28 +765,30 @@ function AccessPanel({
   libraryOpen,
   modelPicker,
   model,
-  editModel,
+  close,
   tabs,
 }: EditProps) {
   const m = useMessages(),
     l = agentAccessLabels(m);
   const registry = useContext(RegistryContext);
-  const [access, set] = useState(tab.access);
+  const projectId = work?.id ?? tab.projectId;
+  const selectedTab = { ...tab, projectId };
   const [title, rename] = useState(tab.title);
   const [role, assign] = useState(tab.members[0]?.prompt ?? "");
   const duplicate = agentNameTaken(tabs, title, tab.id);
-  const [view, open] = useState<"settings" | "apps" | "tools" | null>(null);
+  const [view, open] = useState<"apps" | "tools" | null>(null);
   const [library, loaded] = useState<ExtensionReply>();
   const [err, fail] = useState(""),
     [busy, pending] = useState(false);
   const [doc, edit] = useState({ kind: "board" as MiniApp, body: "", revision: 0 });
   const allowed = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
   const load = async () => {
+    if (!work || !allowed) return;
     pending(true);
     fail("");
     const result = await runAtomCommand(registry, serverEnvironment.extensions, {
       environmentId,
-      input: { action: "list", project: projectId },
+      input: { action: "list", project: work.id },
     });
     pending(false);
     if (result._tag === "Success") {
@@ -630,66 +808,89 @@ function AccessPanel({
     if (result._tag !== "Success") fail(atomCommandFailureMessage(result, m));
     else if (!result.value.changed) fail(result.value.problems.map((p) => p.message).join("\n"));
     else {
+      if (!libraryOpen) close();
       open(null);
       fail("");
     }
   };
-  const rows = library ? agentToolList(tab, library) : [],
+  const rows = library ? agentToolList(selectedTab, library) : [],
     keys = rows.map((r) => r.key),
     included = access.tools[projectId];
   const attach = (append: boolean) => {
     choose({ fresh: !!options.fresh, miniApp: doc.kind, append, appRevision: doc.revision });
     open(null);
   };
-  if (!libraryOpen && (view === "settings" || view === "tools"))
+  if (!libraryOpen)
     return (
       <Stack>
+        <Label>{l.settings}</Label>
         <Field text={title} placeholder={m(msg("Name"))} change={rename} multiline={false} />
         {duplicate ? <Label>{m(msg("Name already in use"))}</Label> : null}
         <Profile access={access} change={set} />
         <Field text={role} placeholder={m(msg("Role and instructions"))} change={assign} />
         {modelPicker}
         <Label>{l.projects}</Label>
-        <Button
-          tone={access.allProjects ? "primary" : "secondary"}
-          label={l.all}
-          onPress={() => set({ ...access, allProjects: true })}
-        />
-        <Button
-          tone={!access.allProjects ? "primary" : "secondary"}
-          label={l.some}
-          onPress={() => set({ ...access, allProjects: false })}
-        />
+        <Row>
+          <Button
+            tone={access.allProjects ? "primary" : "secondary"}
+            label={l.all}
+            onPress={() => set({ ...access, allProjects: true })}
+          />
+          <Button
+            tone={!access.allProjects ? "primary" : "secondary"}
+            label={l.some}
+            onPress={() => set({ ...access, allProjects: false })}
+          />
+        </Row>
         {access.allProjects ? (
           <Label>{l.scope}</Label>
         ) : (
-          projects.map((p) => (
-            <Button
-              label={p.title}
-              key={p.id}
-              tone={access.projectIds.includes(p.id) ? "primary" : "secondary"}
-              onPress={() =>
-                set({ ...access, projectIds: toggleAgentKey(access.projectIds, p.id) })
-              }
-            />
-          ))
+          <Row>
+            {projects.map((p) => (
+              <Button
+                key={p.id}
+                label={p.title}
+                tone={access.projectIds.includes(p.id) ? "primary" : "secondary"}
+                onPress={() =>
+                  set({ ...access, projectIds: toggleAgentKey(access.projectIds, p.id) })
+                }
+              />
+            ))}
+          </Row>
         )}
+        {available.length > 1 ? (
+          <>
+            <Label>{m(msg("Working project"))}</Label>
+            <Row>
+              {available.map((p) => (
+                <Button
+                  key={p.id}
+                  label={p.title}
+                  tone={p.id === projectId ? "primary" : "secondary"}
+                  onPress={() => selectProject(p.id)}
+                />
+              ))}
+            </Row>
+          </>
+        ) : null}
         <Label>{l.mini}</Label>
         {(["board", "notes"] as const).map((k) => (
           <Stack key={k}>
             <Label>{l[k]}</Label>
-            {(["off", "read", "write"] as const).map((v) => (
-              <Button
-                key={v}
-                label={l[v]}
-                tone={v === access[k] ? "primary" : "secondary"}
-                onPress={() => set({ ...access, [k]: v })}
-              />
-            ))}
+            <Row>
+              {(["off", "read", "write"] as const).map((v) => (
+                <Button
+                  key={v}
+                  label={l[v]}
+                  tone={v === access[k] ? "primary" : "secondary"}
+                  onPress={() => set({ ...access, [k]: v })}
+                />
+              ))}
+            </Row>
           </Stack>
         ))}
-        <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load()} />
-        {view === "tools" ? (
+        <Button label={l.tools} disabled={busy || !allowed || !work} onPress={() => void load()} />
+        {view === "tools" && work && library?.mcp?.project === work.id && allowed ? (
           <>
             <Label>{l.hint}</Label>
             <Button
@@ -719,14 +920,13 @@ function AccessPanel({
             !model ||
             duplicate ||
             !title.trim() ||
-            !role.trim() ||
             Array.from(access.description ?? "").length > 500
           }
           onPress={() =>
             model &&
             void submit(
               saveAgentAccess(
-                tab,
+                selectedTab,
                 {
                   ...access,
                   projectIds: access.projectIds.filter((id) => projects.some((p) => p.id === id)),
@@ -736,16 +936,11 @@ function AccessPanel({
             )
           }
         />
-        <Button
-          label={m(msg("Cancel"))}
-          onPress={() => {
-            open(null);
-            fail("");
-          }}
-        />
+        <Button label={m(msg("Cancel"))} disabled={busy} onPress={close} />
       </Stack>
     );
-  if (libraryOpen && view === "apps")
+  if (!tab.allowed) return null;
+  if (view === "apps" && tab.access[doc.kind] !== "off")
     return (
       <Stack>
         <Label>{l[doc.kind] + " · " + l[tab.access[doc.kind]]}</Label>
@@ -773,7 +968,9 @@ function AccessPanel({
           <Button
             label={m(msg("Save"))}
             disabled={busy || !canEdit}
-            onPress={() => void submit(saveMiniApp(projectId, doc.kind, doc.body, doc.revision))}
+            onPress={() =>
+              void submit(saveMiniApp(tab.projectId, doc.kind, doc.body, doc.revision))
+            }
           />
         ) : (
           <>
@@ -793,60 +990,25 @@ function AccessPanel({
         />
       </Stack>
     );
+  if (tab.access.board === "off" && tab.access.notes === "off") return null;
   return (
-    <Stack>
-      {canEdit && !tab.room && !libraryOpen ? (
-        <Button
-          label={l.settings}
-          onPress={() => {
-            open("settings");
-            set(tab.access);
-            rename(tab.title);
-            assign(tab.members[0]?.prompt ?? "");
-            editModel();
-          }}
-        />
-      ) : null}
-      {tab.allowed ? (
-        <>
-          {libraryOpen ? null : (
+    <>
+      <Label>{m(msg("Project mini apps"))}</Label>
+      <Row>
+        {(["board", "notes"] as const)
+          .filter((k) => tab.access[k] !== "off")
+          .map((k) => (
             <Button
-              label={options.fresh ? l.resume : l.fresh}
-              onPress={() => choose({ ...options, fresh: !options.fresh })}
+              key={k}
+              label={l[k]}
+              onPress={() => {
+                edit({ kind: k, body: apps[k]?.body ?? "", revision: apps[k]?.revision ?? 0 });
+                open("apps");
+              }}
             />
-          )}
-          {libraryOpen && (tab.access.board !== "off" || tab.access.notes !== "off") ? (
-            <>
-              <Label>{m(msg("Project mini apps"))}</Label>
-              {(["board", "notes"] as const)
-                .filter((k) => tab.access[k] !== "off")
-                .map((k) => (
-                  <Button
-                    key={k}
-                    label={l[k]}
-                    onPress={() => {
-                      edit({
-                        kind: k,
-                        body: apps[k]?.body ?? "",
-                        revision: apps[k]?.revision ?? 0,
-                      });
-                      open("apps");
-                    }}
-                  />
-                ))}
-            </>
-          ) : null}
-          {!libraryOpen && options.miniApp ? (
-            <Button
-              label={l[options.miniApp] + " · " + (options.append ? l.append : l.read) + " ×"}
-              onPress={() => choose({ fresh: !!options.fresh })}
-            />
-          ) : null}
-        </>
-      ) : (
-        <Label>{l.denied}</Label>
-      )}
-    </Stack>
+          ))}
+      </Row>
+    </>
   );
 }
 
@@ -861,8 +1023,14 @@ function AgentHeader({ tab, model }: { tab: AgentTab; model: string }) {
         <Text numberOfLines={2} className="font-t3-semibold text-xl text-foreground">
           {tab.title}
         </Text>
-        <Text className="text-sm text-foreground-muted">{model}</Text>
-        {tab.access.description ? <Label>{tab.access.description}</Label> : null}
+        <Text numberOfLines={1} className="text-sm text-foreground-muted">
+          {model}
+        </Text>
+        {tab.access.description ? (
+          <Text numberOfLines={2} className="text-sm text-foreground">
+            {tab.access.description}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -960,7 +1128,11 @@ function AgentTabBar({
   active,
   busy,
   select,
+  sorting,
+  done,
 }: {
+  sorting: boolean;
+  done: () => void;
   persist: (order: string[]) => void;
   sorted: readonly AgentTab[];
   active: AgentTab | undefined;
@@ -969,14 +1141,12 @@ function AgentTabBar({
 }) {
   const m = useMessages();
   const [search, setSearch] = useState("");
-  const [sorting, reorder] = useState(false);
   const index = sorted.findIndex((tab) => tab === active);
   const move = (offset: number) => {
     const target = sorted[index + offset];
     if (active && target) persist(moveAgentTab(sorted, active.id, target.id));
   };
   const filtered = sorted.filter((tab) => matchesAgentTab(tab, search));
-  const canSort = active && sorted.length > 1 && !search.trim();
   const button = (tab: AgentTab) => (
     <Button
       key={tab.id}
@@ -992,7 +1162,7 @@ function AgentTabBar({
   if (!sorted.length) return null;
   return (
     <>
-      {sorted.length >= 5 || search ? (
+      {!sorting && (sorted.length >= 5 || search) ? (
         <Field
           text={search}
           change={setSearch}
@@ -1000,32 +1170,24 @@ function AgentTabBar({
           multiline={false}
         />
       ) : null}
-      {canSort ? (
+      {sorting ? (
         <Row>
+          <Button label={m(msg("Done"))} onPress={done} tone="text" />
           <Button
-            label={sorting ? m(msg("Done")) : m(msg("Reorder tabs"))}
-            onPress={() => reorder(!sorting)}
-            tone="text"
+            label={m(msg("Move tab left"))}
+            icon="arrow.left"
+            disabled={busy || index === 0}
+            onPress={() => move(-1)}
           />
-          {sorting ? (
-            <>
-              <Button
-                label={m(msg("Move tab left"))}
-                icon="arrow.left"
-                disabled={busy || index === 0}
-                onPress={() => move(-1)}
-              />
-              <Button
-                label={m(msg("Move tab right"))}
-                icon="arrow.right"
-                disabled={busy || index === sorted.length - 1}
-                onPress={() => move(1)}
-              />
-            </>
-          ) : null}
+          <Button
+            label={m(msg("Move tab right"))}
+            icon="arrow.right"
+            disabled={busy || index === sorted.length - 1}
+            onPress={() => move(1)}
+          />
         </Row>
       ) : null}
-      {canSort && sorting && !busy ? (
+      {sorting && !busy ? (
         <TabOrderList
           key={sorted.map((tab) => tab.id).join(",")}
           sorted={sorted}
@@ -1094,109 +1256,5 @@ function TabOrderList({
         );
       })}
     </View>
-  );
-}
-
-function ReplyOptions({
-  active,
-  targets,
-  mention,
-  reply,
-  setReply,
-  twice,
-  toggleRounds,
-  projectApp,
-}: {
-  active: AgentTab;
-  targets: readonly AgentTab[];
-  mention?: string;
-  reply: AgentMessageOptions;
-  setReply: (reply: AgentMessageOptions) => void;
-  twice: boolean;
-  toggleRounds: () => void;
-  projectApp: boolean;
-}) {
-  const m = useMessages();
-  const [picking, pick] = useState(false);
-  if (active.room)
-    return (
-      <>
-        <Label>{m(msg("Messages and replies are shared with all members."))}</Label>
-        {mention ? (
-          <Label>{"@" + mention}</Label>
-        ) : (
-          <Row>
-            <Button
-              label={m(msg("Everyone"))}
-              tone={reply.recipientId ? "secondary" : "primary"}
-              onPress={() => setReply({})}
-            />
-            {active.members.map((member) => (
-              <Button
-                key={member.id}
-                label={member.name}
-                tone={reply.recipientId === member.id ? "primary" : "secondary"}
-                onPress={() => setReply({ recipientId: member.id })}
-              />
-            ))}
-          </Row>
-        )}
-        {!reply.recipientId ? (
-          <>
-            <Row>
-              <Button
-                label={m(msg("In order"))}
-                tone={!reply.parallel ? "primary" : "secondary"}
-                onPress={() => setReply({})}
-              />
-              <Button
-                label={m(msg("Simultaneous replies"))}
-                tone={reply.parallel ? "primary" : "secondary"}
-                onPress={() => setReply({ parallel: true })}
-              />
-            </Row>
-            <Button
-              label={twice ? m(msg("Two rounds")) : m(msg("One round"))}
-              onPress={toggleRounds}
-            />
-          </>
-        ) : null}
-      </>
-    );
-  if (projectApp || (!targets.length && !reply.askAgentId)) return null;
-  const target = targets.find((tab) => tab.id === reply.askAgentId);
-  if (reply.askAgentId)
-    return (
-      <>
-        <Button
-          label={(target?.title ?? m(msg("Choose an available agent."))) + " ×"}
-          onPress={() => setReply({})}
-        />
-        <Label>
-          {m(msg("Your agent will write the request and summarize the other agent’s reply."))}
-        </Label>
-      </>
-    );
-  return (
-    <>
-      <Button
-        label={picking ? m(msg("Cancel")) : m(msg("Ask another agent"))}
-        onPress={() => pick(!picking)}
-      />
-      {picking ? (
-        <Row>
-          {targets.map((tab) => (
-            <Button
-              key={tab.id}
-              label={tab.title}
-              onPress={() => {
-                pick(false);
-                setReply({ askAgentId: tab.id, askAgentVersion: tab.version });
-              }}
-            />
-          ))}
-        </Row>
-      ) : null}
-    </>
   );
 }

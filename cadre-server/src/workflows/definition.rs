@@ -84,7 +84,7 @@ fn check_text(s: &str, limit: usize) -> bool {
     !s.trim().is_empty() && s.len() <= limit && !s.contains('\0')
 }
 impl Flow {
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self, conversation: bool) -> Result<()> {
         ensure!(
             (1..=32).contains(&self.steps.len())
                 && check_text(&self.title, 200)
@@ -123,7 +123,10 @@ impl Flow {
                     "Provide a question and 2–8 different choices"
                 ),
                 "agent" => {
-                    ensure!(check_text(&n.prompt, 16384), "Agent instructions required");
+                    ensure!(
+                        (conversation && n.prompt.is_empty()) || check_text(&n.prompt, 16384),
+                        "Agent instructions required"
+                    );
                     let m = n.model_selection.as_ref().context("Choose a model")?;
                     required(m, "model")?;
                     required(m, "instanceId")?;
@@ -213,6 +216,10 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
         access::save_app(&tx, app, version)?;
     } else if delete {
         ensure!(
+            conversation::kind(name) != Some(true),
+            "Confirm group history deletion"
+        );
+        ensure!(
             tx.execute("DELETE FROM cadre_flow_definitions WHERE name=?1", [name])? == 1,
             "Workflow not found"
         );
@@ -220,7 +227,7 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
         let source = input["source"].as_str().context("Missing definition")?;
         ensure!(source.len() <= 65536, "Definition exceeds 64 KiB");
         let d: Flow = serde_json::from_str(source)?;
-        d.validate()?;
+        d.validate(conversation::kind(name).is_some())?;
         if let Some(access) = &d.access {
             ensure!(
                 conversation::kind(name) == Some(false),
