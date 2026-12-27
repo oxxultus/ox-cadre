@@ -1700,7 +1700,6 @@ export type MiniApp = "board" | "notes";
 export type AppData = NonNullable<WorkflowDefinitionFiles["miniApps"]>[string];
 export type AgentMessageOptions = {
   projectTask?: boolean;
-  chatTools?: boolean;
   createWebApp?: boolean;
   discussion?: boolean;
   fresh?: boolean;
@@ -1747,10 +1746,7 @@ export function saveAgentAccess(
           : (access.projectIds[0] ?? ""),
       title,
       steps,
-      access:
-        profile && profile.model.instanceId !== tab.members[0]?.modelSelection?.instanceId
-          ? agentTools(access, "", null)
-          : access,
+      access,
     }),
   };
 }
@@ -1760,64 +1756,108 @@ export function saveMiniApp(projectId: string, kind: MiniApp, body: string, revi
 export function toggleAgentKey(values: readonly string[], id: string) {
   return values.includes(id) ? values.filter((k) => k !== id) : [...values, id];
 }
-export function agentToolList(tab: AgentTab, library: ExtensionReply) {
-  const id = tab.members[0]?.modelSelection?.instanceId;
-  if (!id || library.mcp?.project !== tab.projectId) return [];
-  if (!tab.projectId) {
-    return [
-      ...(library.items ?? [])
-        .filter(
-          (t) => !t.changed && t.skills.length && !t.findings.some((f) => f.level === "block"),
-        )
-        .map((t) => ({
-          key: "ext:" + t.id + ":" + t.digest,
-          name: t.name,
-          info: t.skills.map((s) => s.name).join(" · "),
-        })),
-      ...library.mcp.servers
-        .filter((t) => t.managed && !t.reason && /^https?:/.test(t.summary))
-        .map((t) => ({
-          key: "mcp:" + t.name + ":" + t.digest,
-          name: t.name,
-          info: "MCP · " + t.summary,
-        })),
-    ];
+export function connectorRequest(
+  c: import("@t3tools/contracts").BuiltinConnector,
+  clientId = "",
+  clientSecret = "",
+) {
+  return {
+    action: "configureConnector" as const,
+    id: c.id,
+    digest: c.digest,
+    enabled: !c.enabled,
+    consent: !c.enabled,
+    ...(!c.enabled && c.auth === "google"
+      ? {
+          clientId: clientId.trim(),
+          ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+        }
+      : {}),
+  };
+}
+
+export function connectorLabels(m: M) {
+  return {
+    title: m(msg("Connectors")),
+    help: m(
+      msg("Built into Cadre. Connect once for all agents. Manage access in each agent’s settings."),
+    ),
+    review: m(
+      msg(
+        "Agents can use this service in personal and group chats. Group members can see their replies.",
+      ),
+    ),
+    off: m(msg("Not connected")),
+    ready: m(msg("Connected")),
+    required: m(msg("Sign-in required")),
+    connect: m(msg("Connect")),
+    disconnect: m(msg("Disconnect")),
+    remove: m(msg("Disconnect this service for all agents?")),
+    google: m(msg("Use a Google desktop OAuth client. Cadre requests read-only Gmail access.")),
+    id: m(msg("Client ID")),
+    secret: m(msg("Client secret")),
+    explain: (c: import("@t3tools/contracts").BuiltinConnector) => {
+      switch (c.id) {
+        case "gmail":
+          return m(msg("Search and read email, conversations and labels."));
+        case "notion":
+          return m(msg("Search pages and databases. Changes require approval."));
+        case "microsoft-learn":
+          return m(msg("Find Microsoft documentation and code samples."));
+        default:
+          return c.description;
+      }
+    },
+  };
+}
+
+export function agentTransferNotice(m: M, transfer: NonNullable<WorkflowRun["agentTransfer"]>) {
+  const labels = transfer.targets.join(" · ");
+  switch (transfer.status) {
+    case "sent":
+      return m(msg("Sent to thread")) + " · " + labels;
+    case "choose":
+      return [m(msg("Which thread? Reply with the project and thread name.")), labels]
+        .filter(Boolean)
+        .join(" ");
+    case "empty":
+      return m(msg("There is no previous reply to send."));
+    case "unavailable":
+      return m(msg("Not sent. Check thread availability and project access."));
   }
-  return [
-    { key: "cadre", name: "Cadre", info: "MCP" },
-    ...(library.items ?? [])
-      .filter((t) => !t.changed && t.assignments[tab.projectId]?.includes(id))
-      .map((t) => ({
-        key: "ext:" + t.id,
-        name: t.name,
-        info: [...t.skills.map((x) => x.name), ...t.servers.map((x) => "MCP · " + x.name)].join(
-          " · ",
-        ),
-      })),
-    ...library.mcp.servers
-      .filter((t) => t.assigned.includes(id) && !t.reason)
-      .map((t) => ({ key: "mcp:" + t.name, name: t.name, info: "MCP · " + t.source })),
-  ];
 }
-export function agentToolRequest(project: string) {
-  return project ? { action: "list" as const, project } : { action: "listChatTools" as const };
+
+export function agentConnectorChoices(access: AgentAccess, library: ExtensionReply | undefined) {
+  const excluded = access.disabledConnectors ?? [];
+  return (library?.connectors ?? [])
+    .filter((c) => c.enabled)
+    .map((c) => ({
+      ...c,
+      included: !excluded.includes(c.id),
+      toggle: () => ({ ...access, disabledConnectors: toggleAgentKey(excluded, c.id) }),
+    }));
 }
-export function canUseChatTools(tab: AgentTab, options: AgentMessageOptions, plan: AgentReplyPlan) {
-  return (
-    !tab.room &&
-    !!tab.access.tools[""]?.length &&
-    !options.webAppId &&
-    !options.miniApp &&
-    !options.createWebApp &&
-    !plan.options.projectTask &&
-    !plan.options.askAgentId
-  );
-}
-export function agentTools(access: AgentAccess, project: string, list: readonly string[] | null) {
-  const tools = { ...access.tools };
-  if (list === null || (!project && !list.length)) delete tools[project];
-  else tools[project] = list;
-  return { ...access, tools };
+export function agentToolPrompts(
+  questions: readonly WorkflowQuestion[],
+  runId: string | undefined,
+) {
+  return questions.flatMap((q) => {
+    if (q.runId !== runId || (q.kind !== "mcp-sign-in" && q.kind !== "mcp-approval")) return [];
+    const server = text(field(q.request, "server"));
+    if (!server) return [];
+    const view = readWorkflowQuestion(q);
+    return [
+      {
+        server,
+        agent: text(field(q.request, "agent")),
+        signIn: q.kind === "mcp-sign-in",
+        name: q.name,
+        runId: q.runId,
+        title: view.title,
+        body: view.body,
+      },
+    ];
+  });
 }
 export function agentAccessLabels(m: M) {
   return {
@@ -1840,18 +1880,19 @@ export function agentAccessLabels(m: M) {
     projects: m(msg("Project access")),
     all: m(msg("All projects")),
     some: m(msg("Selected projects")),
-    tools: m(msg("Skills, plugins and MCP")),
-    personal: m(msg("Personal chat")),
-    personalHint: m(
+    tools: m(msg("Connectors")),
+    automaticHint: m(
       msg(
-        "Choose skills and read-only HTTP MCP tools. Project tools are separate. Use $name for manual skills.",
+        "These connectors are available to this agent in personal and group chats. Project threads use their own tools.",
       ),
     ),
-    toolEmpty: m(msg("Add a skill or an environment HTTP MCP server in Tools first.")),
-    useTools: m(msg("Use tools")),
-    lookup: m(msg("Only this message. Results go to this model and the reply is saved in chat.")),
-    clearTools: m(msg("Clear selection")),
-    inherit: m(msg("Use project defaults")),
+    manageTools: m(msg("Manage connectors")),
+    resetTools: m(msg("Enable all connectors")),
+    toolEmpty: m(msg("No connectors enabled. Connect a service in Tools.")),
+    allow: m(msg("Allow once")),
+    decline: m(msg("Decline")),
+    signIn: m(msg("Sign in")),
+    signInHint: m(msg("Sign in to continue this request.")),
     mini: m(msg("Mini apps")),
     board: m(msg("Release board")),
     notes: m(msg("Meeting notes")),
@@ -1861,7 +1902,6 @@ export function agentAccessLabels(m: M) {
     attach: m(msg("Include in message")),
     append: m(msg("Add reply to mini app")),
     denied: m(msg("Choose an allowed project or change agent settings.")),
-    hint: m(msg("Only items enabled in Tools for this project and account are available.")),
     fresh: m(msg("New thread")),
     resume: m(msg("Continue conversation")),
     scope: m(msg("This includes future projects in this environment.")),

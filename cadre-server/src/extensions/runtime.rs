@@ -8,40 +8,6 @@ pub(crate) struct Active {
     pub versions: Vec<String>,
 }
 impl Manager {
-    // Private chat reads reviewed skill text. It never starts a bundled process.
-    pub(crate) fn chat_skills(&self, keys: &[String], prompt: &mut String) -> Result<()> {
-        for key in keys.iter().filter_map(|k| k.strip_prefix("ext:")) {
-            let (id, digest) = key.split_once(':').context("Invalid chat skill")?;
-            let entry = self
-                .lock()?
-                .entries
-                .get(&Uuid::parse_str(id)?)
-                .cloned()
-                .context("Skill removed")?;
-            ensure!(
-                entry.package.digest == digest && !entry.blocked(),
-                "Review changed skill in Tools"
-            );
-            let files = entry.checked(&self.home)?;
-            for skill in &entry.package.skills {
-                if skill.hidden
-                    || skill.manual
-                        && !prompt
-                            .split_whitespace()
-                            .any(|w| w.strip_prefix('$') == Some(&skill.name))
-                {
-                    continue;
-                }
-                let text = std::str::from_utf8(files.get(&skill.path).context("Missing skill")?)?;
-                ensure!(
-                    prompt.len() + text.len() <= 96 * 1024,
-                    "Chat skills exceed context limit"
-                );
-                prompt.push_str(&format!("\n\nSelected skill {}:\n{text}", skill.name));
-            }
-        }
-        Ok(())
-    }
     fn selected(&self, project: &str, agent: &str) -> Result<Vec<Entry>> {
         Ok(self
             .lock()?

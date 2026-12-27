@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Link } from "@tanstack/react-router";
+import { Connectors } from "../extensions/Connectors";
+import { AgentSignIn } from "./AgentToolPrompts";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import {
   agentAccessLabels,
   agentNameTaken,
   saveAgentAccess,
-  agentToolList,
-  agentToolRequest,
-  agentTools,
+  agentConnectorChoices,
   toggleAgentKey,
   boardRows,
   toggleBoardItem,
@@ -17,14 +16,18 @@ import {
   type MiniApp,
   type AgentMessageOptions,
 } from "@t3tools/client-runtime/workflows";
-import type { AgentAccess, EnvironmentId, ExtensionReply } from "@t3tools/contracts";
+import type {
+  AgentAccess,
+  EnvironmentId,
+  ExtensionReply,
+  ExtensionRequest,
+} from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
 import {
   UserRound,
   Folder,
   Blocks,
   LayoutGrid,
-  ArrowUpRight,
   NotebookPen,
   ListChecks,
   Check,
@@ -181,25 +184,28 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
   const projects = useProjects().filter(
     (p) => p.environmentId === environmentId && !p.archivedAt && !p.isScratch,
   );
-  const [project, select] = useState("");
+  const [manage, showManage] = useState(false);
   const [home, changeHome] = useState(tab.projectId);
   const workspaces = projects.filter((p) => access.allProjects || access.projectIds.includes(p.id));
   const scoped = workspaces.find((p) => p.id === home) ?? workspaces[0];
   const [loading, setLoading] = useState(false);
-  const load = async (id: string) => {
+  const load = async (input: ExtensionRequest = { action: "listChatTools" }) => {
     if (loading || !allowed) return;
-    select(id);
     setLoading(true);
     fail("");
-    loaded(undefined);
-    const result = await read({ environmentId, input: agentToolRequest(id) });
-    if (result._tag === "Success") loaded(result.value);
-    else fail(atomCommandFailureMessage(result, messages));
+    const result = await read({
+      environmentId,
+      input: input.action === "list" ? { action: "listChatTools" } : input,
+    });
     setLoading(false);
+    if (result._tag !== "Success") {
+      fail(atomCommandFailureMessage(result, messages));
+      return;
+    }
+    loaded(result.value);
+    return result.value;
   };
-  const rows = library ? agentToolList({ ...tab, projectId: project }, library) : [];
-  const keys = rows.map((t) => t.key);
-  const included = access.tools[project] ?? (project ? undefined : []);
+  const rows = agentConnectorChoices(access, library);
   const { submit, busy, error } = useSave(environmentId, close);
   const pages = [
     ["profile", gt`Profile`, UserRound],
@@ -245,7 +251,7 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
               className="flex items-center gap-2 rounded-xl px-3 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-muted aria-pressed:font-semibold"
               onClick={() => {
                 go(key);
-                if (key === "tools" && !library) void load(project);
+                if (key === "tools") void load();
               }}
             >
               <Icon size={16} />
@@ -351,69 +357,65 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
             </>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">{project ? l.hint : l.personalHint}</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <FlowSelect
-                  label={gt`Project`}
-                  value={project}
-                  options={[["", l.personal], ...workspaces.map((p) => [p.id, p.title] as const)]}
-                  onChange={(id) => void load(id)}
-                />
-                <Link className="inline-flex items-center gap-1 text-sm underline" to="/extensions">
-                  {gt`Tools`}
-                  <ArrowUpRight size={15} />
-                </Link>
-              </div>
-              {loadError ? (
-                <p role="alert">{loadError}</p>
-              ) : !allowed ? (
+              <p className="text-sm text-muted-foreground">{l.automaticHint}</p>
+              {loadError ? <p role="alert">{loadError}</p> : null}
+              {!allowed ? (
                 <p>{gt`Read only`}</p>
-              ) : loading ? (
-                <p>{gt`Loading…`}</p>
-              ) : library ? (
+              ) : library?.connectors ? (
                 <>
-                  {project ? (
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={!included}
-                        onChange={() => set(agentTools(access, project, included ? null : keys))}
-                      />
-                      {l.inherit}
-                    </label>
-                  ) : (
-                    <>
-                      {included?.length ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => set(agentTools(access, "", null))}
-                        >
-                          {l.clearTools}
-                        </Button>
-                      ) : null}
-                      {!rows.length ? (
-                        <p className="text-sm text-muted-foreground">{l.toolEmpty}</p>
-                      ) : null}
-                    </>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" onClick={() => showManage(!manage)}>
+                      {manage ? gt`Back` : l.manageTools}
+                    </Button>
+                    {access.disabledConnectors?.length ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => set({ ...access, disabledConnectors: [] })}
+                      >
+                        {l.resetTools}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {manage ? (
+                    <Connectors
+                      cards={library.connectors}
+                      environmentId={environmentId}
+                      rpc={load}
+                      busy={loading}
+                    />
+                  ) : null}
+                  {!rows.length && !manage ? (
+                    <p className="text-muted-foreground">{l.toolEmpty}</p>
+                  ) : null}
                   {rows.map((t) => (
-                    <label key={t.key} className="flex items-center gap-3 border-t pt-4 text-sm">
-                      <span className="grid min-w-0 flex-1">
-                        <strong className="truncate">{t.name}</strong>
-                        <small className="wrap-anywhere text-muted-foreground">{t.info}</small>
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={(included ?? keys).includes(t.key)}
-                        onChange={() =>
-                          set(agentTools(access, project, toggleAgentKey(included ?? keys, t.key)))
-                        }
-                      />
-                    </label>
+                    <div key={t.id} className="flex items-center gap-3 border-t pt-4 text-sm">
+                      <label className="flex flex-1 min-w-0 items-center gap-3">
+                        <span className="grid min-w-0 flex-1">
+                          <strong className="truncate">{t.title}</strong>
+                          <small className="wrap-anywhere text-muted-foreground">
+                            {t.endpoint}
+                          </small>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={t.included}
+                          onChange={() => set(t.toggle())}
+                        />
+                      </label>
+                      {t.needsSignIn && !manage ? (
+                        <AgentSignIn
+                          server={t.server}
+                          environmentId={environmentId}
+                          onComplete={() => void load()}
+                        />
+                      ) : null}
+                    </div>
                   ))}
                 </>
-              ) : null}
+              ) : (
+                <p>{loading ? gt`Loading…` : l.toolEmpty}</p>
+              )}
             </>
           )}
         </div>

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "connectors": [
+    {
+      "id": "gmail",
+      "version": 1,
+      "title": "Gmail",
+      "endpoint": "https://gmailmcp.googleapis.com/mcp/v1self",
+      "auth": "google",
+      "policy": "mail-read",
+      "description": "Search and read Gmail messages, threads and labels."
+    },
+    {
+      "id": "notion",
+      "version": 1,
+      "title": "Notion",
+      "endpoint": "https://mcp.notion.com/mcp",
+      "auth": "oauth",
+      "policy": "confirm-writes",
+      "description": "Search Notion pages and databases. Ask before editing."
+    },
+    {
+      "id": "microsoft-learn",
+      "version": 1,
+      "title": "Microsoft Learn",
+      "endpoint": "https://learn.microsoft.com/api/mcp",
+      "auth": "none",
+      "policy": "docs-read",
+      "description": "Search Microsoft documentation and code examples."
+    }
+  ]
+}

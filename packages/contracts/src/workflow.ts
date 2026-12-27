@@ -54,6 +54,12 @@ export const WorkflowRun = Schema.Struct({
   version: Schema.Number,
   title: Schema.String,
   status: WorkflowRunStatus,
+  agentTransfer: Schema.optionalKey(
+    Schema.Struct({
+      status: Schema.Literals(["sent", "choose", "empty", "unavailable"]),
+      targets: Schema.Array(Schema.String),
+    }),
+  ),
   /** Why it is paused, what it waits on, or how it ended. */
   detail: Schema.NullOr(Schema.String),
   result: Schema.NullOr(Schema.Json),
@@ -174,6 +180,7 @@ export const AgentAccess = Schema.Struct({
   allProjects: Schema.Boolean,
   projectIds: Schema.Array(Schema.String),
   tools: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+  disabledConnectors: Schema.optionalKey(Schema.Array(Schema.String)),
   board: AppGrant,
   notes: AppGrant,
 });

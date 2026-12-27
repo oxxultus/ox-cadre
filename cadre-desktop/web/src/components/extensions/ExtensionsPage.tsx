@@ -85,10 +85,11 @@ import {
 import { WorkspacePanel } from "../WorkspacePanel";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ToolImport, type ImportTab } from "./ToolImport";
+import { Connectors } from "./Connectors";
 import { Inspection } from "./Inspection";
 
 const ExtensionMcp = lazy(() => import("./ExtensionMcp"));
-type Tab = ToolFilter;
+type Tab = ToolFilter | "connector";
 type Mode = "library" | "import" | "add" | "servers";
 type AddMethod = "github" | "catalog" | "folder";
 type Dispatch = (input: ExtensionRequest) => Promise<ExtensionReply | undefined>;
@@ -321,6 +322,7 @@ export function ExtensionManager({ environmentId, onDone, onPrevious }: Props) {
   const projects = useProjects().filter(
     (p) => p.environmentId === environmentId && !p.archivedAt && !p.isScratch,
   );
+  const [connectors, setConnectors] = useState<ExtensionReply["connectors"]>();
   const [library, setItems] = useState<readonly ExtensionPackage[]>();
   const items = library ?? [];
   const [providerPlugins, setProviderPlugins] = useState<ExtensionReply["providerPlugins"]>();
@@ -375,6 +377,7 @@ export function ExtensionManager({ environmentId, onDone, onPrevious }: Props) {
           if (input.newProjects) setDefaults(data.mcp);
           else setMcp(data.mcp);
         }
+        if (data.connectors) setConnectors(data.connectors);
         if (data.items) setItems(data.items);
         if (data.providerPlugins) setProviderPlugins(data.providerPlugins);
         if (data.scan) setScan(data.scan);
@@ -583,42 +586,46 @@ export function ExtensionManager({ environmentId, onDone, onPrevious }: Props) {
             >
               <RefreshCwIcon />
             </Button>
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                setImportTab(tab === "all" ? "skill" : tab);
-                setMode("import");
-                void discover();
-              }}
-            >
-              <DownloadIcon />
-              {gt`Import tools`}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                setMode("servers");
-                setError("");
-                setNotice("");
-              }}
-            >
-              <Settings2Icon />
-              {gt`MCP settings`}
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setInstallKind(tab === "plugin" ? "plugin" : "skill");
-                setMode("add");
-                setNotice("");
-                setError("");
-              }}
-            >
-              <PlusIcon />
-              {gt`Add tool`}
-            </Button>
+            {tab !== "connector" && (
+              <>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setImportTab(tab === "all" ? "skill" : tab);
+                    setMode("import");
+                    void discover();
+                  }}
+                >
+                  <DownloadIcon />
+                  {gt`Import tools`}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setMode("servers");
+                    setError("");
+                    setNotice("");
+                  }}
+                >
+                  <Settings2Icon />
+                  {gt`MCP settings`}
+                </Button>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setInstallKind(tab === "plugin" ? "plugin" : "skill");
+                    setMode("add");
+                    setNotice("");
+                    setError("");
+                  }}
+                >
+                  <PlusIcon />
+                  {gt`Add tool`}
+                </Button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -697,6 +704,8 @@ export function ExtensionManager({ environmentId, onDone, onPrevious }: Props) {
         </Suspense>
       ) : mode === "library" ? (
         <Library
+          connectors={connectors}
+          environmentId={environmentId}
           mcp={mcp?.project === activeProject ? mcp : undefined}
           project={activeProject}
           setProject={(id) => {
@@ -1232,6 +1241,8 @@ function AgentAssignments({
 }
 
 function Library({
+  connectors,
+  environmentId,
   search,
   setSearch,
   loading,
@@ -1249,6 +1260,8 @@ function Library({
   mcp,
   openServers,
 }: {
+  connectors: ExtensionReply["connectors"];
+  environmentId: EnvironmentId;
   items: readonly ExtensionPackage[];
   providers: readonly ServerProvider[];
   projects: ReturnType<typeof useProjects>;
@@ -1281,7 +1294,7 @@ function Library({
   }>();
   const [details, setDetails] = useState<ToolServer>();
   const labels = projects.map((p) => ({ value: p.id, label: p.title }));
-  const active = projects.find((p) => p.id === project);
+  const active = tab === "connector" ? undefined : projects.find((p) => p.id === project);
   const agents = providers.filter((p) => p.enabled && p.installed);
   const [editing, setEditing] = useState<{ project: string; id?: string }>();
   const agentNames = (ids: readonly string[]) => {
@@ -1295,7 +1308,12 @@ function Library({
   const edited =
     items.find((item) => item.id === editing?.id) ??
     mcp?.servers.find((server) => server.id === editing?.id);
-  const visible = toolRows(items, providerPlugins, mcp, tab, search);
+  const visible = tab === "connector" ? [] : toolRows(items, providerPlugins, mcp, tab, search);
+  const cards = connectors?.filter((c) =>
+    [c.title, c.description, c.endpoint].some((s) =>
+      s.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
+  );
   const source = (item: ExtensionPackage) =>
     item.custom
       ? gt`Custom plugin`
@@ -1343,7 +1361,9 @@ function Library({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          {active ? (
+          {tab === "connector" ? (
+            <strong>{gt`Connectors`}</strong>
+          ) : active ? (
             <>
               <span className="text-muted-foreground">{gt`Project`}</span>
               <Choice
@@ -1355,7 +1375,7 @@ function Library({
             </>
           ) : (
             <span className="text-muted-foreground">
-              {gt`Agent settings`} → {gt`Skills, plugins and MCP`} → {gt`Personal chat`}
+              {gt`Agent settings`} → {gt`Connectors`}
             </span>
           )}
         </div>
@@ -1409,18 +1429,24 @@ function Library({
         options={[
           { value: "all", label: gt`All` },
           { value: "plugin", label: gt`Plugins` },
+          ...(connectors ? [{ value: "connector" as const, label: gt`Connectors` }] : []),
           { value: "skill", label: gt`Skills` },
           { value: "mcp", label: "MCP" },
         ]}
         value={tab}
         select={setTab}
       />
+      {cards?.length && (tab === "connector" || tab === "all") ? (
+        <Connectors environmentId={environmentId} cards={cards} rpc={rpc} busy={busy} />
+      ) : null}
       {active && agents.length === 0 && (
         <p className="text-muted-foreground">{gt`Connect an agent first.`}</p>
       )}
       {loading || (busy && !mcp) ? (
         <ExtensionSkeleton layout="all" />
-      ) : !visible.length ? (
+      ) : !visible.length &&
+        cards?.length &&
+        (tab === "all" || tab === "connector") ? null : !visible.length ? (
         <div className="py-12 text-center text-muted-foreground">
           {search ? gt`No matches` : gt`No tools found.`}
         </div>

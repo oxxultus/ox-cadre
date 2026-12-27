@@ -1,7 +1,10 @@
 pub(crate) mod access;
+mod chat_access;
+pub(crate) use chat_access::ChatAccess;
 mod conversation;
 mod definition;
 mod engine;
+pub(crate) mod forward;
 mod history;
 mod members;
 pub(crate) use members::repair_rooms;
@@ -174,16 +177,19 @@ pub async fn call(
         if tag == "workflows.saveDefinition" && input.get("removeMemberId").is_some() && !access.editable {
             return Err(denied("orchestration:operate"));
         }
-        if let Err(error) = crate::extensions::authorize(access) && (
+        let grant = crate::extensions::authorize(access);
+        let authorized = grant.is_ok();
+        if let Err(error) = grant && (
             tag == "workflows.start" && input["input"]["chatTools"] == true ||
             tag == "workflows.resume" && engine::load(
                 &*app.store.connection().map_err(|_|denied("providers:manage"))?,
                 input["runId"].as_str().unwrap_or(""),
-            ).is_ok_and(|s| s["chatTools"] == true) ||
+            ).is_ok_and(|s| s["chatTools"] == true || s["automaticTools"] == true) ||
+            tag == "workflows.answer" && input["name"].as_str().is_some_and(|s|s.starts_with("mcp:")) ||
             tag == "workflows.saveDefinition" && input["source"].as_str()
             .and_then(|s| serde_json::from_str::<Flow>(s).ok())
             .and_then(|f| f.access)
-            .is_some_and(|a| !a.chat_tools().is_empty())
+            .is_some_and(|a| !a.chat_tools().is_empty() || !a.disabled_connectors.is_empty())
         ) {
             return Err(error);
         }
@@ -200,7 +206,7 @@ pub async fn call(
             if !access.file_read {return Err(denied("filesystem:read"))}
             if input["input"]["append"]==true && !access.terminal_operate {return Err(denied("terminal:operate"))}
         }
-        invoke(&app,current,&tag,&input, access.file_read && access.terminal_operate)
+        invoke(&app,current,&tag,&input, access.file_read && access.terminal_operate, authorized)
             .map_err(|err|json!({"_tag":"WorkflowRequestError","message":err.to_string()}))
     }).await.map_err(|_|denied("orchestration:operate"))?
 }
@@ -211,6 +217,7 @@ fn invoke(
     tag: &str,
     input: &Value,
     web_access: bool,
+    automatic_tools: bool,
 ) -> Result<ServiceReply> {
     let mut streams = app.workflows.lock()?;
     if tag == "workflows.counts" {
@@ -300,6 +307,7 @@ fn invoke(
                 &input["input"],
                 &format!("manual:{name}:{req}"),
                 web_access,
+                automatic_tools,
             )?;
             streams.changed(&db)?;
             json!({"runId":id})
@@ -512,10 +520,11 @@ mod tests {
             json!({"version":v,"message":"work","projectTask":true}),
         )?;
         assert_eq!(project_task["roomChat"], false);
+        assert_eq!(project_task["input"], json!([]));
         let private = a["id"].as_str().unwrap();
         let request = json!({"version":va,"message":"a timer","createWebApp":true});
         assert!(engine::create(&db, private, &request, "no-access").is_err());
-        let app_id = engine::start_manual(&db, private, &request, "create", true)?;
+        let app_id = engine::start_manual(&db, private, &request, "create", true, false)?;
         let mut app_chat = engine::load(&db, &app_id)?;
         assert_eq!(app_chat["roomChat"], true);
         let mut prompt = String::new();
@@ -630,10 +639,7 @@ mod tests {
         let mut state = engine::load(&db, &app_id)?;
         assert_eq!(state["run"]["tags"], json!(["q"]));
         let thread = json!({"projectId":"q","agentProfile":{"name":agent,"projectId":"q"},"providerInstanceId":"devReplay"});
-        assert_eq!(
-            access::switches(&db, &thread)?["agentTools"],
-            json!(["cadre"])
-        );
+        assert_eq!(access::switches(&db, &thread)?["agentTools"], Value::Null);
         state["run"]["status"] = json!("completed");
         state["run"]["result"] = json!("Verify update");
         engine::save(&db, &mut state)?;
@@ -662,7 +668,7 @@ mod tests {
     }
 
     #[test]
-    fn projectless_lookups_are_opt_in_and_confined_to_one_request() -> Result<()> {
+    fn agents_only_use_connectors_for_authorized_chat() -> Result<()> {
         let root = tempfile::tempdir()?;
         let store = crate::store::Store::editable(&root.path().canonicalize()?)?;
         let db = store.connection()?;
@@ -688,23 +694,22 @@ mod tests {
             invalid[key] = json!(true);
             assert!(engine::create(&db, &name, &invalid, "manual:1").is_err());
         }
-        let id = engine::start_manual(&db, &name, &input, "manual:1", true)?;
-        let mut state = engine::load(&db, &id)?;
-        assert_eq!(state["webAccess"], false);
-        assert_eq!(state["input"], json!([]));
-        state["steps"] =
-            json!([{"id":name,"name":"Solo","status":"completed","result":"private answer"}]);
-        engine::finish(&mut state, "completed");
-        engine::save(&db, &mut state)?;
-        let next = engine::create(
-            &db,
-            &name,
-            &json!({"version":version,"message":"new question"}),
-            "manual:2",
-        )?;
-        let state = engine::load(&db, &next)?;
-        assert_ne!(state["chatTools"], true);
-        assert_eq!(state["input"], json!([]));
+        assert!(engine::start_manual(&db, &name, &input, "manual:1", true, true).is_err());
+        for (permitted, delivery) in [(false, "manual:2"), (true, "manual:3")] {
+            let id = engine::start_manual(
+                &db,
+                &name,
+                &json!({"version":version,"message":"hello"}),
+                delivery,
+                true,
+                permitted,
+            )?;
+            let mut state = engine::load(&db, &id)?;
+            assert_eq!(state["automaticTools"], permitted);
+            assert_ne!(state["chatTools"], true);
+            engine::finish(&mut state, "completed");
+            engine::save(&db, &mut state)?;
+        }
         Ok(())
     }
 

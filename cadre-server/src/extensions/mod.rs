@@ -936,13 +936,13 @@ fn local_request(
             return manager.list();
         }
         "remove" => manager.change(id(input, "id")?, required(input, "digest")?, None)?,
+        "configureConnector" => return crate::provider::mcp::connectors::change(app, input),
         "listChatTools" => {
-            let mut reply = checked_items()?;
-            reply["mcp"] = crate::provider::mcp::chat::list(app);
-            return Ok(reply);
+            return Ok(json!({"connectors":crate::provider::mcp::connectors::list(app)}));
         }
         "list" => {
             let mut reply = checked_items()?;
+            reply["connectors"] = crate::provider::mcp::connectors::list(app);
             reply["mcp"] = crate::provider::mcp::sharing::request(app, input)?["mcp"].take();
             if let Some(home) = std::env::home_dir() {
                 reply["providerPlugins"] = json!(source::catalog(&home));

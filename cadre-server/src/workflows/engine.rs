@@ -3,7 +3,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 pub(super) fn create(db: &Connection, name: &str, input: &Value, delivery: &str) -> Result<String> {
-    start_manual(db, name, input, delivery, false)
+    start_manual(db, name, input, delivery, false, false)
 }
 pub(super) fn start_manual(
     db: &Connection,
@@ -11,6 +11,7 @@ pub(super) fn start_manual(
     input: &Value,
     delivery: &str,
     web_access: bool,
+    automatic_tools: bool,
 ) -> Result<String> {
     ensure!(
         delivery.len() <= 512 && input.to_string().len() <= 65536,
@@ -95,24 +96,10 @@ pub(super) fn start_manual(
     };
     let mut state = json!({"run":run,"definition":d,"input":input,"steps":[],"questions":[],"references":refs,"skipped":[]});
     if let Some(history) = history {
-        if input["chatTools"] == true {
-            ensure!(
-                delivery.starts_with("manual:")
-                    && conversation::kind(name) == Some(false)
-                    && input["projectTask"] != true
-                    && input["createWebApp"] != true
-                    && ["miniApp", "webAppId", "askAgentId", "recipientId"]
-                        .iter()
-                        .all(|k| input.get(*k).is_none()),
-                "Personal tools require a direct agent message"
-            );
-            let keys = d.access.as_ref().context("No personal tools")?.chat_tools();
-            ensure!(
-                !keys.is_empty() && keys.len() <= 12,
-                "Select up to 12 personal tools"
-            );
-            state["chatTools"] = json!(true);
-        }
+        ensure!(
+            input["chatTools"] != true,
+            "Use Connectors in agent settings"
+        );
         if let Some(id) = input.get("webAppId") {
             ensure!(
                 web_access && input.get("miniApp").is_none(),
@@ -121,7 +108,7 @@ pub(super) fn start_manual(
             web_apps::get(db, id.as_str().context("Invalid app ID")?)?;
             state["webAppId"] = id.clone();
         }
-        state["webAccess"] = json!(web_access && state["chatTools"] != true);
+        state["webAccess"] = json!(web_access);
         let room = conversation::kind(name) == Some(true);
         // Keep the persisted dispatch choice for interrupted runs, independent of group size.
         state["roomChat"] = json!(input["projectTask"] != true);
@@ -136,6 +123,14 @@ pub(super) fn start_manual(
             );
             state["createWebApp"] = json!(true);
         }
+        state["automaticTools"] = json!(
+            automatic_tools
+                && delivery.starts_with("manual:")
+                && state["roomChat"] == true
+                && input["createWebApp"] != true
+                && input.get("miniApp").is_none()
+                && input.get("webAppId").is_none()
+        );
         state["group"] = json!(room);
         state["discussion"] = json!(
             room && input["rounds"] == 2
@@ -148,11 +143,10 @@ pub(super) fn start_manual(
         state["fresh"] = json!(input["fresh"] == true);
         state["miniApp"] = access::attachment(db, &d, input)?;
         state["agentMessage"] = input["message"].clone();
-        state["input"] = if state["chatTools"] == true {
-            json!([])
-        } else {
-            history
-        };
+        state["input"] = history;
+        if delivery.starts_with(&format!("manual:{name}:")) {
+            forward::prepare(db, &mut state)?;
+        }
     }
     db.execute("INSERT INTO cadre_flow_runs(id,name,status,started,summary,state,delivery) VALUES(?1,?2,'running',?3,?4,?5,?6)",params![id,name,now,run.to_string(),state.to_string(),delivery])?;
     Ok(id)
@@ -168,7 +162,22 @@ pub(super) fn load(db: &Connection, id: &str) -> Result<Value> {
 }
 pub(super) fn save(db: &Connection, s: &mut Value) -> Result<()> {
     let steps = s["steps"].as_array().context("Steps missing")?;
+    let pending = steps
+        .iter()
+        .filter(|step| step["status"] == "running")
+        .filter_map(|step| step["messageId"].as_str())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
     let progress = json!({"done":steps.iter().filter(|a|a["status"]=="completed").count(),"failed":steps.iter().filter(|a|a["status"]=="failed").count(),"step":steps.iter().rev().find(|v|v["status"]=="running").or(steps.last()).map(|a| json!({"name":a["name"],"kind":a["kind"],"status":a["status"],"startedAt":a["startedAt"]}))});
+    if let Some(questions) = s["questions"].as_array_mut() {
+        questions.retain(|q| {
+            !matches!(q["kind"].as_str(), Some("mcp-sign-in" | "mcp-approval"))
+                || q["name"]
+                    .as_str()
+                    .and_then(|v| v.strip_prefix("mcp:"))
+                    .is_some_and(|id| pending.iter().any(|m| m == id))
+        });
+    }
     s["run"]["progress"] = progress;
     let timestamp = Utc::now();
     let updated = s["run"]["updatedAt"]
@@ -250,7 +259,7 @@ pub(super) fn rendered(s: &Value, node: &definition::Node) -> String {
     if s["group"] == true {
         conversation::guide(s, node, &mut text);
     }
-    if let Some(message) = s["agentMessage"].as_str() {
+    if let Some(message) = s.get("lookup").unwrap_or(&s["agentMessage"]).as_str() {
         text.push_str("\n\n");
         text.push_str(message);
     }
@@ -293,7 +302,8 @@ pub(super) fn rendered(s: &Value, node: &definition::Node) -> String {
     text
 }
 pub(super) struct RoomReply {
-    receiver: tokio::sync::oneshot::Receiver<Result<String>>,
+    receiver: tokio::sync::oneshot::Receiver<Result<(String, crate::provider::mcp::chat::Usage)>>,
+    pub(super) approval: Option<tokio::sync::oneshot::Sender<bool>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -312,17 +322,21 @@ fn launch(
     streams: &mut Streams,
 ) -> Result<()> {
     let mut profile = Value::Null;
+    let mut disabled = vec![];
     if let Some(rows) = s["speakers"]
         .as_array()
         .or_else(|| s["profiles"].as_array())
     {
         profile = rows[idx % rows.len()].clone();
         profile["projectId"] = json!(d.project_id);
-        let (_, v) = access::profile(
+        let (speaker, v) = access::profile(
             &*app.store.connection()?,
             required(&profile, "name")?,
             &d.project_id,
         )?;
+        if let Some(access) = speaker.access {
+            disabled = access.disabled_connectors;
+        }
         ensure!(
             profile["version"] == v,
             "Agent settings changed. Stop and restart."
@@ -342,53 +356,70 @@ fn launch(
         let (send, receiver) = tokio::sync::oneshot::channel();
         let wake = streams.wake.clone();
         let owner = app.clone();
-        let question = s["agentMessage"].clone();
-        let keys = if s["chatTools"] == true {
-            d.access
-                .as_ref()
-                .context("Missing personal tools")?
-                .chat_tools()
-                .to_vec()
-        } else {
-            vec![]
-        };
+        let question = s.get("lookup").unwrap_or(&s["agentMessage"]).clone();
+        let automatic = (s["automaticTools"] == true
+            && !node.id.starts_with("round2-")
+            && (s["askAgent"] != true || node.id == "requested-agent"))
+            .then(|| ChatAccess {
+                run: s["run"]["runId"].as_str().unwrap_or_default().into(),
+                message: message.clone(),
+                profile: profile.clone(),
+                disabled,
+            });
         let task = tokio::spawn(async move {
             let request = async {
-                if !keys.is_empty() {
-                    crate::provider::mcp::chat::augment(
+                use crate::provider::mcp::chat::Usage;
+                let mut usage = Usage::Skipped;
+                if let Some(access) = automatic {
+                    usage = match crate::provider::mcp::chat::automatic(
                         &owner,
                         &selection,
-                        &keys,
+                        &access,
                         question.as_str().context("Missing question")?,
                         &mut text,
-                        move |app| {
-                            let (_, v) = access::profile(
-                                &*app.store.connection()?,
-                                required(&profile, "name")?,
-                                "",
-                            )?;
-                            ensure!(
-                                profile["version"] == v,
-                                "Agent settings changed. Stop and restart."
-                            );
-                            Ok(())
-                        },
                     )
-                    .await?;
-                }
-                crate::provider::isolated_text(&owner, selection, text, "agent-room", &Value::Null)
                     .await
+                    {
+                        Ok(value) => value,
+                        Err(_) => {
+                            access.check(&owner).await?;
+                            text.push_str("\nA chat connector could not be used. Do not claim success. If the request needs it, ask the user to check the connector in agent settings.");
+                            Usage::Declined
+                        }
+                    };
+                }
+                let (_, reply) = crate::provider::isolated_text(
+                    &owner,
+                    selection,
+                    text,
+                    "agent-room",
+                    &Value::Null,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>((
+                    if !matches!(usage, Usage::Skipped) {
+                        web_apps::plain_reply(&reply)
+                    } else {
+                        reply
+                    },
+                    usage,
+                ))
             };
             let result = match tokio::time::timeout(Duration::from_secs(600), request).await {
-                Ok(answer) => answer.map(|(_, text)| text),
+                Ok(answer) => answer,
                 Err(_) => Err(anyhow::anyhow!("Agent reply timed out")),
             };
             let _ = send.send(result);
             wake.notify_one();
         });
-        streams
-            .replies
-            .insert(message, RoomReply { receiver, task });
+        streams.replies.insert(
+            message,
+            RoomReply {
+                receiver,
+                task,
+                approval: None,
+            },
+        );
         return Ok(());
     }
     let thread = Uuid::new_v4().to_string();
@@ -459,9 +490,17 @@ fn room_status(
         Ok(answer) => answer,
     };
     streams.replies.remove(id);
-    match result.and_then(|text| match web_run {
-        Some(run) => web_apps::finish_reply(&*app.store.connection()?, run, step, &text),
-        None => Ok(web_apps::plain_reply(&text)),
+    match result.and_then(|(text, usage)| {
+        use crate::provider::mcp::chat::Usage;
+        match usage {
+            Usage::Retrieved(id) => step["connector"] = json!(id),
+            Usage::Declined => step["connectorFailed"] = json!(true),
+            Usage::Skipped => {}
+        }
+        match web_run {
+            Some(run) => web_apps::finish_reply(&*app.store.connection()?, run, step, &text),
+            None => Ok(web_apps::plain_reply(&text)),
+        }
     }) {
         Ok(text) => complete(step, json!(text)),
         Err(e) => fail(step, &e.to_string()),
@@ -470,6 +509,11 @@ fn room_status(
 }
 
 fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
+    if s["forwardOnly"] == true {
+        forward::send(app, s);
+        finish(s, "completed");
+        return Ok(());
+    }
     let mut d: Flow = serde_json::from_value(s["definition"].clone())?;
     let ts = Utc::now().timestamp_millis();
     let web_run =
@@ -595,6 +639,7 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
         s["run"]["pauses"] = json!(s["run"]["pauses"].as_u64().unwrap_or(0) + 1);
     } else if done {
         s["run"]["result"] = json!(result);
+        forward::send(app, s);
         finish(s, "completed")
     }
     Ok(())
@@ -626,7 +671,20 @@ pub(super) fn action(
                     .any(|c| c == choice),
                 "Invalid choice"
             );
-            questions.remove(i);
+            let question = questions.remove(i);
+            if question["kind"] == "mcp-approval" {
+                let message = name.strip_prefix("mcp:").context("Invalid request")?;
+                let reply = streams.replies.get_mut(message).context("Turn ended")?;
+                ensure!(reply.approval.is_some(), "Approval expired");
+                save(&*app.store.connection()?, &mut s)?;
+                reply
+                    .approval
+                    .take()
+                    .context("Expired")?
+                    .send(choice == "Allow once")
+                    .map_err(|_| anyhow::anyhow!("Turn ended"))?;
+                return Ok(());
+            }
             let row = s["steps"]
                 .as_array_mut()
                 .unwrap()

@@ -238,6 +238,26 @@ impl Managed {
                 clients.insert(k, Arc::new(oauth));
             }
         }
+        for (name, row) in connectors::active(raw) {
+            ensure!(
+                raw["environment"].get(name).is_none(),
+                "Connector conflicts with an existing MCP server"
+            );
+            let Some(auth) = row.get("oauth") else {
+                continue;
+            };
+            let k = key(None, name);
+            if let Some(old) = self.clients.get(&k)
+                && self.raw["connectors"][name] == *row
+            {
+                clients.insert(k, old.clone());
+                continue;
+            }
+            let hash = Sha256::digest(serde_json::to_vec(&(name, row))?);
+            let oauth =
+                gateway::OAuth::managed(auth, self.dir.join(format!("connector-{hash:x}.json")))?;
+            clients.insert(k, Arc::new(oauth));
+        }
         Ok(clients)
     }
     pub(crate) fn replace(&mut self, next: Value) -> Result<bool> {
@@ -350,6 +370,15 @@ impl Managed {
         project: Option<&str>,
         name: &str,
     ) -> Option<(String, Arc<gateway::OAuth>, bool)> {
+        if project.is_none()
+            && let Some(url) = connectors::scoped(&self.raw, name)
+        {
+            return Some((
+                url.to_owned(),
+                self.clients.get(&key(None, name))?.clone(),
+                true,
+            ));
+        }
         let entry = &group(&self.raw, project)[name];
         Some((
             entry["url"].as_str()?.into(),

@@ -12,6 +12,8 @@ pub(super) struct Access {
     all_projects: bool,
     project_ids: Vec<String>,
     tools: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) disabled_connectors: Vec<String>,
     board: Grant,
     notes: Grant,
 }
@@ -54,7 +56,13 @@ impl Access {
             crate::scheduled::validate_target(db, &json!({"projectId":id}))?;
         }
         ensure!(
-            self.tools.values().flatten().all(|key| key.len() <= 512),
+            self.disabled_connectors.len() <= 512
+                && self
+                    .tools
+                    .values()
+                    .flatten()
+                    .chain(&self.disabled_connectors)
+                    .all(|key| key.len() <= 512),
             "Invalid tool selection"
         );
         Ok(())
@@ -144,9 +152,7 @@ pub(crate) fn switches(db: &Connection, thread: &Value) -> Result<Value> {
                 == thread["providerInstanceId"],
             "Select the agent's provider"
         );
-        if let Some(tools) = flow.access.and_then(|mut a| a.tools.remove(project)) {
-            overrides["agentTools"] = json!(tools);
-        }
+        // Project jobs use the project and provider assignments, never the chat grants.
     }
     Ok(overrides)
 }

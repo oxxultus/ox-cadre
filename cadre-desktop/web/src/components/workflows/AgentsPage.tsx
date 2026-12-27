@@ -1,3 +1,4 @@
+import { AgentToolPrompts } from "./AgentToolPrompts";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
@@ -7,10 +8,10 @@ import {
   agentNameTaken,
   agentReplyHint,
   agentReplyPlan,
-  canUseChatTools,
   commonAgentProject,
   orderAgentTabs,
   agentAccessLabels,
+  agentTransferNotice,
   projectAccess,
   type AppData,
   type AgentMessageOptions,
@@ -33,6 +34,7 @@ import type {
   ModelSelection,
   ProjectId,
   WorkflowRun,
+  WorkflowQuestion,
   WebMiniAppSummary,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -46,7 +48,6 @@ import {
   Trash2,
   Check,
   SlidersHorizontal,
-  Wrench,
   LayoutGrid,
   NotebookPen,
   SquarePen,
@@ -226,6 +227,7 @@ function Workspace({
                   : undefined
               }
               detach={() => attach(null)}
+              questions={live.data.questions}
               turns={agentTurns(active, live.data.runs)}
               open={open}
             />
@@ -418,6 +420,7 @@ function Create({
 type ChatProps = Pick<Context, "environmentId" | "open"> & {
   tab: AgentTab;
   turns: WorkflowRun[];
+  questions: readonly WorkflowQuestion[];
   apps: AppData;
   tabs: AgentTab[];
   catalog: readonly WebMiniAppSummary[];
@@ -431,6 +434,7 @@ function Chat({
   environmentId,
   tab,
   turns,
+  questions,
   open,
   apps,
   tabs,
@@ -485,9 +489,7 @@ function Chat({
     });
   }, []);
   const plan = agentReplyPlan(tab, tabs, value);
-  const mayUseTools = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
-  const offerTools =
-    mayUseTools && !attached && !creatingApp && canUseChatTools(tab, options, plan);
+
   const ask = !!plan.options.askAgentId;
   const create = creatingApp && !plan.options.projectTask;
   const blocked = plan.error || (ask && !attached && !create && !!options.miniApp);
@@ -506,7 +508,6 @@ function Chat({
             ? { fresh: !!options.fresh, createWebApp: create }
             : options),
         ...plan.options,
-        ...(options.chatTools ? { chatTools: offerTools } : {}),
       }),
     });
     setBusy(false);
@@ -781,6 +782,14 @@ function Chat({
             ))}
         </div>
       </div>
+      {current ? (
+        <AgentToolPrompts
+          key={current.runId}
+          runId={current.runId}
+          questions={questions}
+          environmentId={environmentId}
+        />
+      ) : null}
       <div className="grid shrink-0 gap-2 rounded-3xl bg-card/90 p-3 shadow-sm ring-1 ring-foreground/5 focus-within:ring-foreground/15">
         {create || attached ? (
           <div>
@@ -825,23 +834,7 @@ function Chat({
           />
         </div>
         {error ? <p role="alert">{error}</p> : null}
-        {offerTools && options.chatTools ? (
-          <p className="text-xs text-muted-foreground">{l.lookup}</p>
-        ) : null}
         <div className="flex items-center gap-2">
-          {offerTools ? (
-            <Button
-              variant={options.chatTools ? "outline" : "ghost"}
-              size="sm"
-              aria-pressed={!!options.chatTools}
-              disabled={busy || !!current}
-              onClick={() => choose({ ...options, chatTools: !options.chatTools })}
-            >
-              <Wrench />
-              {l.useTools}
-              {options.chatTools ? <Check /> : null}
-            </Button>
-          ) : null}
           <Button variant="ghost" size="sm" onClick={() => show("")}>
             <LayoutGrid />
             {l.mini}
@@ -899,6 +892,7 @@ function Exchange({
   "catalog" | "show" | "tabs"
 >) {
   const gt = useGT();
+  const m = useMessages();
   const { data, error } = useEnvironmentQuery(
     serverEnvironment.workflowRun({ environmentId, input: { runId: run.runId } }),
   );
@@ -961,6 +955,11 @@ function Exchange({
           </div>
         </article>
       ))}
+      {run.agentTransfer ? (
+        <p role="status" className="text-sm text-muted-foreground wrap-anywhere">
+          {agentTransferNotice(m, run.agentTransfer)}
+        </p>
+      ) : null}
       {run.status === "completed" && run.detail ? <p role="alert">{run.detail}</p> : null}
       {run.status === "paused" || run.status === "cancelled" ? (
         <Link

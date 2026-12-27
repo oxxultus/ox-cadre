@@ -213,6 +213,7 @@ impl OAuth {
     pub(in crate::provider::mcp) fn disconnect(&self) -> Result<Option<Arc<Credentials>>> {
         let mut state = self.lock();
         let old = std::mem::take(&mut *state).grant.map(|g| g.credentials);
+        self.signed_in.notify_waiters();
         self.vault
             .lock()
             .unwrap_or_else(|e| e.into_inner())

@@ -1,3 +1,5 @@
+import { openMcpSignInSheet } from "../thread/McpSignInSheet.tsx";
+import { promptSecret } from "../../ui/uikit.ts";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   agentReplyHint,
@@ -9,13 +11,14 @@ import {
   orderAgentTabs,
   moveAgentTab,
   agentAccessLabels,
+  agentTransferNotice,
   projectAccess,
   saveAgentAccess,
   saveMiniApp,
-  agentToolList,
-  agentToolRequest,
-  canUseChatTools,
-  agentTools,
+  agentConnectorChoices,
+  agentToolPrompts,
+  connectorLabels,
+  connectorRequest,
   toggleAgentKey,
   boardRows,
   toggleBoardItem,
@@ -37,6 +40,8 @@ import { runAtomCommand, atomCommandFailureMessage } from "@t3tools/client-runti
 import type {
   AgentAccess,
   ExtensionReply,
+  ExtensionRequest,
+  BuiltinConnector,
   EnvironmentId,
   ProjectId,
   WorkflowRun,
@@ -326,8 +331,6 @@ function Tabs({
         !active?.allowed ||
         active.access[options.miniApp] === "off" ||
         (options.append && (!canEdit || active.access[options.miniApp] !== "write"))));
-  const offerTools =
-    mayUseTools && !requestApp && active && plan && canUseChatTools(active, options, plan);
   const forwarding = !!plan?.options.askAgentId && !!options.miniApp;
   const blocked = !!plan?.error || forwarding || !!invalidApp;
   const choose = (options: AgentMessageOptions) => {
@@ -355,12 +358,7 @@ function Tabs({
       panel,
       {
         ...draft,
-        options:
-          action === "send" && requestApp
-            ? { ...options, createWebApp: true }
-            : options.chatTools
-              ? { ...options, chatTools: !!offerTools }
-              : options,
+        options: action === "send" && requestApp ? { ...options, createWebApp: true } : options,
       },
       id,
       m,
@@ -370,7 +368,6 @@ function Tabs({
     else if (typeof action === "object") setMode("chat");
     if (result.show !== undefined) show(result.show);
     if (result.sent) {
-      if (options.chatTools) choose({});
       update({ text: "" });
       newId(randomUUID());
     }
@@ -609,6 +606,45 @@ function Tabs({
                 : l.emptyGroup}
             </Label>
           ) : null}
+          {current && mayUseTools
+            ? agentToolPrompts(feed?.questions ?? [], current.runId).map((p) => (
+                <Stack key={p.name}>
+                  <Label>{[p.agent, p.title].filter(Boolean).join(" · ")}</Label>
+                  {p.signIn ? (
+                    <>
+                      <Label>{l.signInHint}</Label>
+                      <AgentLogin environmentId={environmentId} server={p.server} />
+                    </>
+                  ) : (
+                    <>
+                      <Label>{p.body ?? ""}</Label>
+                      <Row>
+                        {(["Allow once", "Decline"] as const).map((choice) => (
+                          <Button
+                            key={choice}
+                            label={choice === "Allow once" ? l.allow : l.decline}
+                            disabled={busy}
+                            onPress={() => {
+                              setBusy(true);
+                              setError("");
+                              void runAtomCommand(
+                                registry,
+                                serverEnvironment.answerWorkflowQuestion,
+                                { environmentId, input: { runId: p.runId, name: p.name, choice } },
+                              ).then((result) => {
+                                if (result._tag !== "Success")
+                                  setError(atomCommandFailureMessage(result, m));
+                                setBusy(false);
+                              });
+                            }}
+                          />
+                        ))}
+                      </Row>
+                    </>
+                  )}
+                </Stack>
+              ))
+            : null}
           {current ? (
             canStop ? (
               <Button
@@ -620,17 +656,6 @@ function Tabs({
             ) : null
           ) : canSend && active.allowed ? (
             <>
-              {offerTools ? (
-                <>
-                  <Button
-                    label={l.useTools}
-                    tone={options.chatTools ? "primary" : "secondary"}
-                    disabled={busy}
-                    onPress={() => choose({ ...options, chatTools: !options.chatTools })}
-                  />
-                  {options.chatTools ? <Label>{l.lookup}</Label> : null}
-                </>
-              ) : null}
               {requestApp || options.webAppId || options.miniApp ? (
                 <Button
                   label={
@@ -876,6 +901,7 @@ function Reply({
             composerId={composerId}
           />
         ))}
+      {run.agentTransfer ? <Label>{agentTransferNotice(m, run.agentTransfer)}</Label> : null}
       {run.detail && run.status === "completed" ? <Label>{run.detail}</Label> : null}
       <Button
         label={m(msg("Details"))}
@@ -945,18 +971,19 @@ function AccessPanel({
     [busy, pending] = useState(false);
   const [doc, edit] = useState({ kind: "board" as MiniApp, body: "", revision: 0 });
   const allowed = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
-  const load = async (scope: string) => {
+  const load = async (input: ExtensionRequest = { action: "listChatTools" }) => {
     if (busy || !allowed) return;
     pending(true);
     fail("");
     const result = await runAtomCommand(registry, serverEnvironment.extensions, {
       environmentId,
-      input: agentToolRequest(scope),
+      input,
     });
     pending(false);
     if (result._tag === "Success") {
       loaded(result.value);
       open("tools");
+      return true;
     } else fail(atomCommandFailureMessage(result, m));
   };
   const submit = async (
@@ -976,10 +1003,7 @@ function AccessPanel({
       fail("");
     }
   };
-  const scope = library?.mcp?.project ?? "";
-  const rows = library ? agentToolList({ ...selectedTab, projectId: scope }, library) : [],
-    keys = rows.map((r) => r.key),
-    included = access.tools[scope] ?? (scope ? undefined : []);
+  const rows = agentConnectorChoices(access, library);
   const attach = (append: boolean) => {
     choose({ fresh: !!options.fresh, miniApp: doc.kind, append, appRevision: doc.revision });
     open(null);
@@ -1053,51 +1077,34 @@ function AccessPanel({
             </Row>
           </Stack>
         ))}
-        <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load("")} />
-        {view === "tools" && library && (!scope || scope === work?.id) && allowed ? (
+        <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load()} />
+        {view === "tools" && library && allowed ? (
           <>
-            <Row>
+            <Label>{l.automaticHint}</Label>
+            {access.disabledConnectors?.length ? (
               <Button
-                label={l.personal}
-                tone={!scope ? "primary" : "secondary"}
-                disabled={busy}
-                onPress={() => void load("")}
+                label={l.resetTools}
+                onPress={() => set({ ...access, disabledConnectors: [] })}
               />
-              {work ? (
-                <Button
-                  label={work.title}
-                  tone={scope ? "primary" : "secondary"}
-                  disabled={busy}
-                  onPress={() => void load(work.id)}
-                />
-              ) : null}
-            </Row>
-            <Label>{scope ? l.hint : l.personalHint}</Label>
-            {scope ? (
+            ) : null}
+            {rows.map((c) => (
               <Button
-                tone={!included ? "primary" : "secondary"}
-                label={l.inherit}
-                onPress={() => set(agentTools(access, scope, included ? null : keys))}
+                key={c.id}
+                tone={c.included ? "primary" : "secondary"}
+                label={(c.included ? "✓ " : "") + c.title}
+                onPress={() => set(c.toggle())}
               />
-            ) : (
-              <>
-                {included?.length ? (
-                  <Button label={l.clearTools} onPress={() => set(agentTools(access, "", null))} />
-                ) : null}
-                {!rows.length ? <Label>{l.toolEmpty}</Label> : null}
-              </>
-            )}
-            {rows.map((r) => (
-              <Stack key={r.key}>
-                <Button
-                  label={r.name}
-                  tone={(included ?? keys).includes(r.key) ? "primary" : "secondary"}
-                  onPress={() =>
-                    set(agentTools(access, scope, toggleAgentKey(included ?? keys, r.key)))
-                  }
-                />
-                <Label>{r.info}</Label>
-              </Stack>
+            ))}
+            {!rows.length ? <Label>{l.toolEmpty}</Label> : null}
+            <Label>{l.manageTools}</Label>
+            {(library.connectors ?? []).map((c) => (
+              <MobileConnector
+                key={c.digest + String(c.enabled)}
+                service={c}
+                busy={busy}
+                environmentId={environmentId}
+                load={load}
+              />
             ))}
           </>
         ) : null}
@@ -1472,5 +1479,109 @@ function TabDragHandle({ onDrag }: { onDrag: (dy: number, ended: boolean) => voi
     >
       <Icon name="line.3.horizontal" size={20} color={theme.muted} />
     </View>
+  );
+}
+
+function AgentLogin({ environmentId, server }: { environmentId: EnvironmentId; server: string }) {
+  const l = agentAccessLabels(useMessages());
+  return (
+    <Button
+      label={l.signIn}
+      onPress={() => {
+        openMcpSignInSheet({ environmentId, target: { gateway: true, server } });
+      }}
+    />
+  );
+}
+function MobileConnector({
+  environmentId,
+  service,
+  busy,
+  load,
+}: {
+  environmentId: EnvironmentId;
+  service: BuiltinConnector;
+  busy: boolean;
+  load: (input?: ExtensionRequest) => Promise<boolean | undefined>;
+}) {
+  const m = useMessages();
+  const l = connectorLabels(m);
+  const [review, show] = useState(false);
+  const [client, id] = useState("");
+  const [secret, setSecret] = useState("");
+  const [error, fail] = useState("");
+  const [pending, wait] = useState(false);
+  const registry = appAtomRegistry;
+  const google = !service.enabled && service.auth === "google";
+  const close = () => {
+    show(false);
+    id("");
+    setSecret("");
+    fail("");
+  };
+  const change = async () => {
+    wait(true);
+    if (service.enabled && !service.needsSignIn && service.auth !== "none") {
+      const r = await runAtomCommand(registry, serverEnvironment.mcpGatewaySignOut, {
+        environmentId,
+        input: { server: service.server },
+      });
+      if (r._tag !== "Success") {
+        fail(atomCommandFailureMessage(r, m));
+        return;
+      }
+    }
+    if (await load(connectorRequest(service, client, secret))) close();
+  };
+  const action = service.enabled ? l.disconnect : l.connect;
+  return (
+    <Stack>
+      <Label>
+        {service.title +
+          " · " +
+          (service.enabled ? (service.needsSignIn ? l.required : l.ready) : l.off)}
+      </Label>
+      <Label>{l.explain(service)}</Label>
+      {review ? (
+        <>
+          <Label>{service.enabled ? l.remove : l.review}</Label>
+          <Label>{service.endpoint}</Label>
+          {google ? (
+            <>
+              <Label>{l.google}</Label>
+              <Field text={client} change={id} placeholder={l.id} multiline={false} />
+              <Button
+                label={l.secret + (secret ? " ✓" : "")}
+                onPress={() =>
+                  void promptSecret({
+                    title: l.secret,
+                    placeholder: l.secret,
+                    confirmText: m(msg("Save")),
+                  }).then((v) => {
+                    if (v !== null && v !== undefined) setSecret(v);
+                  })
+                }
+              />
+            </>
+          ) : null}
+          {error ? <Label>{error}</Label> : null}
+          <Row>
+            <Button disabled={pending || busy} label={m(msg("Cancel"))} onPress={close} />
+            <Button
+              disabled={pending || busy || (google && !client.trim())}
+              label={action}
+              onPress={() => void change().finally(() => wait(false))}
+            />
+          </Row>
+        </>
+      ) : (
+        <Row>
+          {service.needsSignIn ? (
+            <AgentLogin environmentId={environmentId} server={service.server} />
+          ) : null}
+          <Button label={action} disabled={busy} onPress={() => show(true)} />
+        </Row>
+      )}
+    </Stack>
   );
 }

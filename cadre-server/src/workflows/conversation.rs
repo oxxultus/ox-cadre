@@ -14,7 +14,7 @@ pub(super) fn kind(name: &str) -> Option<bool> {
     None
 }
 
-fn name_key(title: &str) -> String {
+pub(super) fn name_key(title: &str) -> String {
     icu_normalizer::ComposingNormalizer::new_nfkc()
         .normalize(title)
         .split_whitespace()
@@ -120,7 +120,10 @@ pub(super) fn prepare(
         } else if old["run"]["version"] != version || old["profiles"] != *profiles {
             break;
         }
-        if old["chatTools"] == true {
+        if old["forwardOnly"] == true
+            || old["chatTools"] == true
+            || (input["projectTask"] == true && old["roomChat"] == true)
+        {
             if old["fresh"] == true {
                 break;
             }

@@ -212,6 +212,7 @@ pub(crate) enum Origin<'a> {
     Delegate(&'a Value),
     Completion(&'a Value),
     LaunchNotice(&'a Value),
+    AgentForward(&'a Value),
     Continuation,
     Recovery(&'a Value),
     PullRequest(&'a crate::git::watch::Change),

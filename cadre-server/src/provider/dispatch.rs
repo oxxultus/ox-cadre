@@ -97,6 +97,17 @@ pub(crate) fn dispatch_watch(
     )
 }
 
+pub(crate) fn dispatch_forward(app: App, input: Value, scope: &Value) -> Result<Value> {
+    dispatch_inner(
+        app,
+        input,
+        false,
+        None,
+        None,
+        Some(turn::Origin::AgentForward(scope)),
+    )
+}
+
 pub(crate) fn dispatch_workflow(app: App, input: Value, meta: &Value) -> Result<Value> {
     dispatch_inner(
         app,
@@ -246,6 +257,7 @@ fn dispatch_inner(
             .commit_thread(id, after.is_none().then_some(&input), |tx, now| {
                 match origin {
                     Some(turn::Origin::Mcp(caller)) => caller.validate(&app, tx, id, launch)?,
+                    Some(turn::Origin::AgentForward(scope))=>crate::workflows::forward::validate(tx,scope,id)?,
                     Some(turn::Origin::LaunchNotice(notice))=>{
                         let t=detail::thread(tx,id)?;
                         ensure!(t["archivedAt"].is_null() && t["deletedAt"].is_null() && t["settledOverride"]!="settled"

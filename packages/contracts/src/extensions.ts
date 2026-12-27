@@ -9,6 +9,7 @@ export const ExtensionRequest = Schema.Struct({
     "list",
     "listMcp",
     "listChatTools",
+    "configureConnector",
     "assignMcp",
     "setProjectAgents",
     "setToolAgents",
@@ -24,6 +25,8 @@ export const ExtensionRequest = Schema.Struct({
     "remove",
   ]),
   source: optional,
+  clientId: optional,
+  clientSecret: optional,
   installKind: Schema.optionalKey(Schema.Literals(["skill", "plugin"])),
   revision: optional,
   linked: flag,
@@ -108,7 +111,22 @@ const ToolServer = Schema.Struct({
     Schema.Literals(["setup", "conflict", "disabled", "unavailable", "unsupported", "missing"]),
   ),
 });
+const BuiltinConnector = Schema.Struct({
+  id: text,
+  server: text,
+  digest: text,
+  title: text,
+  version: Schema.Number,
+  endpoint: text,
+  auth: Schema.Literals(["none", "google", "oauth"]),
+  policy: text,
+  description: text,
+  enabled: Schema.Boolean,
+  needsSignIn: Schema.Boolean,
+});
+export type BuiltinConnector = typeof BuiltinConnector.Type;
 export const ExtensionReply = Schema.Struct({
+  connectors: Schema.optionalKey(Schema.Array(BuiltinConnector)),
   source: optional,
   mcp: Schema.optionalKey(
     Schema.Struct({

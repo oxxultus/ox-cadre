@@ -27,6 +27,8 @@ pub(super) struct OAuth {
     scopes: Vec<String>,
     #[serde(skip)]
     state: Mutex<State>,
+    #[serde(skip)]
+    pub(super) signed_in: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -251,6 +253,7 @@ impl OAuth {
         let result = json!({"signedInAt":now()});
         self.persist(&grant)?;
         state.grant = Some(grant);
+        self.signed_in.notify_waiters();
         Ok(result)
     }
 }
