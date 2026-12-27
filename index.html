@@ -32,7 +32,7 @@
       <div class="wrap hero">
         <div class="intro">
           <a class="edition" href="#release"
-            ><b>0.1.71</b> 에이전트와 단톡방 <span aria-hidden="true">→</span></a
+            ><b>0.1.72</b> 대화 중 권한 변경 <span aria-hidden="true">→</span></a
           >
           <h1>한 프로젝트에서 <br />여러 에이전트와<br /><em>함께 개발하세요.</em></h1>
           <p>
@@ -142,29 +142,29 @@
       <section id="release" class="wrap row">
         <div>
           <p class="eyebrow">RELEASE NOTES</p>
-          <h2>Cadre 0.1.71</h2>
-          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.71"
+          <h2>Cadre 0.1.72</h2>
+          <a class="detail" href="https://github.com/oxxultus/ox-cadre/releases/tag/v0.1.72"
             >릴리스 노트와 체크섬 ↗</a
           >
         </div>
         <div class="copy">
-          <h3>프로젝트에 맞는 에이전트를 만들어 보세요</h3>
+          <h3>대화 중 권한을 바로 바꿀 수 있습니다</h3>
           <p>
-            사이드바의 <strong>에이전트 → 새 에이전트</strong>에서 이름과 역할을 정하고, 연결된
-            프로바이더의 모델과 지원하는 추론 수준을 선택하세요. 개인 탭에서는 해당 에이전트와
-            대화할 수 있습니다.
-          </p>
-          <h3>여러 모델이 순서대로 답하는 단톡방</h3>
-          <p>
-            답변할 순서대로 2~6명을 선택하고 한 바퀴 또는 두 바퀴를 지정하세요. 단톡방의 메시지와
-            앞선 답변은 참여한 모델에 전달됩니다. 각 답변은 별도의 모델 호출이며 계정별로 사용량이
+            Codex와 Mac에 연결한 Antigravity에서 권한을 바꾸면 새 설정이 바로 적용됩니다. 답변이
+            시작된 뒤라면 현재 실행을 중단하고 같은 대화에서 이어갑니다. 이때 모델 사용량이 추가로
             발생할 수 있습니다.
           </p>
-          <h3>전체 액세스 대화에서 프로바이더 전환</h3>
+          <h3>Antigravity에서 검토 요청, 자동, 터보 선택</h3>
           <p>
-            진행 중인 응답이 끝난 뒤 Antigravity처럼 감독 모드로 연결한 프로바이더를 선택하면
-            Cadre가 해당 대화를 감독 모드로 전환합니다. 원래 모델로 돌아와도 권한은 자동으로
-            높아지지 않습니다.
+            Codex에서 Antigravity로 바꾸면 감독은 검토 요청으로, 전체 액세스는 터보로 이어집니다.
+            터보는 샌드박스 없이 명령을 실행하므로 신뢰하는 작업에만 사용하세요. 새 프로바이더가
+            선택한 권한을 지원하지 않으면 감독으로 낮아집니다.
+          </p>
+          <h3>메시지 전송과 작업 재개</h3>
+          <p>
+            권한을 바꾸면 전송과 방향 조정이 막히던 문제를 해결했습니다. 모델을 바꾼 뒤에도 중단된
+            작업을 이어갈 수 있습니다. 사이드바에서 워크플로, 풀 리퀘스트와 이슈를 열려면 도구
+            아래의 더 보기를 선택하세요.
           </p>
         </div>
       </section>
