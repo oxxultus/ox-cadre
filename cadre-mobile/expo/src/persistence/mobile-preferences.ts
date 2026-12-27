@@ -198,6 +198,7 @@ export interface Preferences {
   readonly labsWarningAccepted?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
+  readonly agentTabOrders?: Readonly<Record<string, readonly string[]>>;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
   readonly modelFavorites?: ReadonlyArray<{
@@ -257,6 +258,7 @@ export class MobilePreferencesStore extends Context.Service<
   }
 >()("@t3tools/mobile/persistence/mobile-preferences/MobilePreferencesStore") {}
 
+const isAgentTabOrders = Schema.is(Schema.Record(Schema.String, Schema.Array(Schema.String)));
 const isReadAloudSettings = Schema.is(ReadAloudSettings);
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
@@ -310,6 +312,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
+    agentTabOrders?: Preferences["agentTabOrders"];
     workingShelfEnabled?: boolean;
     labsWarningAccepted?: boolean;
     useLastProjectForNewThreads?: boolean;
@@ -328,6 +331,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
   } = {};
 
+  if (isAgentTabOrders(parsed.agentTabOrders)) preferences.agentTabOrders = parsed.agentTabOrders;
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {

@@ -140,6 +140,7 @@ describe("decodePreferences", () => {
       resizeImageAttachments: false,
       openThreadsAtLastUserMessage: true,
       workflowQuestionKind: "approval",
+      agentTabOrders: { project: ["second", "first"] },
       usageLimitsShowUsed: true,
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);

@@ -1,4 +1,4 @@
-import { HStack, Image, Spacer, Text, VStack, ZStack } from "@expo/ui/swift-ui";
+import { HStack, Image, Link, Spacer, Text, VStack, ZStack } from "@expo/ui/swift-ui";
 import type { ComponentProps } from "react";
 import {
   accessibilityElement,
@@ -11,6 +11,7 @@ import {
   lineLimit,
   minimumScaleFactor,
   padding,
+  privacySensitive,
   resizable,
   widgetURL,
 } from "@expo/ui/swift-ui/modifiers";
@@ -68,6 +69,7 @@ export interface AgentActivityProps {
   readonly title: string;
   readonly subtitle: string;
   readonly activeCount: number;
+  readonly attentionCount?: number;
   readonly updatedAt: string;
   readonly activities: ReadonlyArray<AgentActivityRowProps>;
 }
@@ -139,6 +141,7 @@ function AgentActivity(
     (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
   );
   const attentionRow = attentionRows[0];
+  const attentionCount = environment.isStale ? 0 : (props.attentionCount ?? attentionRows.length);
   const failedRow = activities.find((row) => row.phase === "failed");
   const heroRow = attentionRow ?? failedRow ?? row0;
   const tint = phaseTint(heroRow?.phase);
@@ -162,9 +165,9 @@ function AgentActivity(
       : (text?.activeAgents[String(props.activeCount)] ??
         `${props.activeCount} active ${agentWord}`);
   const attentionSuffix =
-    attentionRows.length > 0
-      ? (text?.needAttention[String(attentionRows.length)] ??
-        `${attentionRows.length} need${attentionRows.length === 1 ? "s" : ""} attention`)
+    attentionCount > 0
+      ? (text?.needAttention[String(attentionCount)] ??
+        `${attentionCount} need${attentionCount === 1 ? "s" : ""} attention`)
       : "";
   const activeLabel = allDone
     ? doneLabel
@@ -175,11 +178,11 @@ function AgentActivity(
   const summary = attentionSuffix || activeLabel;
 
   // Widget taps target the containing app, so its production scheme is safe in every build.
-  const deepLinkRow = attentionRow ?? row0;
-  const deepLink =
-    deepLinkRow && deepLinkRow.deepLink.startsWith("/") && !deepLinkRow.deepLink.startsWith("//")
-      ? `cadre://${deepLinkRow.deepLink.slice(1)}`
+  const threadURL = (row: AgentActivityRowProps | undefined) =>
+    row && /^\/threads\/[^/?#]+\/[^/?#]+$/.test(row.deepLink)
+      ? `cadre://${row.deepLink.slice(1)}`
       : null;
+  const deepLink = threadURL(attentionRow ?? row0);
   const linkModifiers = deepLink ? [widgetURL(deepLink)] : [];
 
   type SFName = NonNullable<ComponentProps<typeof Image>["systemName"]>;
@@ -219,33 +222,45 @@ function AgentActivity(
     </HStack>
   );
 
-  const renderCompactRow = (row: AgentActivityRowProps) => (
-    <HStack spacing={7} alignment="center">
-      <Text
-        modifiers={[
-          font({ weight: "semibold", size: 13 }),
-          foregroundStyle(primaryForeground),
-          lineLimit(1),
-        ]}
-      >
-        {row.threadTitle}
-      </Text>
-      {/* Bare texts share shrinkage proportionally; project frames or layoutPriority would prevent balanced truncation. */}
-      <Text modifiers={[font({ size: 11 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
-        {row.projectTitle}
-      </Text>
-      <Spacer minLength={8} />
-      <Text
-        modifiers={[
-          font({ weight: "semibold", size: 11 }),
-          foregroundStyle(phaseTint(row.phase)),
-          layoutPriority(1),
-        ]}
-      >
-        {row.status}
-      </Text>
-    </HStack>
-  );
+  const renderCompactRow = (row: AgentActivityRowProps) => {
+    const destination = threadURL(row);
+    const content = (
+      <HStack spacing={7} alignment="center">
+        <Text
+          modifiers={[
+            font({ weight: "semibold", size: 13 }),
+            foregroundStyle(primaryForeground),
+            lineLimit(1),
+            privacySensitive(),
+          ]}
+        >
+          {row.threadTitle}
+        </Text>
+        {/* Bare texts share shrinkage proportionally; project frames or layoutPriority would prevent balanced truncation. */}
+        <Text
+          modifiers={[
+            font({ size: 11 }),
+            foregroundStyle(secondaryForeground),
+            lineLimit(1),
+            privacySensitive(),
+          ]}
+        >
+          {row.projectTitle}
+        </Text>
+        <Spacer minLength={8} />
+        <Text
+          modifiers={[
+            font({ weight: "semibold", size: 11 }),
+            foregroundStyle(phaseTint(row.phase)),
+            layoutPriority(1),
+          ]}
+        >
+          {row.status}
+        </Text>
+      </HStack>
+    );
+    return destination ? <Link destination={destination}>{content}</Link> : content;
+  };
 
   // Image views only honor `resizable` directly (frame/foregroundStyle are
   // dropped), so we size it via a container frame the resizable image fills and
@@ -312,7 +327,7 @@ function AgentActivity(
       </VStack>
     ),
     bannerSmall: (
-      <VStack alignment="leading" spacing={5} modifiers={[padding({ all: 10 })]}>
+      <VStack alignment="leading" spacing={5} modifiers={[padding({ all: 10 }), ...linkModifiers]}>
         <HStack spacing={7} alignment="center">
           {renderLogo(14, primaryForeground)}
           <Text
@@ -322,7 +337,7 @@ function AgentActivity(
               lineLimit(1),
             ]}
           >
-            {attentionRows.length > 0 ? summary : activeLabel}
+            {attentionCount > 0 ? summary : activeLabel}
           </Text>
           <Spacer minLength={6} />
         </HStack>
@@ -333,6 +348,7 @@ function AgentActivity(
                 font({ weight: "semibold", size: 12 }),
                 foregroundStyle(primaryForeground),
                 lineLimit(1),
+                privacySensitive(),
               ]}
             >
               {row0.threadTitle}

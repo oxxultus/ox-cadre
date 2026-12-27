@@ -22,6 +22,12 @@ class T3AgentNotificationsModule : Module() {
       }
     }
 
+    AsyncFunction("syncActivity") { scheme: String, data: Map<String, String>?, lifetimeMs: Double ->
+      appContext.reactContext?.let {
+        AgentNotifications.syncActivity(it, scheme, data, lifetimeMs.toLong())
+      }
+    }
+
     Function("clear") {
       appContext.reactContext?.let { AgentNotifications.clear(it) }
     }

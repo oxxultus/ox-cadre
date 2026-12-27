@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -48,11 +47,7 @@ import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { randomUUID, t3Platform } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
-import {
-  armLiveActivityForThread,
-  isCurrentQueuedRunEdit,
-  useQueuedRunEdit,
-} from "../../state/threadRun.ts";
+import { isCurrentQueuedRunEdit, useQueuedRunEdit } from "../../state/threadRun.ts";
 import {
   environmentThreadDetails,
   environmentThreadShells,
@@ -248,8 +243,6 @@ export async function startSideChat(
       };
     }
     unconfirmedForks.clear(input.source, commandId, turnKey);
-    if (threadRuntimeIsActive(readShell(targetThreadId)?.runtime))
-      armLiveActivityForThread(targetRef);
     return { _tag: "Started", ref: targetRef };
   }
   // Stored before sending so an app restart while the fork is in flight still resends it.
@@ -373,7 +366,6 @@ export async function startSideChat(
     };
   }
   unconfirmedForks.clear(input.source, turnId, turnKey);
-  armLiveActivityForThread(targetRef);
   return { _tag: "Started", ref: targetRef };
 }
 

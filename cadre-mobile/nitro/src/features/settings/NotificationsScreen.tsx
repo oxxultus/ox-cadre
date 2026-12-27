@@ -178,10 +178,6 @@ export function NotificationsScreen() {
 
   const onLiveActivitiesChange = async (enabled: boolean) => {
     if (liveActivityWriteInFlight.current) return;
-    if (enabled && !isSignedIn) {
-      await promptSignInForLiveActivities();
-      return;
-    }
 
     liveActivityWriteInFlight.current = true;
     setLiveActivityUpdating(true);
@@ -205,7 +201,11 @@ export function NotificationsScreen() {
         }
       }
 
-      const clerkToken = isSignedIn ? await readPushSessionClerkToken() : null;
+      if (!isSignedIn) {
+        await savePreferences({ liveActivitiesEnabled: enabled });
+        return;
+      }
+      const clerkToken = await readPushSessionClerkToken();
       if (enabled && !clerkToken) {
         await promptSignInForLiveActivities();
         return;
@@ -274,53 +274,65 @@ export function NotificationsScreen() {
   };
 
   const notificationsReady = registration.status === "registered" && registration.withPushToken;
-  const deviceRegistered = registration.status === "registered";
   const liveActivityTitle = isAndroid
     ? supportsAndroidLiveUpdateSettings
       ? m(msg("Agent Live Updates"))
       : m(msg("Ongoing Agent Activity"))
     : m(msg("Live Activity Updates"));
-  const liveActivityDescription = isAndroid
-    ? m(msg("Show running agents and pending approvals in an ongoing notification"))
-    : m(msg("Show running agents and pending approvals on the Lock Screen and Dynamic Island"));
+  const liveActivityDescription = notificationsReady
+    ? isAndroid
+      ? m(msg("Show running agents and pending approvals in an ongoing notification"))
+      : m(msg("Show running agents and pending approvals on the Lock Screen and Dynamic Island"))
+    : m(
+        msg(
+          "See running tasks, questions and approvals. Without push delivery, updates pause when the app is suspended.",
+        ),
+      );
   const liveActivityChecked =
-    !accountLoaded || !preferencesLoaded
+    (connectConfigured && !accountLoaded) ||
+    !preferencesLoaded ||
+    (isAndroid && permission === "checking")
       ? null
-      : isSignedIn &&
-        (preferences.liveActivitiesEnabled || liveActivityUpdating) &&
-        deviceRegistered;
+      : preferences.liveActivitiesEnabled && (!isAndroid || permission === "granted");
 
   return (
     <SettingsPage>
       <GroupedSection title={m(msg("Agent activity"))}>
-        <ToggleRow
-          title={m(msg("Device Notifications"))}
-          description={m(
-            msg("Approvals, questions and finished work, from every environment on your account"),
-          )}
-          value={permission === "checking" ? null : permission === "granted" && notificationsReady}
-          disabled={!connectConfigured || !accountLoaded || requesting}
-          onChange={onNotificationsChange}
-        />
-        <ToggleRow
-          title={m(msg("Only when a thread needs you"))}
-          description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
-          value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
-          disabled={savingOnlyWhenNeeded}
-          onChange={(value) => void onOnlyWhenNeededChange(value)}
-        />
+        {connectConfigured ? (
+          <>
+            <ToggleRow
+              title={m(msg("Device Notifications"))}
+              description={m(
+                msg(
+                  "Approvals, questions and finished work, from every environment on your account",
+                ),
+              )}
+              value={
+                permission === "checking" ? null : permission === "granted" && notificationsReady
+              }
+              disabled={!connectConfigured || !accountLoaded || requesting}
+              onChange={onNotificationsChange}
+            />
+            <ToggleRow
+              title={m(msg("Only when a thread needs you"))}
+              description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
+              value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
+              disabled={savingOnlyWhenNeeded}
+              onChange={(value) => void onOnlyWhenNeededChange(value)}
+            />
+          </>
+        ) : null}
         <ToggleRow
           title={liveActivityTitle}
           description={liveActivityDescription}
           value={liveActivityChecked}
           disabled={
-            !connectConfigured || !accountLoaded || !preferencesLoaded || liveActivityUpdating
+            (connectConfigured && !accountLoaded) || !preferencesLoaded || liveActivityUpdating
           }
           onChange={(value) => void onLiveActivitiesChange(value)}
         />
-        {/* The switch reads off until this device registers, so it cannot turn a saved preference off. */}
-        {(!isSignedIn || !deviceRegistered) &&
-        accountLoaded &&
+        {isAndroid &&
+        permission === "denied" &&
         preferencesLoaded &&
         preferences.liveActivitiesEnabled ? (
           <ActionRow
@@ -347,7 +359,7 @@ export function NotificationsScreen() {
           />
         ) : null}
       </GroupedSection>
-      {!isSignedIn && accountLoaded ? (
+      {connectConfigured && !isSignedIn && accountLoaded ? (
         <Note>
           {m(
             msg`Sign in to ${{ product: "Cadre Connect" }} to receive notifications on this device.`,

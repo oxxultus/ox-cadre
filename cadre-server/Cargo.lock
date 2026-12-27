@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "cadre-server"
-version = "0.1.73"
+version = "0.1.74"
 dependencies = [
  "anyhow",
  "axum",
@@ -364,6 +364,7 @@ dependencies = [
  "futures-util",
  "hmac",
  "iana-time-zone",
+ "icu_normalizer",
  "ignore",
  "jiff 0.2.46",
  "jsonschema",
@@ -1189,6 +1190,7 @@ dependencies = [
  "icu_properties",
  "icu_provider",
  "smallvec",
+ "utf8_iter",
  "zerovec",
 ]
 

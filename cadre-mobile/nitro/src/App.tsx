@@ -20,6 +20,7 @@ import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
 import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
+import { AgentActivityCoordinator } from "./features/notifications/AgentActivityCoordinator.tsx";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
@@ -192,6 +193,7 @@ export function App() {
 
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
+      <AgentActivityCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <WidgetSyncCoordinator />
       <NavigationContainer

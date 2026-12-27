@@ -4,6 +4,8 @@ mod definition;
 mod engine;
 mod history;
 mod hooks;
+mod web_apps;
+pub(crate) use web_apps::agent_action;
 
 use crate::{App, auth::Permissions, command::required, rpc::ServiceReply};
 use anyhow::{Context, Result, bail, ensure};
@@ -147,7 +149,12 @@ fn permissions(access: Permissions, tag: &str) -> Result<(), Value> {
         {
             Err(denied("orchestration:operate"))
         }
-        "workflows.getDefinition" if !access.file_read => Err(denied("filesystem:read")),
+        "workflows.changeWebApp" if !access.terminal_operate => Err(denied("terminal:operate")),
+        "workflows.webApps" | "workflows.changeWebApp" | "workflows.getDefinition"
+            if !access.file_read =>
+        {
+            Err(denied("filesystem:read"))
+        }
         _ => Ok(()),
     }
 }
@@ -170,12 +177,18 @@ pub async fn call(
             if !access.file_read {return Err(denied("filesystem:read"))}
             if input["input"]["append"]==true && !access.terminal_operate {return Err(denied("terminal:operate"))}
         }
-        invoke(&app,current,&tag,&input)
+        invoke(&app,current,&tag,&input, access.file_read && access.terminal_operate)
             .map_err(|err|json!({"_tag":"WorkflowRequestError","message":err.to_string()}))
     }).await.map_err(|_|denied("orchestration:operate"))?
 }
 
-fn invoke(app: &App, current: Uuid, tag: &str, input: &Value) -> Result<ServiceReply> {
+fn invoke(
+    app: &App,
+    current: Uuid,
+    tag: &str,
+    input: &Value,
+    web_access: bool,
+) -> Result<ServiceReply> {
     let mut streams = app.workflows.lock()?;
     if tag == "workflows.counts" {
         let value = if app.store.can_edit() {
@@ -204,6 +217,12 @@ fn invoke(app: &App, current: Uuid, tag: &str, input: &Value) -> Result<ServiceR
     }
     let db = app.store.connection()?;
     let res = match tag {
+        "workflows.webApps" => web_apps::library(&db, input)?,
+        "workflows.changeWebApp" => {
+            let result = web_apps::change(&db, input)?;
+            streams.publish(&db)?;
+            result
+        }
         "workflows.getDefinition" => definition::files(&db, true)?,
         "workflows.get" => history::get(&db, required(input, "runId")?)?,
         "workflows.about" => history::about(&db, input)?,
@@ -212,7 +231,13 @@ fn invoke(app: &App, current: Uuid, tag: &str, input: &Value) -> Result<ServiceR
             let name = required(input, "name")?;
             let req = required(input, "requestId")?;
             ensure!(definition::valid_id(req), "Invalid request ID");
-            let id = engine::create(&db, name, &input["input"], &format!("manual:{name}:{req}"))?;
+            let id = engine::start_manual(
+                &db,
+                name,
+                &input["input"],
+                &format!("manual:{name}:{req}"),
+                web_access,
+            )?;
             streams.changed(&db)?;
             json!({"runId":id})
         }
@@ -348,9 +373,14 @@ mod tests {
         let room = format!("cadre-room-{}", Uuid::new_v4());
         let other = format!("cadre-agent-{}", Uuid::new_v4());
         let save = |name: &str, steps: Value| {
+            let title = if steps.as_array().unwrap().len() == 1 {
+                steps[0]["name"].clone()
+            } else {
+                json!("Agents")
+            };
             definition::change(
                 &db,
-                &json!({"name":name,"source":json!({"title":"Agents","projectId":"p","steps":steps}).to_string()}),
+                &json!({"name":name,"source":json!({"title":title,"projectId":"p","steps":steps}).to_string()}),
                 false,
             )
         };
@@ -368,8 +398,10 @@ mod tests {
         a["id"] = json!(format!("cadre-agent-{}", Uuid::new_v4()));
         b["id"] = json!(format!("cadre-agent-{}", Uuid::new_v4()));
         save(a["id"].as_str().unwrap(), json!([a]))?;
+        let va = definition::revision(&db)?;
         b["after"] = json!([]);
         save(b["id"].as_str().unwrap(), json!([b]))?;
+        let vb = definition::revision(&db)?;
         b["after"] = json!([a["id"]]);
         save(&room, json!([a, b]))?;
         let v = definition::revision(&db)?;
@@ -386,9 +418,68 @@ mod tests {
         state["run"]["status"] = json!("completed");
         state["steps"] = json!([{"name":"Beta","result":"room only","status":"completed"}]);
         engine::save(&db, &mut state)?;
+        let routed = |name: &str, key: &str, input: Value| -> Result<Value> {
+            let id = engine::create(&db, name, &input, key)?;
+            let mut state = engine::load(&db, &id)?;
+            state["run"]["status"] = json!("cancelled");
+            engine::save(&db, &mut state)?;
+            Ok(state)
+        };
+        let parallel = routed(
+            &room,
+            "parallel",
+            json!({"message":"both","version":v,"rounds":2,"parallel":true}),
+        )?;
+        let nodes = &parallel["definition"]["steps"];
+        assert_eq!(nodes[1]["after"], json!([]));
+        assert_eq!(nodes[2]["after"], json!([a["id"], b["id"]]));
+        assert_eq!(nodes[2]["after"], nodes[3]["after"]);
+        let single = routed(
+            &room,
+            "one",
+            json!({"message":"one","version":v,"recipientId":b["id"]}),
+        )?;
+        assert_eq!(single["definition"]["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(single["speakers"][0]["name"], b["id"]);
+        assert!(
+            routed(
+                &room,
+                "invalid",
+                json!({"message":"no","version":v,"recipientId":other})
+            )
+            .is_err()
+        );
+        let ask = |id: &Value, v: i64| {
+            routed(
+                a["id"].as_str().unwrap(),
+                "ask",
+                json!({"message":"check","version":va,"askAgentId":id,"askAgentVersion":v}),
+            )
+        };
+        assert!(ask(&a["id"], va).is_err());
+        assert!(ask(&b["id"], vb + 1).is_err());
+        let handoff = ask(&b["id"], vb)?;
+        assert_eq!(handoff["speakers"][1]["name"], b["id"]);
+        assert_eq!(handoff["speakers"][2]["name"], a["id"]);
+        assert_eq!(
+            handoff["definition"]["steps"][2]["after"],
+            json!([a["id"], "requested-agent"])
+        );
         let next = engine::load(&db, &send(&room, v, "next", 1)?)?;
         assert_eq!(next["input"][0][1]["reply"], "room only");
-        save(&other, json!([a]))?;
+        let mut third = a.clone();
+        third["name"] = json!("ＡLPHA");
+        assert!(
+            save(&other, json!([third]))
+                .unwrap_err()
+                .to_string()
+                .contains("Name already in use")
+        );
+        third["name"] = json!("검토 담당");
+        save(&other, json!([third]))?;
+        assert!(conversation::check_name(&db, &room, "  검토  담당 ").is_err());
+        third["name"] = json!("beta");
+        assert!(save(&other, json!([third])).is_err());
         let v2 = definition::revision(&db)?;
         let isolated = engine::load(&db, &send(&other, v2, "separate", 1)?)?;
         assert_eq!(isolated["input"], json!([]));

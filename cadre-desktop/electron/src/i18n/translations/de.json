@@ -166,6 +166,8 @@
   "e70c04e71faf3b55": "Zoomen",
   "212f81a832f97856": "Alle nach vorne bringen",
   "b6cdad5a66a21f36": "Hilfe",
+  "9e1ef4124dded1b9": [["appName"], " läuft"],
+  "e7526290d42a763c": [["appName"], " öffnen"],
   "cfbdf75fdb0c8102": "Eigenes Frontend",
   "0471e5fc4fdd0278": "Cadre lädt dieses Frontend beim Start. Über „Ansicht“ kannst du jederzeit zurückwechseln.",
   "8186594f19285dea": "Entwicklungsserver-URL oder Build-Ordner",

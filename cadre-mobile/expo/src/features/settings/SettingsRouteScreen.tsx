@@ -247,9 +247,7 @@ function useSettingsIndexSections(connections: readonly SettingsListRow[]): Sett
       rows: [
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
-        ...(hasCloudPublicConfig()
-          ? [page("SettingsNotifications", "bell.badge", gt`Notifications`)]
-          : []),
+        page("SettingsNotifications", "bell.badge", gt`Notifications`),
         page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
         page("SettingsAbout", "info.circle", gt`Software and Updates`),
       ],

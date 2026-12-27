@@ -7,7 +7,6 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import {
   FORGET_SIDE_CHAT_ATTEMPT,
   FORGET_SIDE_CHAT_WARNING,
@@ -30,10 +29,8 @@ import { useMessages, msg, useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentServerConfigsAtom } from "../../state/server";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { waitForThreadShell } from "./threadForkNavigation";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
@@ -99,14 +96,6 @@ export function useStartSideChat() {
       commandId: CommandId.make(uuidv4()),
     };
     const targetRef = scopeThreadRef(source.environmentId, targetThreadId);
-    const armActivity = (title: string) =>
-      armAgentAwarenessLiveActivityForLocalWork({
-        environmentId: source.environmentId,
-        threadTitle: title,
-        projectTitle:
-          appAtomRegistry.get(environmentServerConfigsAtom).get(source.environmentId)?.environment
-            .label ?? "Cadre",
-      });
 
     if (reused?.messageId !== undefined) {
       const confirmed = await confirmSideChatTurn({
@@ -133,9 +122,6 @@ export function useStartSideChat() {
         return false;
       }
       unconfirmedForks.clear(source, commandId, turnKey);
-      const shell = readShell(targetThreadId);
-      if (shell && threadRuntimeIsActive(shell.runtime))
-        armActivity(message.titleSeed || shell.title);
       openLinkedThread(targetRef);
       return true;
     }
@@ -226,7 +212,6 @@ export function useStartSideChat() {
       return false;
     }
     unconfirmedForks.clear(source, turnId, turnKey);
-    armActivity(titleSeed || sideChat.title);
     openLinkedThread(targetRef);
     return true;
   };

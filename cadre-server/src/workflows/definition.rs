@@ -235,6 +235,11 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
         }
         if let Some(room) = conversation::kind(name) {
             conversation::validate(&d, room)?;
+            conversation::check_name(&tx, name, &d.title)?;
+            ensure!(
+                room || d.title == d.steps[0].name,
+                "Use the agent name for its profile"
+            );
         }
         let total:i64=tx.query_row("SELECT COALESCE(sum(length(CAST(source AS BLOB))),0) FROM cadre_flow_definitions WHERE name!=?1",[name],|r|r.get(0))?;
         ensure!(

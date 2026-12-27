@@ -487,6 +487,10 @@ describe("DesktopWindow", () => {
           yield* Ref.set(mainWindow, Option.none());
           yield* desktopWindow.dispatchMenuAction("new-thread");
           assert.equal(yield* Ref.get(createCount), 3);
+          yield* Ref.set(mainWindow, Option.none());
+          yield* desktopWindow.dispatchMenuAction("open-settings");
+          assert.equal(yield* Ref.get(createCount), 4);
+          assert.match(fakeWindow.loadURL.mock.calls.at(-1)?.[0] ?? "", /#\/settings$/);
         }).pipe(Effect.provide(layer));
       }),
   );
@@ -882,9 +886,9 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("will-navigate listener was not registered");
         }
         for (const [url, expectedPrevented] of [
-          ["t3code-dev://app/threads?id=1#latest", false],
-          ["t3code-dev://other/", true],
-          ["t3code://app/", true],
+          ["cadre-dev://app/threads?id=1#latest", false],
+          ["cadre-dev://other/", true],
+          ["cadre://app/", true],
         ] as const) {
           const preventDefault = vi.fn();
           willNavigate({ preventDefault }, url);

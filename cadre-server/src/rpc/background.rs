@@ -53,6 +53,8 @@ impl Service {
             | "workflows.counts"
             | "workflows.get"
             | "workflows.about"
+            | "workflows.webApps"
+            | "workflows.changeWebApp"
             | "workflows.getDefinition"
             | "workflows.saveDefinition"
             | "workflows.deleteDefinition"

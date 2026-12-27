@@ -1,6 +1,6 @@
 [package]
 name = "cadre-server"
-version = "0.1.73"
+version = "0.1.74"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -34,6 +34,10 @@ ring = "0.17"
 notify = "8"
 portable-pty = "0.9"
 regex = "1"
+icu_normalizer = { version = "2", default-features = false, features = [
+  "compiled_data",
+  "utf8_iter",
+] }
 unicode-segmentation = "1"
 walkdir = "2"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }

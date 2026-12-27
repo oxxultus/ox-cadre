@@ -5,6 +5,11 @@ import { Linking, Platform } from "react-native";
 interface AndroidAgentNotifications {
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
   clear(): void;
+  syncActivity?(
+    scheme: string,
+    data: Record<string, string> | null,
+    lifetimeMs: number,
+  ): Promise<void>;
   setThreadOnScreen?(path: string | null): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
@@ -36,6 +41,10 @@ export function showAndroidShowcaseAgentActivity(data: Record<string, string>): 
   if (!native?.showShowcaseActivity) return false;
   native.showShowcaseActivity(appScheme(), data);
   return true;
+}
+
+export function syncAndroidAgentActivity(data: Record<string, string> | null, lifetimeMs: number) {
+  return native?.syncActivity?.(appScheme(), data, lifetimeMs);
 }
 
 export function clearAndroidAgentNotifications(): void {

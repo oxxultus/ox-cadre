@@ -289,6 +289,7 @@ const Preferences = Schema.Struct({
   connectOnboardingOptOutAccounts: Schema.Array(Schema.String),
   /** The chosen question kind filter on the Workflows Needs-you tab. */
   workflowQuestionKind: Schema.NullOr(Schema.String),
+  agentTabOrders: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
   /** Per-environment watermark of Cadre Connect devices already noticed on this phone. */
@@ -352,6 +353,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadListSettledShelfExpanded: false,
   connectOnboardingOptOutAccounts: [],
   workflowQuestionKind: null,
+  agentTabOrders: {},
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
   microphones: [],
@@ -557,6 +559,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.connectOnboardingOptOutAccounts,
       DEFAULT_PREFERENCES.connectOnboardingOptOutAccounts,
     ),
+    agentTabOrders: fieldOr(Preferences.fields.agentTabOrders, record.agentTabOrders, {}),
     workflowQuestionKind:
       typeof record.workflowQuestionKind === "string" ? record.workflowQuestionKind : null,
     hostPressureDismissals:

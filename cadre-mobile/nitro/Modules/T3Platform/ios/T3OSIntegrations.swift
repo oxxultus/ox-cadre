@@ -236,10 +236,16 @@ final class T3LiveActivityManager: @unchecked Sendable {
     return nil
   }
 
+  @MainActor
   func start(propsJson: String, staleDateMs: Double) async -> String? {
     #if canImport(ActivityKit)
     if #available(iOS 16.2, *) {
       guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
+      // Foreground shell sync and the relay snapshot can finish in the same run loop.
+      if let current = activeIds().first {
+        await update(activityId: current, propsJson: propsJson, staleDateMs: staleDateMs)
+        return current
+      }
       dismissEnded()
       let state = LiveActivityAttributes.ContentState(name: Self.activityName, props: propsJson)
       let staleDate: Date? = staleDateMs > 0 ? Date(timeIntervalSince1970: staleDateMs / 1000.0) : nil

@@ -53,6 +53,7 @@ import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsS
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
 import { ThreadWorkspaceSheet } from "../features/thread/ThreadWorkspaceSheet.tsx";
 import { WorkflowsScreen } from "../features/workflows/WorkflowsScreen.tsx";
+import { WebMiniAppScreen } from "../features/workflows/WebMiniAppScreen.tsx";
 import { WorkflowRunScreen } from "../features/workflows/WorkflowRunScreen.tsx";
 import { WorkflowStepScreen } from "../features/workflows/WorkflowStepScreen.tsx";
 import type { MessageResolver } from "../i18n/messages.ts";
@@ -281,6 +282,11 @@ export function detailScreens(m: MessageResolver) {
         options={{
           title: m(msg({ context: "navigation tab, durable workflow runs" })`Workflows`),
         }}
+      />
+      <DetailStack.Screen
+        name="WebMiniApp"
+        component={WebMiniAppScreen}
+        options={({ route }) => ({ title: route.params.title })}
       />
       <DetailStack.Screen
         name="WorkflowRun"

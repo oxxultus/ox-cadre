@@ -90,6 +90,7 @@ struct AgentActivityPayload: Codable, Hashable, Sendable {
   var title: String?
   var subtitle: String?
   var activeCount: Int?
+  var attentionCount: Int?
   var updatedAt: String?
   var activities: [AgentActivityRow]?
 }

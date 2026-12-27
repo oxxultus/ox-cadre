@@ -166,6 +166,8 @@
   "e70c04e71faf3b55": "Zoom",
   "212f81a832f97856": "Bring All to Front",
   "b6cdad5a66a21f36": "Help",
+  "9e1ef4124dded1b9": [["appName"], " is running"],
+  "e7526290d42a763c": ["Open ", ["appName"]],
   "cfbdf75fdb0c8102": "Custom frontend",
   "0471e5fc4fdd0278": "Cadre will load this frontend at startup. Switch back anytime from View.",
   "8186594f19285dea": "Development server URL or build folder",

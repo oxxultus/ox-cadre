@@ -316,7 +316,8 @@ impl State {
                 .models
                 .iter()
                 .enumerate()
-                .map(|(i, m)| item(m, m, i == 0, true))
+                // This allowlist comes from the server. Clients rebuild custom entries from local preferences only.
+                .map(|(i, m)| item(m, m, i == 0, false))
                 .collect()
         } else if self.models.is_empty() {
             vec![item("default", "default", true, false)]

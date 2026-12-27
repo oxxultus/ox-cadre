@@ -260,6 +260,14 @@ impl Store {
             );
             CREATE INDEX IF NOT EXISTS cadre_flow_active ON cadre_flow_runs(status);
             CREATE INDEX IF NOT EXISTS cadre_flow_recent ON cadre_flow_runs(started DESC);
+            CREATE TABLE IF NOT EXISTS cadre_web_apps (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, updated_at TEXT NOT NULL,
+                workflow_run TEXT NOT NULL, revision INTEGER NOT NULL, version INTEGER NOT NULL,
+                html TEXT NOT NULL, data TEXT NOT NULL, previous_html TEXT, previous_title TEXT
+            );
+            CREATE TABLE IF NOT EXISTS cadre_web_app_writes (
+                thread_id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES cadre_web_apps(id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS cadre_mini_apps (project TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(project,kind));
             CREATE TABLE IF NOT EXISTS cadre_flow_revision (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL);
             INSERT OR IGNORE INTO cadre_flow_revision VALUES (1,0);

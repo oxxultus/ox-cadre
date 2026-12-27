@@ -223,6 +223,19 @@ pub(super) async fn call(app: App, run: &Run, name: &str, input: &Value) -> Resu
         return Ok(threads::linked(name, &env, result));
     }
     let result = match name {
+        "cadre_mini_app" => {
+            ensure!(
+                s.orchestrator && s.thread["agentProfile"].is_object(),
+                ToolError("Open an agent chat to manage mini apps.")
+            );
+            let server = s.app.clone();
+            let thread = s.run.thread.clone();
+            let turn = s.run.id.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::workflows::agent_action(&server, &thread, &turn, &args)
+            })
+            .await?
+        }
         "cadre_workflow" => {
             s.admin()?;
             ensure!(

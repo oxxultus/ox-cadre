@@ -57,15 +57,15 @@ export type AgentActivityWidgetSource =
   | { readonly kind: "loading" }
   | { readonly kind: "snapshot"; readonly aggregate: RelayAgentActivityAggregateState | null };
 
-function countTable(maxCount: number, format: (count: number) => string) {
-  return Object.fromEntries(
-    Array.from({ length: maxCount }, (_, index) => [String(index + 1), format(index + 1)]),
-  );
+function countTable(counts: number | readonly number[], format: (count: number) => string) {
+  const values =
+    typeof counts === "number" ? Array.from({ length: counts }, (_, index) => index + 1) : counts;
+  return Object.fromEntries(values.map((count) => [String(count), format(count)]));
 }
 
-/** Translated widget and Live Activity copy, with count tables up to `maxCount`. */
+/** Translated widget and Live Activity copy, with a range or just the counts needed by a Live Activity. */
 export function agentActivityText(
-  maxCount: number,
+  maxCount: number | readonly number[],
   resolve: MessageResolver = m,
 ): AgentActivityText {
   return {

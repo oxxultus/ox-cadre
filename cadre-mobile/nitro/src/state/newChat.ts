@@ -21,7 +21,6 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
 import { buildModelOptions, findModelOption } from "../features/modelPicker/modelOptions.ts";
-import { armLiveActivityForLocalWork } from "../features/notifications/pushRegistration.ts";
 import { m as mNow } from "../i18n/messages.ts";
 import { randomUUID } from "../platform/native.ts";
 import {
@@ -420,11 +419,6 @@ export async function startNewChat(input: {
     };
   }
   if (!appAtomRegistry.get(unsentNewChatsReadyAtom)) void restoreUnsentNewChats();
-  armLiveActivityForLocalWork({
-    environmentId,
-    threadTitle: title,
-    projectTitle: project.title,
-  });
   if (!isScratchProject(project, config?.scratchWorkspaceRoot)) {
     const last = readPreferences().lastThreadProject;
     if (last?.environmentId !== environmentId || last?.projectId !== project.id) {

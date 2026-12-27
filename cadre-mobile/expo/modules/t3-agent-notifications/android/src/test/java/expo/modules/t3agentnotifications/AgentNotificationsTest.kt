@@ -238,6 +238,73 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  fun localWorkWithoutRelayRetargetsOneCardAndRespectsDismissalUntilIdle() {
+    AgentNotifications.clear(context)
+    val running = mapOf(
+      "activity_phase" to "running",
+      "activity_title" to "Working",
+      "activity_path" to "/threads/dev/a"
+    )
+    fun sync(data: Map<String, String>?) =
+      AgentNotifications.syncActivity(context, "cadre-dev", data, 600000)
+
+    sync(running)
+    val first = manager.activeNotifications.single()
+    assertTrue(first.notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+    assertEquals(Notification.VISIBILITY_PRIVATE, first.notification.visibility)
+    val input = running + mapOf(
+      "activity_phase" to "waiting_for_input",
+      "activity_title" to "Needs your input",
+      "activity_path" to "/threads/other%20host/b%2Fc"
+    )
+    sync(input)
+    val next = manager.activeNotifications.single()
+    assertEquals(first.id, next.id)
+    assertEquals("Needs your input", next.notification.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals(
+      "cadre-dev://threads/other%20host/b%2Fc",
+      shadowOf(next.notification.contentIntent).savedIntent.dataString
+    )
+    sync(running + mapOf(
+      "activity_phase" to "waiting_for_approval",
+      "activity_title" to "Needs approval",
+      "activity_open" to "Needs approval",
+      "activity_input" to "Needs your input",
+      "activity_input_path" to "/threads/other%20host/b%2Fc"
+    ))
+    val actions = manager.activeNotifications.single().notification.actions
+    assertEquals("cadre-dev://threads/dev/a", shadowOf(actions[0].actionIntent).savedIntent.dataString)
+    assertEquals(
+      "cadre-dev://threads/other%20host/b%2Fc",
+      shadowOf(actions[1].actionIntent).savedIntent.dataString
+    )
+    AgentNotifications.dismiss(context)
+    sync(running)
+    assertTrue(manager.activeNotifications.isEmpty())
+    sync(null)
+    sync(running)
+    assertEquals(first.id, manager.activeNotifications.single().id)
+    sync(null)
+    assertTrue(manager.activeNotifications.isEmpty())
+  }
+
+  @Test
+  fun latePushCannotReopenFinishedLocalWorkAndNewerPushTakesOver() {
+    val now = System.currentTimeMillis()
+    val running = update("old", true) - "alert_id"
+    AgentNotifications.syncActivity(context, "cadre-dev", running, 600000)
+    AgentNotifications.syncActivity(context, "cadre-dev", null, 600000)
+    AgentNotifications.receive(context, running + ("updated_at" to (now - 1000).toString()))
+    assertTrue(manager.activeNotifications.isEmpty())
+    AgentNotifications.receive(context, running + ("updated_at" to (now + 10000).toString()))
+    assertEquals(1, manager.activeNotifications.size)
+    AgentNotifications.clear(context)
+    shadowOf(manager).setNotificationsEnabled(false)
+    AgentNotifications.syncActivity(context, "cadre-dev", running, 600000)
+    assertTrue(manager.activeNotifications.isEmpty())
+  }
+
+  @Test
   fun expandedActivityShowsFiveRowsAndUsesThePriorityThreadRoute() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     val lines =
@@ -285,7 +352,7 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     AgentNotifications.receive(context, finished)
     val card = manager.activeNotifications.single().notification
     assertEquals("Agent work failed", card.extras.getString(Notification.EXTRA_TITLE))
-    assertEquals(Build.VERSION.SDK_INT >= 36, card.flags and Notification.FLAG_ONGOING_EVENT != 0)
+    assertEquals(0, card.flags and Notification.FLAG_ONGOING_EVENT)
     assertTimeout(card, 1..15 * 60 * 1000L)
     AgentNotifications.receive(
       context,
@@ -423,22 +490,10 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
         "android.app.Notification\$BigTextStyle",
         card.extras.getString(Notification.EXTRA_TEMPLATE)
       )
-      assertEquals(
-        active || Build.VERSION.SDK_INT >= 36,
-        NotificationCompat.isRequestPromotedOngoing(card)
-      )
+      assertEquals(active, NotificationCompat.isRequestPromotedOngoing(card))
       if (!active) {
-        assertEquals(
-          if (Build.VERSION.SDK_INT < 36) {
-            null
-          } else if (phase == "failed") {
-            "Failed"
-          } else {
-            "Done"
-          },
-          card.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT)
-        )
-        assertEquals(if (Build.VERSION.SDK_INT >= 36) 1 else 0, card.actions?.size ?: 0)
+        assertEquals(null, card.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT))
+        assertEquals(0, card.actions?.size ?: 0)
       }
     }
   }
@@ -589,7 +644,7 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
-  fun liveUpdateChipChangesWithActivityAndShowsDoneOnCompletion() {
+  fun liveUpdateChipChangesWithActivityAndClearsOnCompletion() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     AgentNotifications.receive(context, update("work", true))
     assertEquals(
@@ -613,13 +668,9 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
       )
     )
     val finishedCard = manager.activeNotifications.single().notification
-    val promoted = Build.VERSION.SDK_INT >= 36
-    assertEquals(
-      if (promoted) "Done" else null,
-      finishedCard.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT)
-    )
-    assertEquals(promoted, NotificationCompat.isRequestPromotedOngoing(finishedCard))
-    assertEquals(promoted, finishedCard.flags and Notification.FLAG_ONGOING_EVENT != 0)
+    assertEquals(null, finishedCard.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT))
+    assertFalse(NotificationCompat.isRequestPromotedOngoing(finishedCard))
+    assertEquals(0, finishedCard.flags and Notification.FLAG_ONGOING_EVENT)
   }
 
   @Test
@@ -717,24 +768,13 @@ class AgentNotificationChannelsTest {
       "Done Test project",
       completedCard.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
     )
-    val promoted = Build.VERSION.SDK_INT >= 36
-    assertEquals(promoted, NotificationCompat.isRequestPromotedOngoing(completedCard.notification))
+    assertFalse(NotificationCompat.isRequestPromotedOngoing(completedCard.notification))
+    assertEquals(0, completedCard.notification.flags and Notification.FLAG_ONGOING_EVENT)
     assertEquals(
-      promoted,
-      completedCard.notification.flags and Notification.FLAG_ONGOING_EVENT != 0
-    )
-    assertEquals(
-      if (promoted) "Done" else null,
+      null,
       completedCard.notification.extras.getString(NotificationCompat.EXTRA_SHORT_CRITICAL_TEXT)
     )
-
-    if (promoted) {
-      val dismiss = completedCard.notification.actions.single()
-      assertEquals("Dismiss", dismiss.title.toString())
-      AgentActivityDismissReceiver().onReceive(context, shadowOf(dismiss.actionIntent).savedIntent)
-    } else {
-      AgentNotifications.dismiss(context)
-    }
+    AgentNotifications.dismiss(context)
     AgentNotifications.receive(context, finished)
     assertTrue(manager.activeNotifications.isEmpty())
 

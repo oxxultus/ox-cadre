@@ -166,6 +166,8 @@
   "e70c04e71faf3b55": "Zoom",
   "212f81a832f97856": "Tout ramener au premier plan",
   "b6cdad5a66a21f36": "Aide",
+  "9e1ef4124dded1b9": [["appName"], " est en cours d’exécution"],
+  "e7526290d42a763c": ["Ouvrir ", ["appName"]],
   "cfbdf75fdb0c8102": "Interface personnalisée",
   "0471e5fc4fdd0278": "Cadre chargera cette interface au démarrage. Revenez à l’originale via Affichage.",
   "8186594f19285dea": "URL du serveur de développement ou dossier de compilation",

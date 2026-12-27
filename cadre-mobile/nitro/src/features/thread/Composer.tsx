@@ -137,7 +137,6 @@ import { getNativeVoice } from "../../state/voice.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
-  armLiveActivityForThread,
   composerDraftKey,
   endQueuedRunEdit,
   isCurrentQueuedRunEdit,
@@ -1444,10 +1443,6 @@ export const Composer = memo(function Composer(props: {
       if (freshContext) setFreshSessionPending(composerKey, false);
       // A toggle made while this send was in flight belongs to the next message.
       if (keptFullHistory) setKeepFullHistory(composerKey, false);
-      armLiveActivityForThread(
-        props.threadRef,
-        reviewComments.text.split("\n")[0]?.slice(0, 60) ?? "",
-      );
     }
     settle(failure, failure !== null ? reviewComments.restore : undefined);
   };

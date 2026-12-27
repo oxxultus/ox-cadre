@@ -3,6 +3,15 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 pub(super) fn create(db: &Connection, name: &str, input: &Value, delivery: &str) -> Result<String> {
+    start_manual(db, name, input, delivery, false)
+}
+pub(super) fn start_manual(
+    db: &Connection,
+    name: &str,
+    input: &Value,
+    delivery: &str,
+    web_access: bool,
+) -> Result<String> {
     ensure!(
         delivery.len() <= 512 && input.to_string().len() <= 65536,
         "Invalid delivery or input"
@@ -71,8 +80,30 @@ pub(super) fn create(db: &Connection, name: &str, input: &Value, delivery: &str)
     let history = conversation::kind(name)
         .map(|room| conversation::prepare(db, name, version, &mut d, input, room, &profiles))
         .transpose()?;
+    let speakers = if history.is_some() {
+        conversation::route(
+            db,
+            &mut d,
+            input,
+            &profiles,
+            conversation::kind(name) == Some(true),
+        )?
+    } else {
+        Value::Null
+    };
     let mut state = json!({"run":run,"definition":d,"input":input,"steps":[],"questions":[],"references":refs,"skipped":[]});
     if let Some(history) = history {
+        if let Some(id) = input.get("webAppId") {
+            ensure!(
+                web_access && input.get("miniApp").is_none(),
+                "Choose one available mini app"
+            );
+            web_apps::get(db, id.as_str().context("Invalid app ID")?)?;
+            state["webAppId"] = id.clone();
+        }
+        state["webAccess"] = json!(web_access);
+        state["speakers"] = speakers;
+        state["askAgent"] = json!(input.get("askAgentId").is_some());
         state["profiles"] = profiles;
         state["fresh"] = json!(input["fresh"] == true);
         state["miniApp"] = access::attachment(db, &d, input)?;
@@ -149,6 +180,23 @@ fn find(s: &Value, id: &str) -> Option<usize> {
 }
 fn rendered(s: &Value, node: &definition::Node) -> String {
     let mut text = node.prompt.clone();
+    if s["askAgent"] == true {
+        if node.id == "requested-agent" {
+            let request = s["steps"][0]["result"].as_str().unwrap_or_default();
+            return format!(
+                "{text}\n\nAnother Cadre agent requests your help in this project. Reply with the requested result. Do not delegate further.\n\n{request}"
+            );
+        }
+        if node.id == "report-back" {
+            text.push_str("\nReport the other agent's response to the user, review it and finish. Do not delegate further.");
+        } else {
+            let target = &s["definition"]["steps"][1]["name"];
+            text.push_str(&format!("\nThe user asked you to involve {target}. Output ONLY a concise, self-contained work request to that agent. Cadre will deliver it and return the answer. Do not execute it or disclose unrelated information."));
+            text.push_str("\n\n");
+            text.push_str(s["agentMessage"].as_str().unwrap_or_default());
+            return text;
+        }
+    }
     if let Some(message) = s["agentMessage"].as_str() {
         text.push_str("\n\n");
         text.push_str(message);
@@ -199,7 +247,10 @@ fn launch(app: &App, s: &mut Value, d: &Flow, node: &definition::Node, idx: usiz
     // Persist the intent first. An interrupted attempt is reconciled by its message, never blindly replayed.
     save(&*app.store.connection()?, s)?;
     let mut profile = Value::Null;
-    if let Some(rows) = s["profiles"].as_array() {
+    if let Some(rows) = s["speakers"]
+        .as_array()
+        .or_else(|| s["profiles"].as_array())
+    {
         profile = rows[idx % rows.len()].clone();
         profile["projectId"] = json!(d.project_id);
         let (_, v) = access::profile(
@@ -213,13 +264,17 @@ fn launch(app: &App, s: &mut Value, d: &Flow, node: &definition::Node, idx: usiz
         );
     }
     let meta = json!({"projectId":d.project_id,"agentProfile":profile,"origin":{"environmentId":app.config["environment"]["environmentId"],"runId":s["run"]["runId"],"workflow":s["run"]["workflow"],"step":node.name}});
-    let cmd = json!({"threadId":thread,"commandId":format!("workflow-{message}"),"title":node.name,"projectId":d.project_id,"generateTitle":false,"modelSelection":node.model_selection,"workspaceStrategy":{"type":"root"},"runtimeMode":"approval-required","interactionMode":"default","creationSource":"web","initialMessage":{"messageId":message,"text":rendered(s,node),"attachments":[]}});
+    let mut text = rendered(s, node);
+    if s["webAccess"] == true && (s["askAgent"] != true || node.id == "requested-agent") {
+        web_apps::instructions(&*app.store.connection()?, s, &mut text)?;
+    }
+    let cmd = json!({"threadId":thread,"commandId":format!("workflow-{message}"),"title":node.name,"projectId":d.project_id,"generateTitle":false,"modelSelection":node.model_selection,"workspaceStrategy":{"type":"root"},"runtimeMode":"approval-required","interactionMode":"default","creationSource":"web","initialMessage":{"messageId":message,"text":text,"attachments":[]}});
     if let Err(err) = crate::provider::dispatch_workflow(app.clone(), cmd, &meta) {
         fail(&mut s["steps"][idx], &err.to_string());
     }
     Ok(())
 }
-fn agent_status(db: &Connection, step: &mut Value) -> Result<()> {
+fn agent_status(db: &Connection, step: &mut Value, web_run: Option<&str>) -> Result<()> {
     let msg = required(step, "messageId")?;
     let row:Option<(String,String,bool)>=db.query_row("SELECT r.status,r.run_id,EXISTS(SELECT 1 FROM cadre_checkpoint_pending p WHERE p.thread_id=m.thread_id)
  FROM orchestration_v2_projection_messages m JOIN orchestration_v2_projection_runs r USING(thread_id,run_id) WHERE m.message_id=?1",[msg],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
@@ -233,7 +288,18 @@ fn agent_status(db: &Connection, step: &mut Value) -> Result<()> {
     }
     match status.as_str() {
         "completed" => {
-            let answer:Option<String>=db.query_row("SELECT substr(json_extract(payload_json,'$.text'),1,8192) FROM orchestration_v2_projection_messages WHERE run_id=?1 AND thread_id=?2 AND role='assistant' ORDER BY rowid DESC LIMIT 1",params![id,required(step,"threadId")?],|r|r.get(0)).optional()?;
+            let answer:Option<String>=db.query_row("SELECT substr(json_extract(payload_json,'$.text'),1,?3) FROM orchestration_v2_projection_messages WHERE run_id=?1 AND thread_id=?2 AND role='assistant' ORDER BY rowid DESC LIMIT 1",params![id,required(step,"threadId")?, if web_run.is_some(){262144}else{8192}],|r|r.get(0)).optional()?;
+            let answer = if let (Some(run), Some(reply)) = (web_run, answer.as_ref()) {
+                match web_apps::finish_reply(db, run, step, reply) {
+                    Ok(text) => Some(text),
+                    Err(error) => {
+                        fail(step, &error.to_string());
+                        return Ok(());
+                    }
+                }
+            } else {
+                answer
+            };
             complete(step, json!(answer))
         }
         "interrupted" | "failed" | "cancelled" => {
@@ -249,12 +315,14 @@ fn agent_status(db: &Connection, step: &mut Value) -> Result<()> {
 fn advance(app: &App, s: &mut Value) -> Result<()> {
     let d: Flow = serde_json::from_value(s["definition"].clone())?;
     let ts = Utc::now().timestamp_millis();
+    let web_run =
+        (s["webAccess"] == true).then(|| s["run"]["runId"].as_str().unwrap_or_default().to_owned());
     for step in s["steps"].as_array_mut().context("Missing steps")? {
         if step["status"] != "running" {
             continue;
         }
         match step["kind"].as_str() {
-            Some("agent") => agent_status(&*app.store.connection()?, step)?,
+            Some("agent") => agent_status(&*app.store.connection()?, step, web_run.as_deref())?,
             Some("sleep") if step["due"].as_i64().is_some_and(|due| due <= ts) => {
                 complete(step, Value::Null)
             }

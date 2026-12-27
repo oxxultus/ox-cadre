@@ -85,6 +85,14 @@ private extension WidgetConfiguration {
   }
 }
 
+private extension AgentActivityRow {
+  var threadURL: URL? {
+    guard deepLink.range(of: #"^/threads/[^/?#]+/[^/?#]+$"#, options: .regularExpression) != nil
+    else { return nil }
+    return WidgetAppGroup.deepLinkURL(from: deepLink)
+  }
+}
+
 private struct AgentActivityLiveModel {
   let payload: AgentActivityPayload
   let ordered: [AgentActivityRow]
@@ -120,8 +128,7 @@ private struct AgentActivityLiveModel {
     self.allDone = activeCount == 0
 
     let linkRow = attentionRow ?? ordered.first
-    self.deepLinkURL = WidgetAppGroup.deepLinkURL(from: linkRow?.deepLink)
-      ?? context.attributes.url.flatMap(URL.init(string:))
+    self.deepLinkURL = linkRow?.threadURL
   }
 
   var text: AgentActivityText? { payload.text }
@@ -145,8 +152,9 @@ private struct AgentActivityLiveModel {
 
   var attentionSuffix: String {
     guard !attentionRows.isEmpty else { return "" }
-    return text?.needAttention?[String(attentionRows.count)]
-      ?? "\(attentionRows.count) need\(attentionRows.count == 1 ? "s" : "") attention"
+    let count = payload.attentionCount ?? attentionRows.count
+    return text?.needAttention?[String(count)]
+      ?? "\(count) need\(count == 1 ? "s" : "") attention"
   }
 
   var activeLabel: String {
@@ -331,6 +339,7 @@ private struct AgentActivitySmallBanner: View {
       if let row = model.ordered.first {
         HStack(spacing: 7) {
           Text(row.threadTitle)
+            .privacySensitive()
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.primary)
             .lineLimit(1)
@@ -361,12 +370,22 @@ private struct AgentActivityCompactRow: View {
   let isLuminanceReduced: Bool
 
   var body: some View {
+    if let destination = row.threadURL {
+      Link(destination: destination) { content }
+    } else {
+      content
+    }
+  }
+
+  private var content: some View {
     HStack(spacing: 7) {
       Text(row.threadTitle)
+        .privacySensitive()
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.primary)
         .lineLimit(1)
       Text(row.projectTitle)
+        .privacySensitive()
         .font(.system(size: 11))
         .foregroundStyle(.secondary)
         .lineLimit(1)

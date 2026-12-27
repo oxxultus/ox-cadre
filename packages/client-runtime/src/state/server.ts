@@ -1726,6 +1726,14 @@ export function createServerEnvironmentAtoms<R, E>(
     workflowRunsAbout,
     workflowRunsAboutEverywhere,
     // Read again whenever the server loads the files or finds them wrong, which `revision` says.
+    webApps: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:workflows:web-apps",
+      tag: WS_METHODS.workflowsWebApps,
+      refreshTrigger: ({ environmentId }) => {
+        const snapshot = liveWorkflowSnapshot(environmentId);
+        return Atom.make((get) => snapshot(get)?.definition?.revision);
+      },
+    }),
     workflowDefinition: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:workflows:definition",
       tag: WS_METHODS.workflowsGetDefinition,
@@ -2163,6 +2171,10 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: workflowRunConcurrency,
     }),
     // Saves and deletes of one file go one after another: each carries its own text.
+    changeWebApp: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:workflows:change-web-app",
+      tag: WS_METHODS.workflowsChangeWebApp,
+    }),
     saveWorkflowDefinition: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:save-definition",
       tag: WS_METHODS.workflowsSaveDefinition,

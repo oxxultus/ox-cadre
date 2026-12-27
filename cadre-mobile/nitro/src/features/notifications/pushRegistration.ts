@@ -1,7 +1,7 @@
+import { mobileActivityDeliveryAtom } from "@t3tools/client-runtime/state/mobile-agent-activity";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { createRuntimeCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
-import type { EnvironmentId } from "@t3tools/contracts";
 import type {
   RelayAgentActivitySnapshotResponse,
   RelayDeviceRegistrationRequest,
@@ -9,7 +9,6 @@ import type {
 } from "@t3tools/contracts/relay";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 
 import { loadDeviceId, loadOrCreateDeviceId } from "../../connection/backgroundActivity.ts";
@@ -20,7 +19,6 @@ import { t3Platform } from "../../platform/native.ts";
 import { markStartupPhase } from "../../platform/startupTrace.ts";
 import { loadPreferences, readPreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
 import {
   AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS,
   agentActivityText,
@@ -130,7 +128,7 @@ function isLiveActivitiesEnabled(): boolean {
   return liveActivitiesOverride ?? readPreferences().liveActivitiesEnabled !== false;
 }
 
-function appUrlScheme(bundleId: string): string {
+export function appUrlScheme(bundleId: string): string {
   return bundleId.endsWith(".dev") ? "cadre-nitro-dev" : "cadre-nitro";
 }
 
@@ -244,6 +242,7 @@ function registerInOrder(overrideLiveActivities?: boolean): Promise<boolean> {
 async function registerLiveActivityTokenWithRelay(activityPushToken: string): Promise<boolean> {
   const current = session;
   if (current === null || !activityPushToken) return false;
+  if (appAtomRegistry.get(mobileActivityDeliveryAtom) === "local") return true;
   const acceptedAt = registeredActivityPushTokens.get(activityPushToken);
   if (acceptedAt !== undefined && Date.now() - acceptedAt < ACTIVITY_TOKEN_REREGISTER_INTERVAL_MS) {
     return true;
@@ -347,7 +346,12 @@ async function reconcileAgentActivityAndLiveActivities(): Promise<void> {
   if (!hadActivities) {
     const snapshot = await refreshWidget();
     if (!isCurrent()) return;
-    if (isLiveActivitiesEnabled() && snapshot?.aggregate && snapshot.aggregate.activeCount > 0) {
+    if (
+      appAtomRegistry.get(mobileActivityDeliveryAtom) === undefined &&
+      isLiveActivitiesEnabled() &&
+      snapshot?.aggregate &&
+      snapshot.aggregate.activeCount > 0
+    ) {
       let currentIds: string[] = [];
       try {
         currentIds = platform.getActiveAgentLiveActivityIds();
@@ -392,59 +396,16 @@ async function reconcileAgentActivityAndLiveActivities(): Promise<void> {
   }
 }
 
-/**
- * Arms a Live Activity on iOS when the user starts local agent work, matching cadre-mobile/expo's
- * `armAgentAwarenessLiveActivityForLocalWork`. Never blocks send.
- */
-export function armLiveActivityForLocalWork(input: {
-  readonly environmentId: EnvironmentId;
-  readonly threadTitle: string;
-  readonly projectTitle: string;
-}): void {
-  if (Platform.OS !== "ios" || session === null || !isLiveActivitiesEnabled()) return;
-  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(input.environmentId));
-  if (config?.environment.capabilities.agentActivityPublishing === false) return;
-
-  void (async () => {
-    try {
-      const platform = t3Platform();
-      if (platform.getActiveAgentLiveActivityIds().length > 0) return;
-      const nowIso = new Date().toISOString();
-      const props = {
-        text: agentActivityText(1, m),
-        title: "Cadre",
-        subtitle: m(msg("Agent work in progress")),
-        activeCount: 1,
-        updatedAt: nowIso,
-        activities: [
-          {
-            environmentId: "",
-            threadId: "",
-            projectTitle: input.projectTitle,
-            threadTitle: input.threadTitle,
-            modelTitle: "",
-            phase: "starting" as const,
-            status: m(msg({ context: "agent status" })`Connecting`),
-            updatedAt: nowIso,
-            deepLink: "/",
-          },
-        ],
-      };
-      const activityId = await platform.startAgentLiveActivity(
-        JSON.stringify(props),
-        Date.now() + AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS,
-      );
-      if (!activityId) return;
-      const token = platform.getAgentLiveActivityPushToken(activityId);
-      if (token) {
-        await registerLiveActivityTokenWithRelay(token);
-      } else {
-        scheduleLiveActivityRetry();
-      }
-    } catch {
-      // Non-fatal if Live Activities are disabled or unsupported.
-    }
-  })();
+export function registerLocalAgentActivity(activityId: string): void {
+  if (!session || appAtomRegistry.get(mobileActivityDeliveryAtom) !== "relay") return;
+  const token = t3Platform().getAgentLiveActivityPushToken(activityId);
+  if (!token) {
+    scheduleLiveActivityRetry();
+    return;
+  }
+  void registerLiveActivityTokenWithRelay(token).then((registered) => {
+    if (!registered) scheduleLiveActivityRetry();
+  }, scheduleLiveActivityRetry);
 }
 
 /**
@@ -510,6 +471,7 @@ export function setPushRegistrationSession(next: PushRegistrationSession | null)
   }
   generation++;
   acceptedSignature = null;
+  liveActivitiesOverride = undefined;
   registeredActivityPushTokens.clear();
   if (initialReconcileTimer !== null) {
     clearTimeout(initialReconcileTimer);

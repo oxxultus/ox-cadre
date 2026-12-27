@@ -272,6 +272,13 @@ export declare class T3Platform extends HybridObject {
     ongoingEnabled: boolean,
   ): void;
 
+  /** Mirrors live thread state to the ongoing card, independently of FCM registration. */
+  syncAndroidAgentActivity(
+    scheme: string,
+    dataJson: string | undefined,
+    lifetimeMs: number,
+  ): Promise<void>;
+
   /** Clears Android native agent-activity notifications and stored relay identity. */
   clearAndroidAgentNotifications(): void;
 

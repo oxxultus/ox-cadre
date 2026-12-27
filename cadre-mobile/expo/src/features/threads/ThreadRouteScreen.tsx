@@ -6,7 +6,6 @@ import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
-import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
@@ -1142,11 +1141,6 @@ function ThreadRouteContent(
       }
       return;
     }
-    armAgentAwarenessLiveActivityForLocalWork({
-      environmentId: selectedThread.environmentId,
-      threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "Cadre",
-    });
   };
 
   const handleOpenTerminal = (nextTerminalId?: string | null) => {
@@ -1424,11 +1418,6 @@ function ThreadRouteContent(
     });
     localResendBusy.current = false;
     if (launched._tag !== "Success") return;
-    armAgentAwarenessLiveActivityForLocalWork({
-      environmentId: selectedThread.environmentId,
-      threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "Cadre",
-    });
     navigation.dispatch(
       StackActions.replace("Thread", {
         environmentId: String(selectedThread.environmentId),

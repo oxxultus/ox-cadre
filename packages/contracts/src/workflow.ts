@@ -80,6 +80,7 @@ export const WorkflowRun = Schema.Struct({
 export type WorkflowRun = typeof WorkflowRun.Type;
 
 export const WorkflowStep = Schema.Struct({
+  webAppId: Schema.optionalKey(Schema.String),
   name: Schema.String,
   // A sleep's `detail` is when it wakes, as an ISO time. A `queue` step waits for a place in a pool.
   kind: Schema.Literals(["step", "wait", "agent", "ask", "sleep", "queue"]),
@@ -168,6 +169,8 @@ export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 /** The files that define this server's workflows. */
 const AppGrant = Schema.Literals(["off", "read", "write"]);
 export const AgentAccess = Schema.Struct({
+  description: Schema.optionalKey(Schema.String),
+  avatar: Schema.optionalKey(Schema.String),
   allProjects: Schema.Boolean,
   projectIds: Schema.Array(Schema.String),
   tools: Schema.Record(Schema.String, Schema.Array(Schema.String)),
@@ -194,6 +197,33 @@ export const WorkflowDefinitionFiles = Schema.Struct({
 });
 export type WorkflowDefinitionFiles = typeof WorkflowDefinitionFiles.Type;
 
+export const WebMiniAppSummary = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  author: Schema.String,
+  updatedAt: Schema.String,
+  version: Schema.Number,
+  revision: Schema.Number,
+  canRestore: Schema.Boolean,
+  runId: Schema.String,
+});
+export type WebMiniAppSummary = typeof WebMiniAppSummary.Type;
+export const WebMiniApp = Schema.Struct({
+  ...WebMiniAppSummary.fields,
+  html: Schema.String,
+  data: Schema.String,
+});
+export type WebMiniApp = typeof WebMiniApp.Type;
+export const WebMiniAppLibrary = Schema.Struct({
+  apps: Schema.Array(WebMiniAppSummary),
+  app: Schema.optionalKey(WebMiniApp),
+});
+export const WebMiniAppChange = Schema.Struct({
+  action: Schema.Literals(["save", "delete", "restore"]),
+  id: Schema.String,
+  revision: Schema.Number,
+  data: Schema.optionalKey(Schema.String),
+});
 export const WorkflowDefinitionGetInput = Schema.Struct({});
 /** A file by its name in the folder. Saving a name that is not there yet makes the file. */
 export const WorkflowDefinitionSaveInput = Schema.Struct({

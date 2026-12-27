@@ -119,6 +119,27 @@ object AgentNotifications {
     if (expiresAt > 0 && expiresAt <= now) cancelActivity(context)
   }
 
+  // The shell owns the foreground card even without a relay account. Leave FCM identity,
+  // clock and alert history untouched so a background push can continue the same card.
+  @Synchronized
+  fun syncActivity(context: Context, scheme: String, data: Map<String, String>?, lifetimeMs: Long) {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    if (prefs.getBoolean("enabled", false)) {
+      prefs.edit().putLong("localUpdate", System.currentTimeMillis()).apply()
+    }
+    if (data == null) {
+      cancelActivity(context)
+      prefs.edit().putBoolean("lastActive", false).putBoolean("dismissed", false).apply()
+      return
+    }
+    if (prefs.getBoolean("dismissed", false) ||
+      !NotificationManagerCompat.from(context).areNotificationsEnabled()
+    ) return
+    channels(context)
+    prefs.edit().putBoolean("lastActive", true).apply()
+    showActivity(context, scheme, data, true, lifetimeMs)
+  }
+
   @Synchronized
   fun receive(context: Context, data: Map<String, String>) {
     val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
@@ -134,7 +155,10 @@ object AgentNotifications {
       channels(context)
       val scheme = prefs.getString("scheme", "cadre") ?: "cadre"
       val alerted = showAlert(context, prefs, scheme, data)
-      updateActivity(context, prefs, data, updatedAt, alerted)
+      // A push already in transit when the shell advanced must not restore a finished run.
+      if (updatedAt >= prefs.getLong("localUpdate", 0L)) {
+        updateActivity(context, prefs, data, updatedAt, alerted)
+      }
     }
   }
 
@@ -343,21 +367,28 @@ object AgentNotifications {
     )
     val presentation = ActivityPresentation(data, active)
     val openThread = contentIntent(context, scheme, data["activity_path"], ACTIVITY_ID)
-    // Retained results still need Android's ongoing flag to remain promoted.
-    val ongoing = active || Build.VERSION.SDK_INT >= 36
+    val ongoing = active
+    val chip = data["activity_title"]?.takeIf { "activity_open" in data && it.length in 1..7 }
+      ?: presentation.chip
     val builder = base(context, ACTIVITY_CHANNEL)
       .setOngoing(ongoing).setOnlyAlertOnce(true).setSilent(true)
       .setTimeoutAfter(remainingMs)
       // Live Updates must remain uncolorized to qualify for promotion.
       .setColorized(false)
       .setRequestPromotedOngoing(ongoing)
-      .setShortCriticalText(if (ongoing) presentation.chip else null)
+      .setShortCriticalText(if (ongoing) chip else null)
       .setContentIntent(openThread)
       .setDeleteIntent(dismissIntent)
     presentation.applyTo(builder, context)
-    val action = presentation.action
+    val action = data["activity_open"] ?: presentation.action
     if (action != null && openThread != null) builder.addAction(0, action, openThread)
-    if (ongoing) builder.addAction(0, "Dismiss", dismissIntent)
+    val input = data["activity_input"]
+    if (ongoing && input != null) {
+      contentIntent(context, scheme, data["activity_input_path"], ACTIVITY_ID)?.let {
+        builder.addAction(0, input, it)
+      }
+    }
+    if (ongoing) builder.addAction(0, data["activity_dismiss"] ?: "Dismiss", dismissIntent)
     manager(context).notify(ACTIVITY_TAG, ACTIVITY_ID, builder.build())
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       // Notification timeouts were added in API 26. One inexact alarm also
@@ -426,8 +457,7 @@ object AgentNotifications {
     path: String?,
     id: Int
   ): PendingIntent? {
-    val threadPath = path?.takeIf { it.startsWith("/threads/") }
-    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
+    val route = path?.takeIf { Regex("/threads/[^/?#]+/[^/?#]+").matches(it) } ?: "/"
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?: return null
     intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))

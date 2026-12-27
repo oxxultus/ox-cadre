@@ -556,6 +556,18 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     T3AgentNotifications.configure(AndroidHost.context, deviceId, userId, scheme, ongoingEnabled)
   }
 
+  override fun syncAndroidAgentActivity(
+    scheme: String,
+    dataJson: String?,
+    lifetimeMs: Double,
+  ): Promise<Unit> = Promise.async {
+    val data = dataJson?.let { raw ->
+      val json = JSONObject(raw)
+      json.keys().asSequence().associateWith { json.getString(it) }
+    }
+    T3AgentNotifications.syncActivity(AndroidHost.context, scheme, data, lifetimeMs.toLong())
+  }
+
   override fun clearAndroidAgentNotifications() {
     T3AgentNotifications.clear(AndroidHost.context)
   }

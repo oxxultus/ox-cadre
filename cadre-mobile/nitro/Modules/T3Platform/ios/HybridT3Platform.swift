@@ -414,6 +414,12 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     deviceId: String, userId: String, scheme: String, ongoingEnabled: Bool
   ) throws {}
 
+  func syncAndroidAgentActivity(scheme: String, dataJson: String?, lifetimeMs: Double) throws
+    -> any Promise<Void>
+  {
+    return .async {}
+  }
+
   func clearAndroidAgentNotifications() throws {}
 
   func openAndroidLiveUpdateSettings() throws -> Bool { false }

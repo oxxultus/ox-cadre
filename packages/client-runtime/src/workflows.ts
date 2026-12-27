@@ -1,4 +1,5 @@
 import { createModelSelection } from "@t3tools/shared/model";
+import { foldSearchText } from "@t3tools/shared/path";
 import { isReasoningSelect } from "./modelTraits.ts";
 import { taskModelChoices, type ScheduledTaskModelSource } from "./scheduledTaskModel.ts";
 import { sameData } from "./state/sameData.ts";
@@ -1205,6 +1206,26 @@ export type AgentTab = {
   readonly members: readonly WorkflowNode[];
 };
 
+function agentNameKey(name: string) {
+  return name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+export function agentNameTaken(tabs: readonly AgentTab[], title: string, exceptId?: string) {
+  const key = agentNameKey(title);
+  return key !== "" && tabs.some((tab) => tab.id !== exceptId && agentNameKey(tab.title) === key);
+}
+
+export function matchesAgentTab(tab: AgentTab, query: string) {
+  const term = foldSearchText(agentNameKey(query));
+  if (!term) return true;
+  const matches = (v: string) => foldSearchText(agentNameKey(v)).includes(term);
+  return (
+    matches(tab.title) ||
+    matches(tab.access.description ?? "") ||
+    tab.members.some((m) => matches(m.name))
+  );
+}
+
 export function isAgentTab(name: string) {
   return /^cadre-(agent|room)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu.test(name);
 }
@@ -1253,7 +1274,22 @@ export function agentTabs(
         : members.every((m) => m?.access[key] === "write")
           ? "write"
           : "read";
-    return { ...t, allowed, access: { ...t.access, board: grant("board"), notes: grant("notes") } };
+    return {
+      ...t,
+      members: t.members.map((node, i) => {
+        const person = members[i]?.members[0];
+        return person
+          ? {
+              ...node,
+              name: person.name,
+              prompt: person.prompt,
+              modelSelection: person.modelSelection,
+            }
+          : node;
+      }),
+      allowed,
+      access: { ...t.access, board: grant("board"), notes: grant("notes") },
+    };
   });
 }
 
@@ -1300,8 +1336,46 @@ function createAgentTab(
   return { name: id, source: JSON.stringify(flow) };
 }
 
+export function orderAgentTabs(tabs: readonly AgentTab[], order: readonly string[]): AgentTab[] {
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...tabs].sort(
+    (a, b) => (positions.get(a.id) ?? order.length) - (positions.get(b.id) ?? order.length),
+  );
+}
+export function moveAgentTab(tabs: readonly AgentTab[], id: string, toId: string): string[] {
+  const ids = tabs.map((t) => t.id);
+  const from = ids.indexOf(id),
+    to = ids.indexOf(toId);
+  if (from >= 0 && to >= 0 && from !== to) {
+    ids.splice(from, 1);
+    ids.splice(to, 0, id);
+  }
+  return ids;
+}
 export function agentTurns(tab: AgentTab, runs: readonly WorkflowRun[]) {
   return runs.filter((run) => run.workflow === tab.id && run.tags?.[0] === tab.projectId);
+}
+
+export function agentMention(tab: AgentTab, message: string) {
+  if (!tab.room) return undefined;
+  const input = message.trimStart();
+  if (!input.startsWith("@") && !input.startsWith("＠")) return undefined;
+  const names = tab.members.map(({ id, name }) => ({ id, name, key: agentNameKey(name) }));
+  let match: { id: string; name: string; rest: string } | undefined;
+  // Match the longest name, but slice the original message before normalization changes its length.
+  for (const separator of input.matchAll(/[\s,:，：]+|$/gu)) {
+    const key = agentNameKey(input.slice(1, separator.index));
+    if (!key || !names.some((n) => n.key.startsWith(key))) break;
+    const member = names.find((n) => n.key === key);
+    if (member) {
+      match = {
+        id: member.id,
+        name: member.name,
+        rest: input.slice(separator.index + separator[0].length),
+      };
+    }
+  }
+  return match;
 }
 
 export function agentSend(
@@ -1311,6 +1385,7 @@ export function agentSend(
   requestId: string,
   options: AgentMessageOptions = {},
 ) {
+  const recipientId = agentMention(tab, message)?.id ?? options.recipientId;
   return {
     name: tab.id,
     requestId,
@@ -1319,7 +1394,8 @@ export function agentSend(
       projectId: tab.projectId,
       version: tab.version,
       message: message.trim(),
-      rounds: tab.room ? rounds : 1,
+      ...(recipientId ? { recipientId, parallel: false } : {}),
+      rounds: tab.room && !recipientId ? rounds : 1,
     },
   };
 }
@@ -1392,10 +1468,7 @@ export function agentDraft(
   access = projectAccess(project),
 ) {
   const chosen = ids.flatMap((id) => tabs.filter((t) => t.id === id && !t.room));
-  if (
-    tabs.some((t) => t.title === title.trim()) ||
-    (room && (chosen.length < 2 || chosen.length !== ids.length))
-  )
+  if (agentNameTaken(tabs, title) || (room && (chosen.length < 2 || chosen.length !== ids.length)))
     return null;
   return createAgentTab(uuid, project, title, role, model, room ? chosen : [], access);
 }
@@ -1456,10 +1529,16 @@ export function agentPanelState(
   return { tabs, people, active, room, turns, current, catalog, save };
 }
 
+export { webMiniAppDocument, readMiniAppSave } from "./webMiniApps.ts";
 export type MiniApp = "board" | "notes";
 export type AppData = NonNullable<WorkflowDefinitionFiles["miniApps"]>[string];
 export type AgentMessageOptions = {
   fresh?: boolean;
+  parallel?: boolean;
+  recipientId?: string;
+  askAgentId?: string;
+  askAgentVersion?: number;
+  webAppId?: string;
   miniApp?: MiniApp;
   append?: boolean;
   appRevision?: number;
@@ -1467,11 +1546,24 @@ export type AgentMessageOptions = {
 export function projectAccess(projectId: string): AgentAccess {
   return { allProjects: false, projectIds: [projectId], tools: {}, board: "off", notes: "off" };
 }
-export function saveAgentAccess(tab: AgentTab, access: AgentAccess) {
+export function saveAgentAccess(
+  tab: AgentTab,
+  access: AgentAccess,
+  profile?: { title: string; role: string; model: ModelSelection },
+) {
+  const title = profile?.title.trim() ?? tab.title;
+  const steps = profile
+    ? tab.members.map((m) => ({
+        ...m,
+        name: title,
+        prompt: profile.role.trim(),
+        modelSelection: profile.model,
+      }))
+    : tab.members;
   return {
     name: tab.id,
     expectedVersion: tab.version,
-    source: JSON.stringify({ ...tab.flow, access }),
+    source: JSON.stringify({ ...tab.flow, title, steps, access }),
   };
 }
 export function saveMiniApp(projectId: string, kind: MiniApp, body: string, revision: number) {

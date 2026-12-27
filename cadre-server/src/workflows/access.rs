@@ -5,6 +5,10 @@ use std::collections::BTreeMap;
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Access {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
     all_projects: bool,
     project_ids: Vec<String>,
     tools: BTreeMap<String, Vec<String>>,
@@ -24,6 +28,25 @@ impl Access {
         self.all_projects || self.project_ids.iter().any(|p| p == project)
     }
     pub(super) fn validate(&self, db: &Connection) -> Result<()> {
+        if let Some(avatar) = &self.avatar {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            let body = avatar
+                .strip_prefix("data:image/jpeg;base64,")
+                .context("Expected a JPEG profile photo")?;
+            ensure!(
+                avatar.len() <= 24576
+                    && STANDARD
+                        .decode(body)
+                        .is_ok_and(|b| b.starts_with(&[255, 216, 255])),
+                "Invalid profile image"
+            );
+        }
+        ensure!(
+            self.description
+                .as_ref()
+                .is_none_or(|s| s.chars().count() <= 500),
+            "Description too long"
+        );
         for id in &self.project_ids {
             crate::scheduled::validate_target(db, &json!({"projectId":id}))?;
         }
@@ -70,19 +93,18 @@ pub(super) fn bind(
         d.project_id = id.as_str().context("Missing project")?.into();
     }
     let mut profiles = vec![];
-    for node in &d.steps {
+    for node in &mut d.steps {
         let agent = if room { node.id.as_str() } else { name };
         if conversation::kind(agent) != Some(false) {
             bail!("Select an existing agent");
         }
         let (p, v) = profile(db, agent, &d.project_id)?;
         let step = p.steps.first().context("Missing agent")?;
-        ensure!(
-            step.model_selection == node.model_selection
-                && step.prompt == node.prompt
-                && step.name == node.name,
-            "Agent changed. Recreate this group."
-        );
+        if room {
+            node.model_selection.clone_from(&step.model_selection);
+            node.prompt.clone_from(&step.prompt);
+            node.name.clone_from(&step.name);
+        }
         if room && input.get("miniApp").is_some() {
             check_grant(&p, input)?;
         }

@@ -1,3 +1,4 @@
+import { mobileActivityDeliveryAtom } from "@t3tools/client-runtime/state/mobile-agent-activity";
 import { type LiveActivity } from "expo-widgets";
 import {
   configureAndroidAgentNotifications,
@@ -10,8 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AppState, Platform } from "react-native";
-import { getMessages, msg } from "gt-react-native";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { getMessages } from "gt-react-native";
 import {
   type RelayDeviceRegistrationRequest,
   type RelayAgentActivitySnapshotResponse,
@@ -27,13 +27,9 @@ import {
 
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentServerConfigsAtom } from "../../state/server";
 import { MobilePreferencesStore, type Preferences } from "../../persistence/mobile-preferences";
 import * as MobileStorage from "../../persistence/mobile-storage";
-import {
-  clearAgentAwarenessRegistrationRecord,
-  loadPreferences,
-} from "../../persistence/imperative";
+import { clearAgentAwarenessRegistrationRecord } from "../../persistence/imperative";
 import type { AgentActivityProps } from "../../widgets/AgentActivity";
 import {
   agentActivityText,
@@ -506,77 +502,18 @@ const unregisterDeviceWithRelay = Effect.fn("remoteRegistration.unregisterDevice
   },
 );
 
-function environmentPublishesAgentActivity(environmentId: EnvironmentId): boolean {
-  return (
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
-      .agentActivityPublishing !== false
+export function registerLocalAgentActivity(activity: LiveActivity<AgentActivityProps>): void {
+  if (!relayTokenProvider || appAtomRegistry.get(mobileActivityDeliveryAtom) !== "relay") return;
+  runRegistrationInBackground(
+    registerLiveActivityPushToken({ activity }).pipe(
+      Effect.tap((registered) => {
+        if (!registered) scheduleActiveLiveActivityRegistrationRetry();
+        return Effect.void;
+      }),
+      Effect.tapError(() => Effect.sync(scheduleActiveLiveActivityRegistrationRetry)),
+    ),
+    "local activity registration failed",
   );
-}
-
-export function armAgentAwarenessLiveActivityForLocalWork(input: {
-  readonly environmentId: EnvironmentId;
-  readonly threadTitle: string;
-  readonly projectTitle: string;
-}): void {
-  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider) {
-    return;
-  }
-  if (!environmentPublishesAgentActivity(input.environmentId)) {
-    return;
-  }
-  void loadPreferences()
-    .catch(() => null)
-    .then((preferences) => {
-      if (preferences?.liveActivitiesEnabled === false) {
-        return;
-      }
-      void armAgentAwarenessLiveActivityForLocalWorkNow(input);
-    });
-}
-
-async function armAgentAwarenessLiveActivityForLocalWorkNow(input: {
-  readonly threadTitle: string;
-  readonly projectTitle: string;
-}): Promise<void> {
-  try {
-    const m = await getMessages();
-    if (getAgentLiveActivities().length > 0) {
-      return;
-    }
-    const nowIso = new Date(Date.now()).toISOString();
-    const activity = startAgentLiveActivity(
-      {
-        text: agentActivityText(1, m),
-        title: "Cadre",
-        subtitle: m(msg("Agent work in progress")),
-        activeCount: 1,
-        updatedAt: nowIso,
-        activities: [
-          {
-            environmentId: "",
-            threadId: "",
-            projectTitle: input.projectTitle,
-            threadTitle: input.threadTitle,
-            modelTitle: "",
-            phase: "starting",
-            status: m(msg({ context: "agent status" })`Connecting`),
-            updatedAt: nowIso,
-            deepLink: "/",
-          },
-        ],
-      },
-      liveActivityStaleDate(),
-    );
-    if (!activity) {
-      return;
-    }
-    runRegistrationInBackground(
-      registerLiveActivityPushToken({ activity }).pipe(Effect.asVoid),
-      "live activity arming after local task start failed",
-    );
-  } catch (error) {
-    logRegistrationError("live activity arming failed", error);
-  }
 }
 
 const readAgentActivitySnapshot: () => Effect.Effect<
@@ -1007,6 +944,7 @@ const registerLiveActivityPushTokenValue = Effect.fn(
 )(function* (input: {
   readonly activityPushToken: string;
 }): Effect.fn.Return<boolean, AgentAwarenessRegistrationError, AgentAwarenessRegistrationServices> {
+  if (appAtomRegistry.get(mobileActivityDeliveryAtom) === "local") return true;
   const acceptedAt = registeredActivityPushTokens.get(input.activityPushToken);
   if (
     acceptedAt !== undefined &&
@@ -1127,10 +1065,7 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
     activities = activities.slice(0, 1);
   }
 
-  // Activities are only ever created here, in the foreground, where the
-  // update token can be observed and registered immediately — the relay never
-  // remote-starts one (background push-to-start wakes proved too unreliable
-  // to hand the token over).
+  // Until the live shell takes over, the foreground can also prime a card from the relay.
   if (!hadActivities) {
     const widgetRead = yield* refreshWidget;
     if (!widgetRead) {
@@ -1155,15 +1090,18 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
       return;
     }
     if (preferences?.liveActivitiesEnabled !== false) {
-      // The snapshot and preference reads yield; an arm-on-send may have
-      // created the card in the meantime. Re-check so two cards are never started.
+      // A live thread can create the card during the snapshot and preference reads.
       const armedMeanwhile = yield* Effect.try({
         try: () => getAgentLiveActivities(),
         catch: () => [] as ReadonlyArray<LiveActivity<AgentActivityProps>>,
       }).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<LiveActivity<AgentActivityProps>>));
       if (armedMeanwhile.length > 0) {
         activities = [...armedMeanwhile];
-      } else if (snapshot?.aggregate && snapshot.aggregate.activeCount > 0) {
+      } else if (
+        appAtomRegistry.get(mobileActivityDeliveryAtom) === undefined &&
+        snapshot?.aggregate &&
+        snapshot.aggregate.activeCount > 0
+      ) {
         const aggregate = snapshot.aggregate;
         const primed = yield* Effect.try({
           try: () =>

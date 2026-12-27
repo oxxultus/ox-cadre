@@ -55,17 +55,12 @@ vi.mock("./androidNotifications", () => ({
 
 const secureStore = vi.hoisted(() => new Map<string, string>());
 const widgetMocks = vi.hoisted(() => ({
+  delivery: vi.fn<() => string | undefined>(),
   dismissEnded: vi.fn(),
   getInstances: vi.fn(() => []),
   start: vi.fn(() => ({})),
 }));
 const publishWidgetMock = vi.hoisted(() => vi.fn((_source: unknown) => Promise.resolve()));
-const environmentConfigsMock = vi.hoisted(() => ({
-  configs: new Map<
-    string,
-    { environment: { capabilities: { agentActivityPublishing?: boolean } } }
-  >(),
-}));
 const backgroundRuntime = vi.hoisted(() => ({
   pending: [] as Array<{
     readonly operation: unknown;
@@ -106,15 +101,8 @@ vi.mock("./agentLiveActivity", () => ({
   startAgentLiveActivity: widgetMocks.start,
 }));
 
-// Avoid importing the native connection stack; this gate only needs configs.
 vi.mock("../../state/atom-registry", () => ({
-  appAtomRegistry: {
-    get: () => environmentConfigsMock.configs,
-  },
-}));
-
-vi.mock("../../state/server", () => ({
-  environmentServerConfigsAtom: Symbol("environmentServerConfigsAtom"),
+  appAtomRegistry: { get: widgetMocks.delivery },
 }));
 
 vi.mock("expo-notifications", () => ({
@@ -349,12 +337,12 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     vi.mocked(clearAgentAwarenessRegistrationRecord).mockClear();
     vi.mocked(loadOrCreateAgentAwarenessDeviceId).mockResolvedValue("device-1");
     vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: false });
+    widgetMocks.delivery.mockReset();
     widgetMocks.getInstances.mockReset();
     widgetMocks.getInstances.mockReturnValue([]);
     widgetMocks.start.mockClear();
     publishWidgetMock.mockClear();
     widgetMocks.dismissEnded.mockReset();
-    environmentConfigsMock.configs.clear();
   });
 
   it.effect("registers a Live Activity push token that rotates after registration", () => {
@@ -828,6 +816,23 @@ describe("makeRelayDeviceRegistrationRequest", () => {
           kind: "snapshot",
           aggregate,
         });
+      }).pipe(Effect.provide(relay));
+    });
+
+    it.effect("does not restart a finished local run from a slower relay snapshot", () => {
+      vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: true });
+      const relay = fakeRelay(() =>
+        Effect.sync(() => {
+          widgetMocks.delivery.mockReturnValue("local");
+          return { aggregate };
+        }),
+      );
+      setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token"), "user-a");
+
+      return Effect.gen(function* () {
+        yield* refreshActiveLiveActivityRemoteRegistration();
+        expect(publishWidgetMock).toHaveBeenLastCalledWith({ kind: "snapshot", aggregate });
+        expect(widgetMocks.start).not.toHaveBeenCalled();
       }).pipe(Effect.provide(relay));
     });
 

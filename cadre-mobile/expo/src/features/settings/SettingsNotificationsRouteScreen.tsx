@@ -23,7 +23,6 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import {
   createEnvironmentCommand,
   isAtomCommandInterrupted,
@@ -139,7 +138,6 @@ function canManageConnect(
 }
 
 type NotificationStatus = "checking" | "enabled" | "disabled" | "unsupported";
-type LiveActivityStatus = "checking" | "enabled" | "disabled" | "signed-out" | "linking";
 
 const notificationStatusAtom = makePermissionStatusAtom<NotificationStatus>({
   label: "mobile:notification-permission",
@@ -155,33 +153,6 @@ const notificationStatusAtom = makePermissionStatusAtom<NotificationStatus>({
   },
 });
 
-type LiveActivityBasis = {
-  readonly isLoaded: boolean;
-  readonly isSignedIn: boolean | undefined;
-  readonly preferencesResult: unknown;
-};
-
-function liveActivityStatusFrom(
-  isLoaded: boolean,
-  isSignedIn: boolean | undefined,
-  preferencesResult: AsyncResult.AsyncResult<{ readonly liveActivitiesEnabled?: boolean }, unknown>,
-): LiveActivityStatus {
-  if (!isLoaded) return "checking";
-  if (!isSignedIn) return "signed-out";
-  if (AsyncResult.isFailure(preferencesResult)) return "enabled";
-  if (!AsyncResult.isSuccess(preferencesResult)) return "checking";
-  return preferencesResult.value.liveActivitiesEnabled === false ? "disabled" : "enabled";
-}
-
-function useDeviceRegistered(): boolean {
-  const status = useSyncExternalStore(
-    subscribeAgentAwarenessRegistrationStatus,
-    getAgentAwarenessRegistrationStatus,
-    () => "unknown" as const,
-  );
-  return status === "registered";
-}
-
 function useNotificationsReady(): boolean {
   return useSyncExternalStore(
     subscribeAgentAwarenessRegistrationStatus,
@@ -191,26 +162,19 @@ function useNotificationsReady(): boolean {
 }
 
 export function SettingsNotificationsRouteScreen() {
-  const gt = useGT();
-  if (!hasCloudPublicConfig()) {
-    return (
-      <SettingsScreen title={gt`Notifications`}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="px-5 pt-4"
-        >
-          <Text className="text-base text-foreground-muted">
-            {gt`Notifications require ${{ product: "Cadre Connect" }} in this app build.`}
-          </Text>
-        </ScrollView>
-      </SettingsScreen>
-    );
-  }
-
-  return <ConfiguredSettingsNotificationsRouteScreen />;
+  return hasCloudPublicConfig() ? (
+    <ConfiguredSettingsNotificationsRouteScreen />
+  ) : (
+    <NotificationSettings />
+  );
 }
 
 function ConfiguredSettingsNotificationsRouteScreen() {
+  const auth = useAuth({ treatPendingAsSignedOut: false });
+  return <NotificationSettings auth={auth} />;
+}
+
+function NotificationSettings({ auth }: { readonly auth?: ReturnType<typeof useAuth> }) {
   const gt = useGT();
   const m = useMessages();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -221,28 +185,13 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       ? gt`Install a newer app build to enable notifications`
       : agentAwarenessPlatform.subtitle;
   const insets = useSafeAreaInsets();
-  const { getToken, isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const isLoaded = auth?.isLoaded ?? true;
+  const isSignedIn = auth?.isSignedIn === true;
   const { savedConnectionsById } = useSavedRemoteConnections();
   const notificationStatus = useAtomValue(notificationStatusAtom);
   const setNotificationStatus = useAtomSet(notificationStatusAtom);
-  // A write in progress or a failed one shows its own status until the auth or
-  // preference state it was based on changes.
-  const [liveActivityOverride, setLiveActivityOverride] = useState<{
-    readonly status: LiveActivityStatus;
-    readonly basis: LiveActivityBasis;
-  } | null>(null);
-  const liveActivityBasis: LiveActivityBasis = { isLoaded, isSignedIn, preferencesResult };
-  const liveActivityStatus =
-    liveActivityOverride !== null &&
-    liveActivityOverride.basis.isLoaded === isLoaded &&
-    liveActivityOverride.basis.isSignedIn === isSignedIn &&
-    liveActivityOverride.basis.preferencesResult === preferencesResult
-      ? liveActivityOverride.status
-      : liveActivityStatusFrom(isLoaded, isSignedIn, preferencesResult);
-  const setLiveActivityStatus = (status: LiveActivityStatus) =>
-    setLiveActivityOverride({ status, basis: liveActivityBasis });
+  const [liveActivityUpdating, setLiveActivityUpdating] = useState(false);
   const liveActivityWriteInFlight = useRef(false);
-  const deviceRegistered = useDeviceRegistered();
   const notificationsReady = useNotificationsReady();
   const liveActivitiesPreferenceEnabled = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value.liveActivitiesEnabled !== false
@@ -347,18 +296,11 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   };
 
   const linkEnvironments = async () => {
-    if (!isSignedIn) {
-      promptSignIn();
-      return;
-    }
-
-    setLiveActivityStatus("linking");
     if (Platform.OS === "android") {
       const permission = await settleAsyncResult(() =>
         runtime.runPromiseExit(requestAgentNotificationPermission),
       );
       if (permission._tag === "Failure") {
-        setLiveActivityStatus("disabled");
         const error = squashAtomCommandFailure(permission);
         Dialog.alert(
           gt`Ongoing activity unavailable`,
@@ -369,7 +311,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         return;
       }
       if (permission.value.type !== "granted") {
-        setLiveActivityStatus("disabled");
         Dialog.alert(
           gt`Notification permission needed`,
           gt`Enable notifications in system Settings to show ongoing agent activity.`,
@@ -382,9 +323,14 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       }
       setNotificationStatus("enabled");
     }
-    const tokenResult = await settlePromise(() => getToken(resolveRelayClerkTokenOptions()));
+    if (!auth?.isSignedIn) {
+      const saved = await savePreferences({ liveActivitiesEnabled: true });
+      if (saved._tag === "Failure")
+        reportAtomCommandResult(saved, { label: "local activity enable" });
+      return;
+    }
+    const tokenResult = await settlePromise(() => auth.getToken(resolveRelayClerkTokenOptions()));
     if (tokenResult._tag === "Failure") {
-      setLiveActivityStatus("disabled");
       const error = squashAtomCommandFailure(tokenResult);
       Dialog.alert(
         Platform.OS === "android"
@@ -398,7 +344,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     }
     if (!tokenResult.value) {
       promptSignIn();
-      setLiveActivityStatus("signed-out");
       return;
     }
 
@@ -420,7 +365,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       ),
     );
     if (updateResult._tag === "Failure") {
-      setLiveActivityStatus("disabled");
       if (!isAtomCommandInterrupted(updateResult)) {
         const error = squashAtomCommandFailure(updateResult);
         if (reportPartialEnvironmentUpdate(error)) return;
@@ -437,7 +381,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     }
 
     refreshManagedRelayEnvironments();
-    setLiveActivityStatus("enabled");
     // Environment linking can precede device registration; only registered devices can receive Live Activities.
     if (updateResult.value) {
       Dialog.alert(
@@ -480,17 +423,16 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   };
 
   async function disableLiveActivities() {
-    let token: string | null = null;
-    if (isSignedIn) {
-      const tokenResult = await settlePromise(() => getToken(resolveRelayClerkTokenOptions()));
-      if (tokenResult._tag === "Failure") {
-        setLiveActivityStatus("enabled");
-        reportAtomCommandResult(tokenResult, {
-          label: "live activity disable token lookup",
-        });
-        return;
-      }
-      token = tokenResult.value;
+    if (!auth?.isSignedIn) {
+      const saved = await savePreferences({ liveActivitiesEnabled: false });
+      if (saved._tag === "Failure")
+        reportAtomCommandResult(saved, { label: "local activity disable" });
+      return;
+    }
+    const tokenResult = await settlePromise(() => auth.getToken(resolveRelayClerkTokenOptions()));
+    if (tokenResult._tag === "Failure") {
+      reportAtomCommandResult(tokenResult, { label: "live activity disable token lookup" });
+      return;
     }
 
     const updateResult = await settleAsyncResult(() =>
@@ -505,13 +447,12 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           canUpdateEnvironment: (id) => canManageConnect(id, AuthRelayWriteScope),
           enabled: false,
           previousEnabled: liveActivitiesPreferenceEnabled,
-          clerkToken: token,
+          clerkToken: tokenResult.value,
           connections,
         }),
       ),
     );
     if (updateResult._tag === "Failure") {
-      setLiveActivityStatus(isSignedIn ? "enabled" : "signed-out");
       if (isAtomCommandInterrupted(updateResult)) return;
       const error = squashAtomCommandFailure(updateResult);
       if (reportPartialEnvironmentUpdate(error)) return;
@@ -527,7 +468,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       return;
     }
     refreshManagedRelayEnvironments();
-    setLiveActivityStatus("disabled");
     if (updateResult.value) {
       Dialog.alert(
         gt`Some environments need an update`,
@@ -546,25 +486,14 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     return true;
   }
 
-  // Both writers settle their own failures, so awaiting them never throws.
   const handleLiveActivitiesChange = async (enabled: boolean) => {
     if (liveActivityWriteInFlight.current) return;
-    if (!enabled) {
-      liveActivityWriteInFlight.current = true;
-      setLiveActivityStatus("linking");
-      await disableLiveActivities();
-      liveActivityWriteInFlight.current = false;
-      return;
-    }
-
-    if (!isSignedIn) {
-      promptSignIn();
-      return;
-    }
-
     liveActivityWriteInFlight.current = true;
-    await linkEnvironments();
-    liveActivityWriteInFlight.current = false;
+    setLiveActivityUpdating(true);
+    await (enabled ? linkEnvironments() : disableLiveActivities()).finally(() => {
+      liveActivityWriteInFlight.current = false;
+      setLiveActivityUpdating(false);
+    });
   };
 
   return (
@@ -583,37 +512,45 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             icon="bell.badge"
             label={gt`Device Notifications`}
             disabled={
+              !auth ||
               !agentAwarenessPlatform.supported ||
               !agentAwarenessPushAvailable ||
               notificationStatus === "checking" ||
               notificationStatus === "unsupported"
             }
-            subtitle={agentAwarenessSubtitle}
+            subtitle={
+              auth
+                ? agentAwarenessSubtitle
+                : gt`Notifications require ${{ product: "Cadre Connect" }} in this app build.`
+            }
             value={
               agentAwarenessPushAvailable && notificationStatus === "enabled" && notificationsReady
             }
             onValueChange={handleDeviceNotificationsChange}
           />
-          <SettingsSwitchRow
-            icon="person.badge.clock"
-            label={gt`Only when a thread needs you`}
-            subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              !preferencesReady ||
-              savingOnlyWhenNeeded
-            }
-            value={notificationsOnlyWhenNeeded}
-            onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
-          />
+          {auth ? (
+            <SettingsSwitchRow
+              icon="person.badge.clock"
+              label={gt`Only when a thread needs you`}
+              subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
+              disabled={
+                !agentAwarenessPlatform.supported ||
+                !agentAwarenessPushAvailable ||
+                !preferencesReady ||
+                savingOnlyWhenNeeded
+              }
+              value={notificationsOnlyWhenNeeded}
+              onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
+            />
+          ) : null}
           <SettingsSwitchRow
             disabled={
               !agentAwarenessPlatform.supported ||
               !agentAwarenessPushAvailable ||
               !isLoaded ||
-              liveActivityStatus === "checking" ||
-              liveActivityStatus === "linking"
+              !preferencesReady ||
+              liveActivityUpdating ||
+              (Platform.OS === "android" && notificationStatus === "checking")
             }
             icon="bolt.circle"
             label={
@@ -623,18 +560,25 @@ function ConfiguredSettingsNotificationsRouteScreen() {
                   : gt`Ongoing Agent Activity`
                 : gt`Live Activity Updates`
             }
-            subtitle={agentAwarenessSubtitle}
+            subtitle={
+              agentAwarenessSubtitle ??
+              (notificationsReady
+                ? Platform.OS === "android"
+                  ? gt`Show running agents and pending approvals in an ongoing notification`
+                  : gt`Show running agents and pending approvals on the Lock Screen and Dynamic Island`
+                : gt`See running tasks, questions and approvals. Without push delivery, updates pause when the app is suspended.`)
+            }
             value={
               agentAwarenessPushAvailable &&
-              (liveActivityStatus === "enabled" || liveActivityStatus === "linking") &&
-              deviceRegistered
+              preferencesReady &&
+              liveActivitiesPreferenceEnabled &&
+              (Platform.OS !== "android" || notificationStatus === "enabled")
             }
             onValueChange={(enabled) => void handleLiveActivitiesChange(enabled)}
           />
-          {/* The switch reads off until this device registers, so it cannot turn a saved preference off. */}
           {canClearLiveActivitiesPreference &&
-          (liveActivityStatus === "signed-out" ||
-            (liveActivityStatus === "enabled" && !deviceRegistered)) ? (
+          Platform.OS === "android" &&
+          notificationStatus === "disabled" ? (
             <SettingsRow
               icon="bolt.circle"
               label={gt`Turn off Live Activity preference`}

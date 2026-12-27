@@ -481,7 +481,32 @@ export const make = Effect.gen(function* () {
       },
     );
 
-    yield* electronMenu.setApplicationMenu(template);
+    if (environment.platform !== "darwin") {
+      yield* electronMenu.setApplicationMenu(template);
+      return;
+    }
+    const running = m(msg`${{ appName: environment.displayName }} is running`);
+    yield* electronMenu.setApplicationMenu(template, {
+      tooltip: running,
+      items: [
+        { label: running, enabled: false },
+        { type: "separator" },
+        {
+          label: m(msg`Open ${{ appName: environment.displayName }}`),
+          click: () =>
+            runMenuEffect(
+              "open-window",
+              Effect.flatMap(DesktopWindow.DesktopWindow, (window) => window.activate),
+            ),
+        },
+        { label: m(msg("Settings...")), click: settingsClick },
+        { type: "separator" },
+        {
+          label: m(msg`Quit ${{ appName: environment.displayName }}`),
+          click: () => runMenuEffect("quit", electronApp.quit),
+        },
+      ],
+    });
   }).pipe(Effect.withSpan("desktop.menu.configure"));
 
   // Load the saved language before the first build so the menu never starts in English.

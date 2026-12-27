@@ -166,6 +166,8 @@
   "e70c04e71faf3b55": "Zoom",
   "212f81a832f97856": "Traer todo al frente",
   "b6cdad5a66a21f36": "Ayuda",
+  "9e1ef4124dded1b9": [["appName"], " está en ejecución"],
+  "e7526290d42a763c": ["Abrir ", ["appName"]],
   "cfbdf75fdb0c8102": "Interfaz personalizada",
   "0471e5fc4fdd0278": "Cadre cargará esta interfaz al iniciarse. Puedes volver a la anterior desde Ver.",
   "8186594f19285dea": "URL del servidor de desarrollo o carpeta de compilación",

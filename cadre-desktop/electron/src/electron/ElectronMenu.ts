@@ -8,6 +8,11 @@ import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
 
+interface StatusMenu {
+  readonly tooltip: string;
+  readonly items: readonly Electron.MenuItemConstructorOptions[];
+}
+
 export interface ElectronMenuPosition {
   readonly x: number;
   readonly y: number;
@@ -29,6 +34,7 @@ export interface ElectronMenuTemplateInput {
 
 const ElectronMenuOperation = Schema.Literals([
   "set-application-menu",
+  "set-status-menu",
   "popup-template",
   "show-context-menu",
 ]);
@@ -54,6 +60,7 @@ export class ElectronMenu extends Context.Service<
   {
     readonly setApplicationMenu: (
       template: readonly Electron.MenuItemConstructorOptions[],
+      status?: StatusMenu,
     ) => Effect.Effect<void>;
     readonly pasteAndMatchStyle: Effect.Effect<void>;
     readonly showContextMenu: (
@@ -127,9 +134,29 @@ function menuIconImage(dataUrl: string): Option.Option<Electron.NativeImage> {
   }
 }
 
+function createStatusItem(): Electron.Tray {
+  // The shared Cadre mark with transparent eyes. macOS tints the 20 × 18 pt template.
+  const icon = Electron.nativeImage.createFromBuffer(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAACgAAAAkCAYAAAD7PHgWAAAACXBIWXMAAAsTAAALEwEAmpwYAAABT0lEQVRYw2NgGAWjYBQMfyAFxFFAXAfE84F4JxAfAeIzQHwLiO8SwLegao9A9c6HmgUyU5JcR3EDcSEQnwPif0D8n0YYZPZZqF3cxDrOG4if09BRuDDITi9CjkuncYgRE6J5uBznO8COQ3akL7rjuAYoWvFFNxeyA3MHkeNgOBvZgUeI1DQFiBWAWBhqwDci9HyDqhWG6p1KpF2HkYuUP0Ro2Igl3RYToa8Qi77NROj7A4tmIyJ9lIDFIkUi9Cli0ZdIpJ0GIMV+RCoOwGKRABH6BLDoCyDSTnBujhrEDowcEg4c9FE86DMJscXMJiwWlRChr4jMYuY3cm1CbEE9FRoiIkCcQ0JBnQPVA9I7jUi7DiH7KGewV3WDvrEw2JpbPrjahKmDoMGaQ6hVDWp2PxsAx4Hs9CS2XwKK/wI6dpoKsKW5Id3tHAWjYBQMFQAA8CzFMkRmTxQAAAAASUVORK5CYII=",
+      "base64",
+    ),
+    { scaleFactor: 2 },
+  );
+  icon.setTemplateImage(true);
+  return new Electron.Tray(icon);
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
+  let statusItem: Electron.Tray | undefined;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      if (statusItem && !statusItem.isDestroyed()) statusItem.destroy();
+    }),
+  );
+
   let destructiveMenuIconCache: Option.Option<Electron.NativeImage> | undefined;
 
   const getDestructiveMenuIcon = (): Option.Option<Electron.NativeImage> => {
@@ -223,8 +250,8 @@ export const make = Effect.gen(function* () {
         target.pasteAndMatchStyle();
       }
     }),
-    setApplicationMenu: Effect.fn("ElectronMenu.setApplicationMenu")(function (template) {
-      return Effect.try({
+    setApplicationMenu: Effect.fn("ElectronMenu.setApplicationMenu")(function* (template, status) {
+      yield* Effect.try({
         try: () => {
           Electron.Menu.setApplicationMenu(Electron.Menu.buildFromTemplate([...template]));
         },
@@ -237,6 +264,26 @@ export const make = Effect.gen(function* () {
             cause,
           }),
       }).pipe(Effect.orDie);
+
+      if (platform !== "darwin" || !status) return;
+      yield* Effect.try({
+        try: () => {
+          const menu = Electron.Menu.buildFromTemplate([...status.items]);
+          statusItem ??= createStatusItem();
+          statusItem.setToolTip(status.tooltip);
+          statusItem.setContextMenu(menu);
+        },
+        catch: (cause) =>
+          new ElectronMenuOperationError({
+            operation: "set-status-menu",
+            platform,
+            windowId: null,
+            itemCount: status.items.length,
+            cause,
+          }),
+      }).pipe(
+        Effect.catch((error) => Effect.logWarning("Could not update the Cadre status menu", error)),
+      );
     }),
     popupTemplate: Effect.fn("ElectronMenu.popupTemplate")(function (input) {
       return input.template.length === 0

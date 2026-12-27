@@ -294,6 +294,12 @@ export type DetailRoutes = AddProjectRoutes & {
   };
   /** Standalone Workflows runs list across connected environments. */
   Workflows: undefined;
+  WebMiniApp: {
+    readonly environmentId: EnvironmentId;
+    readonly id: string;
+    readonly title: string;
+    readonly composerId?: string;
+  };
   /** apps/mobile's WorkflowRun: one workflow run; `title` names it until the run loads. */
   WorkflowRun: {
     readonly environmentId: EnvironmentId;
