@@ -1,5 +1,6 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import { CheckIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
@@ -97,7 +98,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
 });
 
 /**
- * Permission modes as one horizontal toggle, with the shown mode named below.
+ * Permission modes as a compact toggle or a list with provider-specific descriptions.
  * Each segment is a real menu radio item, so arrow keys reach it from the rest of the menu
  * and a pick closes the menu. Lives inside a Menu: the permissions chip, the model picker,
  * or the overflow menu.
@@ -116,6 +117,7 @@ export function ComposerPermissionsSection(props: {
     props.runtimeModeOptions.find((option) => option.mode === shownMode) ??
     resolveRuntimeModeOption("approval-required", messages);
   const descriptionId = useId();
+  const detailed = props.runtimeModeOptions.some((option) => option.showDetails);
   // Mounted only while a picker is open, so this asks the server again each time one opens.
   useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
   return (
@@ -129,7 +131,7 @@ export function ComposerPermissionsSection(props: {
         onValueChange={(value: RuntimeMode) => {
           if (value !== props.runtimeMode) props.onRuntimeModeChange(value);
         }}
-        className="flex rounded-lg bg-input/40 p-0.5"
+        className={detailed ? "grid gap-0.5" : "flex rounded-lg bg-input/40 p-0.5"}
         // Menus navigate with Up/Down only; the row reads horizontally, so Left/Right move too.
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -161,9 +163,29 @@ export function ComposerPermissionsSection(props: {
               onPointerLeave={() => setPreviewMode(null)}
               onFocus={() => setPreviewMode(option.mode)}
               onBlur={() => setPreviewMode(null)}
-              className="flex h-6 flex-1 cursor-pointer items-center justify-center text-muted-foreground outline-none first:rounded-l-md last:rounded-r-md data-disabled:cursor-not-allowed data-disabled:opacity-40 data-checked:bg-input/72 data-checked:text-foreground data-highlighted:text-foreground not-data-checked:data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2"
+              className={
+                detailed
+                  ? "flex cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-start outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  : "flex h-6 flex-1 cursor-pointer items-center justify-center text-muted-foreground outline-none first:rounded-l-md last:rounded-r-md data-disabled:cursor-not-allowed data-disabled:opacity-40 data-checked:bg-input/72 data-checked:text-foreground data-highlighted:text-foreground not-data-checked:data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2"
+              }
             >
-              <OptionIcon aria-hidden="true" className="size-3.5" />
+              <OptionIcon
+                aria-hidden="true"
+                className={detailed ? "mt-0.5 size-4 shrink-0" : "size-3.5"}
+              />
+              {detailed && (
+                <>
+                  <span className="grid flex-1 gap-0.5 whitespace-normal">
+                    <span className="font-medium text-sm">{option.label}</span>
+                    <span className="text-muted-foreground text-xs leading-4">
+                      {option.disabledReason ?? option.description}
+                    </span>
+                  </span>
+                  {props.runtimeMode === option.mode && (
+                    <CheckIcon className="mt-0.5 size-4" aria-hidden="true" />
+                  )}
+                </>
+              )}
             </MenuPrimitive.RadioItem>
           );
         })}
@@ -174,20 +196,25 @@ export function ComposerPermissionsSection(props: {
           {option.disabledReason ?? option.description}
         </span>
       ))}
-      <div className="grid gap-0.5" aria-hidden="true">
-        <span
-          className={
-            shownMode === props.runtimeMode
-              ? "text-foreground text-sm"
-              : "text-muted-foreground text-sm"
-          }
-        >
-          {shown.label}
-        </span>
-        {/* Two lines reserved so the menu does not shift while you preview modes. */}
-        <span className="min-h-8 text-muted-foreground text-xs leading-4">
-          {shown.disabledReason ?? shown.description}
-        </span>
+      {!detailed && (
+        <div className="grid gap-0.5" aria-hidden="true">
+          <span
+            className={
+              shownMode === props.runtimeMode
+                ? "text-foreground text-sm"
+                : "text-muted-foreground text-sm"
+            }
+          >
+            {shown.label}
+          </span>
+          {/* Two lines reserved so the menu does not shift while you preview modes. */}
+          <span className="min-h-8 text-muted-foreground text-xs leading-4">
+            {shown.disabledReason ?? shown.description}
+          </span>
+        </div>
+      )}
+      <div className="border-border border-t pt-1.5 text-muted-foreground text-xs leading-4">
+        <T>Changing permissions restarts the active turn.</T>
       </div>
     </div>
   );

@@ -456,6 +456,30 @@ export function formatProviderSubagentStatus(
     : resolve(msg`${{ label }} in ${{ elapsed }}`);
 }
 
+export function compatiblePermission(
+  mode: EnvironmentThreadShell["runtimeMode"],
+  supported: ServerProvider["supportedRuntimeModes"],
+) {
+  return supported?.length && !supported.includes(mode) ? "approval-required" : mode;
+}
+
+export function runtimeModeChange(
+  thread: Pick<EnvironmentThreadShell, "id" | "modelSelection" | "runtime" | "runtimeMode">,
+  instanceId: ProviderInstanceId,
+  runtimeMode: EnvironmentThreadShell["runtimeMode"],
+  activeRunId = thread.runtime?.activeRunId,
+) {
+  // A different account is still a draft until the user sends the handoff.
+  if (instanceId !== thread.modelSelection.instanceId || runtimeMode === thread.runtimeMode)
+    return null;
+  return {
+    threadId: thread.id,
+    runtimeMode,
+    expectedProviderInstanceId: instanceId,
+    ...(activeRunId ? { restartRunId: activeRunId } : {}),
+  };
+}
+
 /** The run a manual continuation resumes; the server holds the queue until it does. */
 export function deriveResumableRunId(
   projection: Pick<

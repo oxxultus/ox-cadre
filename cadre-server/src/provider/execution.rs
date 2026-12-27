@@ -127,6 +127,15 @@ pub(super) async fn record(
     Ok(())
 }
 
+#[derive(Debug)]
+struct ModeChanged(cadre_provider_core::RuntimeMode);
+
+impl std::fmt::Display for ModeChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Permissions changed during startup")
+    }
+}
+
 async fn open(
     app: &App,
     job: &Arc<Job>,
@@ -167,7 +176,7 @@ async fn open(
     } else {
         let cwd = Path::new(&job.cwd);
         let mut session = provider
-            .connect_for_prompt(cwd, false, job.suggestions)
+            .connect_for_prompt(cwd, false, job.suggestions, job.mode)
             .await?;
         let (mut servers, routes) = plan.session().await?;
         let requests = if matches!(&session,Session::Acp(client) if !client.supports_http_mcp()) {
@@ -203,10 +212,30 @@ async fn open(
         }
     };
     session.client.select_options(&job.options).await?;
+    if provider.local_cli == Some(LocalCli::Antigravity)
+        && let Session::Acp(client) = &mut session.client
+    {
+        let mode = if job.mode == cadre_provider_core::RuntimeMode::Auto {
+            "auto"
+        } else {
+            "default"
+        };
+        client.select_mode(mode).await?;
+    }
     let session_id = session.client.id().to_owned();
     let driver = provider.driver.name();
     let sign_ins = plan.pending();
     record(app, job, move |db, job, now| {
+        let saved: String = db.query_row(
+            "SELECT runtime_mode FROM orchestration_v2_projection_threads WHERE thread_id=?1",
+            [&job.thread],
+            |row| row.get(0),
+        )?;
+        if saved != job.mode.id() {
+            return Err(anyhow::Error::msg(ModeChanged(
+                cadre_provider_core::RuntimeMode::parse(&saved)?,
+            )));
+        }
         turn::advance(
             db,
             &job.thread,
@@ -470,7 +499,7 @@ async fn flush_message(app: &App, job: &Arc<Job>, body: &str) -> Result<()> {
 
 async fn run(
     app: App,
-    job: Arc<Job>,
+    mut job: Arc<Job>,
     cached: Option<CachedSession>,
     mut stop: oneshot::Receiver<()>,
     steering: Option<mpsc::Receiver<cadre_codex::SteerInput>>,
@@ -478,7 +507,16 @@ async fn run(
 ) {
     let startup = tokio::select! {
         _=&mut stop=>return,
-        result=timeout(Duration::from_secs(45),open(&app,&job,cached))=>result,
+        result=timeout(Duration::from_secs(45),async {
+            let mut reuse = cached;
+            loop {
+                let result = open(&app, &job, reuse.take()).await;
+                let Some(changed) = result.as_ref().err().and_then(|err| err.downcast_ref::<ModeChanged>()) else {
+                    break result;
+                };
+                Arc::make_mut(&mut job).mode = changed.0;
+            }
+        })=>result,
     };
     let mut text = String::new();
     let mut idle = None;
@@ -497,16 +535,12 @@ async fn run(
             asks.end()
         }
         match result {
-            Ok((End::Planned, reuse)) => {
-                idle = reuse.then_some(session);
-                Ok(End::Planned)
+            Ok((end, reuse)) => {
+                if reuse && (end == End::Planned || (end == End::Complete && !text.is_empty())) {
+                    idle = Some(session);
+                }
+                Ok(end)
             }
-            Ok((End::Complete, reuse)) if !text.is_empty() => {
-                idle = reuse.then_some(session);
-                Ok(End::Complete)
-            }
-            Ok((End::Cancelled, _)) => Ok(End::Cancelled),
-            Ok((End::Complete, _)) => Err("The agent returned no text."),
             Err(_) => Err("The agent stopped before completing the response."),
         }
     } else {
@@ -539,14 +573,23 @@ fn finish(
     }
     app.store.commit_thread(&job.thread, None, |db, now| {
         let progress = match outcome {
+            Ok(End::Complete) if text.is_empty() => {
+                // An ACP agent can end the turn immediately after a denied permission.
+                if provider.driver == Driver::AcpRegistry && turn::approval::declined(db, &job)? {
+                    Progress::Interrupted
+                } else {
+                    Progress::Failed("The agent returned no text.")
+                }
+            }
             Ok(End::Complete | End::Planned) => Progress::Completed(&text),
             Ok(End::Cancelled) => Progress::Interrupted,
             Err(message) => Progress::Failed(message),
         };
         turn::advance(db, &job.thread, &job.run, now, progress)
     })?;
-    let mut suggestion =
-        suggestion.filter(|_| matches!(outcome, Ok(End::Complete)) && job.slash_command.is_none());
+    let mut suggestion = suggestion.filter(|_| {
+        matches!(outcome, Ok(End::Complete)) && !text.is_empty() && job.slash_command.is_none()
+    });
     if suggestion
         .as_ref()
         .and_then(|s| s.selection.as_ref())

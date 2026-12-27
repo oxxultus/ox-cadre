@@ -190,7 +190,13 @@ impl Provider {
             .is_none_or(|v| v.load(std::sync::atomic::Ordering::Acquire))
     }
     async fn connect(&self, cwd: &Path, interactive: bool) -> Result<Session> {
-        self.connect_for_prompt(cwd, interactive, false).await
+        self.connect_for_prompt(
+            cwd,
+            interactive,
+            false,
+            cadre_provider_core::RuntimeMode::Supervised,
+        )
+        .await
     }
 
     async fn connect_for_prompt(
@@ -198,6 +204,7 @@ impl Provider {
         cwd: &Path,
         interactive: bool,
         suggestions: bool,
+        mode: cadre_provider_core::RuntimeMode,
     ) -> Result<Session> {
         ensure!(self.installed(), "Install managed Codex first");
         let home = self.directory.join("home");
@@ -257,9 +264,13 @@ impl Provider {
                 .await?,
             ));
         }
+        let mut arguments = self.arguments.clone();
+        if self.local_cli == Some(LocalCli::Antigravity) {
+            arguments.push(local_cli::antigravity_flag(mode)?.to_owned());
+        }
         cadre_acp::Session::connect(
             &self.command,
-            &self.arguments,
+            &arguments,
             &environment,
             cwd,
             (self.auth_enabled && self.local_cli.is_none()).then_some(home.as_path()),

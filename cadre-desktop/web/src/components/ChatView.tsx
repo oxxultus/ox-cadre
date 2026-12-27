@@ -643,12 +643,6 @@ export default function ChatView(props: ChatViewProps) {
     reportFailure: false,
   });
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
-    reportFailure: false,
-  });
-  const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
-    reportFailure: false,
-  });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
@@ -2513,36 +2507,6 @@ export default function ChatView(props: ChatViewProps) {
       }
     }
 
-    if (input.runtimeMode !== serverThread.runtimeMode) {
-      result = mapAtomCommandResult(
-        await setThreadRuntimeMode({
-          environmentId,
-          input: {
-            threadId: input.threadId,
-            runtimeMode: input.runtimeMode,
-            createdAt: input.createdAt,
-          },
-        }),
-        () => undefined,
-      );
-      if (result._tag === "Failure") {
-        return result;
-      }
-    }
-
-    if (input.interactionMode !== serverThread.interactionMode) {
-      result = mapAtomCommandResult(
-        await setThreadInteractionMode({
-          environmentId,
-          input: {
-            threadId: input.threadId,
-            interactionMode: input.interactionMode,
-            createdAt: input.createdAt,
-          },
-        }),
-        () => undefined,
-      );
-    }
     return result;
   };
 

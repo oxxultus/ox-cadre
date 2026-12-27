@@ -1,3 +1,4 @@
+import { compatiblePermission } from "@t3tools/client-runtime/state/thread-execution";
 import { type M, msg } from "gt-react-native";
 import {
   clampFileAttachmentUploadBytes,
@@ -138,7 +139,7 @@ export function resolveQueuedThreadSettings(
   message: QueuedThreadMessage,
   thread: ThreadSettingsSnapshot,
   providers: ReadonlyArray<
-    Pick<ServerProvider, "instanceId" | "showInteractionModeToggle"> & {
+    Pick<ServerProvider, "instanceId" | "showInteractionModeToggle" | "supportedRuntimeModes"> & {
       readonly driver?: ServerProvider["driver"];
       readonly models: ReadonlyArray<Pick<ServerProviderModel, "slug" | "capabilities">>;
     }
@@ -154,7 +155,10 @@ export function resolveQueuedThreadSettings(
             provider.models.find((model) => model.slug === selection.model)?.capabilities,
           )
         : withImplicitFastModeSelection(selection, providers),
-    runtimeMode: message.runtimeMode ?? thread.runtimeMode,
+    runtimeMode: compatiblePermission(
+      message.runtimeMode ?? thread.runtimeMode,
+      provider?.supportedRuntimeModes,
+    ),
     interactionMode: resolveProviderInteractionMode(
       provider,
       message.interactionMode ?? thread.interactionMode,

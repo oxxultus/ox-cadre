@@ -161,6 +161,8 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
   readonly runtimeMode: RuntimeMode;
+  readonly expectedProviderInstanceId?: ModelSelection["instanceId"];
+  readonly restartRunId?: RunId;
 }
 
 export interface SetThreadInteractionModeInput extends ThreadCommandInput {
@@ -212,6 +214,10 @@ interface StartThreadBootstrap {
 }
 
 export interface StartThreadTurnInput extends ThreadCommandInput {
+  readonly savedModes?: {
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+  };
   readonly manualContinuationOfRunId?: RunId;
   readonly message: {
     readonly messageId: MessageId;
@@ -847,6 +853,10 @@ export const setThreadRuntimeMode = Effect.fn("EnvironmentCommands.setThreadRunt
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       runtimeMode: input.runtimeMode,
+      ...(input.expectedProviderInstanceId
+        ? { expectedProviderInstanceId: input.expectedProviderInstanceId }
+        : {}),
+      ...(input.restartRunId ? { restartRunId: input.restartRunId } : {}),
     });
   },
 );
@@ -969,10 +979,17 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   }
 
   const requestedMode = input.dispatchMode ?? "auto";
+  const modes =
+    input.savedModes &&
+    (input.savedModes.runtimeMode !== input.runtimeMode ||
+      input.savedModes.interactionMode !== input.interactionMode)
+      ? { turnModes: { runtimeMode: input.runtimeMode, interactionMode: input.interactionMode } }
+      : {};
   if (requestedMode === "start") {
     return yield* dispatchMessage(
       {
         type: "message.dispatch",
+        ...modes,
         commandId,
         createdBy: "user",
         creationSource: input.creationSource ?? "web",
@@ -1011,6 +1028,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   return yield* dispatchMessage(
     {
       type: "message.dispatch",
+      ...modes,
       commandId,
       createdBy: "user",
       creationSource: input.creationSource ?? "web",

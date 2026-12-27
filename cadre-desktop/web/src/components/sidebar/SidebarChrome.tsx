@@ -269,10 +269,12 @@ export function SidebarQuickLinks() {
         <BlocksIcon className="size-4" />
         {gt`Tools`}
       </Link>
-      <Link to="/workflows" onClick={closeMobile} className={rowClass}>
-        <WorkflowIcon className="size-4" />
-        {gt`Workflows`}
-      </Link>
+      {expanded ? (
+        <Link to="/workflows" onClick={closeMobile} className={rowClass}>
+          <WorkflowIcon className="size-4" />
+          {gt`Workflows`}
+        </Link>
+      ) : null}
       {expanded && showPullRequests ? (
         <Link
           to="/pull-requests"
@@ -295,17 +297,15 @@ export function SidebarQuickLinks() {
           {gt({ context: "sidebar link to the list of issues" })`Issues`}
         </Link>
       ) : null}
-      {(showPullRequests || showIssues) && (
-        <button
-          type="button"
-          className={cn(rowClass, "cursor-pointer")}
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
-          {expanded ? gt`Collapse tools` : gt`More tools`}
-        </button>
-      )}
+      <button
+        type="button"
+        className={cn(rowClass, "cursor-pointer")}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
+        {expanded ? gt`Collapse tools` : gt`More tools`}
+      </button>
     </>
   );
 }

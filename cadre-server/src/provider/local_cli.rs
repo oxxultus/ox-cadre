@@ -4,6 +4,16 @@ use super::*;
 use cadre_provider_core::{AuthMethod, Model, Process};
 use std::process::Stdio;
 
+// Turbo is a process flag, independent of the ACP session's mode selector.
+pub(super) fn antigravity_flag(mode: cadre_provider_core::RuntimeMode) -> Result<&'static str> {
+    use cadre_provider_core::RuntimeMode;
+    match mode {
+        RuntimeMode::Full => Ok("--dangerously-skip-permissions"),
+        RuntimeMode::Supervised | RuntimeMode::Auto => Ok("--sandbox"),
+        RuntimeMode::Edits => anyhow::bail!("Unsupported Antigravity permissions"),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum LocalCli {
     Claude,

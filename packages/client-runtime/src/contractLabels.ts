@@ -21,6 +21,26 @@ import type { IdleCompactionMode } from "@t3tools/contracts/settings";
 import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+export function antigravityPermission(instanceId: string | undefined, mode: RuntimeMode) {
+  if (instanceId !== "localGoogle") return undefined;
+  switch (mode) {
+    case "approval-required":
+      return {
+        label: msg("Request review"),
+        description: msg("Run commands in a sandbox and ask before sensitive actions."),
+      };
+    case "auto":
+      return { label: msg("Auto"), description: msg("Let Antigravity decide when to ask.") };
+    case "full-access":
+      return {
+        label: msg("Turbo"),
+        description: msg("Run without a sandbox and skip most approvals."),
+      };
+    default:
+      return undefined;
+  }
+}
+
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
   "Check project and base branch": msg("Check project and base branch"),

@@ -84,6 +84,17 @@ fn events(run: &str, node: Value, runtime: Value, item: Value) -> Vec<Event> {
     ]
 }
 
+pub(crate) fn declined(db: &Connection, job: &Job) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM orchestration_v2_projection_nodes n
+         JOIN orchestration_v2_projection_runtime_requests q USING(thread_id,node_id)
+         WHERE n.thread_id=?1 AND n.run_id=?2 AND n.kind='approval_request'
+         AND q.status='resolved' AND json_extract(q.payload_json,'$.decision') IN ('decline','cancel'))",
+        [&job.thread, &job.run],
+        |row| row.get(0),
+    )?)
+}
+
 pub(crate) fn dismiss(
     db: &Connection,
     thread: &str,

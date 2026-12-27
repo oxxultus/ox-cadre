@@ -319,6 +319,8 @@ impl Instances {
             // The native Claude updater switches this link to the new release.
             if cli == LocalCli::Claude {
                 provider.command = installed_cli("claude").context("Claude not installed")?;
+            } else if cfg!(target_os = "macos") && self.sources.0.turn_tools {
+                provider.runtime_modes = vec!["approval-required", "auto", "full-access"];
             }
             provider.local_cli = Some(cli);
             provider.auth_enabled = true;

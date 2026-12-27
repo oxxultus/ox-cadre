@@ -1,4 +1,5 @@
 import {
+  antigravityPermission,
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
@@ -107,6 +108,7 @@ export function resolveRuntimeModeOption(
   description: string;
   icon: LucideIcon;
   disabledReason?: string;
+  showDetails?: boolean;
 } {
   const config = runtimeModeConfig[mode];
   return {
@@ -141,9 +143,19 @@ export function resolveRuntimeModeOptions(
   managedPolicy: ManagedPolicySummary | undefined,
   resolve: MessageResolver = mSource,
   limits?: ReadonlyArray<ProviderRuntimeModeLimit>,
+  instanceId?: string,
 ) {
   return modes.map((mode) => {
-    const option = resolveRuntimeModeOption(mode, resolve);
+    const base = resolveRuntimeModeOption(mode, resolve);
+    const custom = antigravityPermission(instanceId, mode);
+    const option = custom
+      ? {
+          ...base,
+          label: resolve(custom.label),
+          description: resolve(custom.description),
+          showDetails: true,
+        }
+      : base;
     const disabledReason =
       runtimeModeDenial(managedPolicy, mode, resolve) ??
       providerRuntimeModeLimitMessage(limits, mode, resolve);

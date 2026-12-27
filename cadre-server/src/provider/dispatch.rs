@@ -279,6 +279,34 @@ fn dispatch_inner(
                 if let Some(turn::Origin::PullRequest(change)) = origin {
                     updates.push(change.apply(tx, id, now)?);
                 }
+                if kind == "message.dispatch" && let Some(modes) = input.get("turnModes") {
+                    ensure!(origin.is_none() && input.get("guestMessageId").is_none()
+                        && provider.supports_mode(required(modes, "runtimeMode")?)
+                        && provider.supports_interaction(required(modes, "interactionMode")?),
+                        "Unsupported message modes");
+                }
+                if kind == "thread.runtime-mode.set" {
+                    let thread = detail::thread(tx, id)?;
+                    ensure!(origin.is_none() && thread["providerInstanceId"] == provider.instance
+                        && input.get("expectedProviderInstanceId").is_none_or(|v| *v == thread["providerInstanceId"]),
+                        "Provider changed");
+                    if let Some(target) = input.get("restartRunId") {
+                        allow_only(&input, &["runtimeMode","expectedProviderInstanceId","restartRunId"])?;
+                        let run = target.as_str().context("Missing active run")?;
+                        ensure!(pool.running.contains_key(run)
+                            && provider.supports_mode(required(&input, "runtimeMode")?)
+                            && thread["runtimeMode"] != input["runtimeMode"]
+                            && thread["archivedAt"].is_null()
+                            && thread["delegatedFrom"].is_null()
+                            && thread["lineage"]["relationshipToParent"] != "subagent"
+                            && crate::peers::handoff::writable(&thread)
+                            && (provider.driver == Driver::Codex || provider.local_cli == Some(LocalCli::Antigravity)),
+                            "Cannot restart this turn");
+                        let (events, interrupt) = turn::queue::restart_with_mode(tx, &input, thread, run, now)?;
+                        if interrupt { stop = Some(run.to_owned()); }
+                        return Ok(events);
+                    }
+                }
                 if change
                     || (inline
                         && detail::thread(tx, id)?["modelSelection"] != input["modelSelection"])

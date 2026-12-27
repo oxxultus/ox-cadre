@@ -14,7 +14,13 @@ import {
   type ThreadId,
   RuntimeMode,
 } from "@t3tools/contracts";
-import type { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  type deriveThreadStructureRuntime,
+  runtimeModeChange,
+} from "@t3tools/client-runtime/state/thread-execution";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { threadEnvironment } from "../../state/threads";
+import { resolveCompatibleRuntimeMode } from "./runtimeModeConfig";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toastManager } from "../ui/toast";
@@ -95,6 +101,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const applyThreadModelPick = useApplyThreadModelPick();
+  const changeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
+    label: "change permissions",
+  });
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -102,6 +111,22 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     setComposerDraftRuntimeMode(composerDraftTarget, mode);
     if (isLocalDraftThread) {
       setDraftThreadContext(composerDraftTarget, { runtimeMode: mode });
+    } else if (activeThread) {
+      const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      const instance =
+        draft?.modelSelectionExplicit && draft.activeProvider
+          ? draft.activeProvider
+          : activeThread.modelSelection.instanceId;
+      const request = runtimeModeChange(activeThread, instance, mode, activeRuntime?.activeRunId);
+      if (request) {
+        void changeMode({ environmentId, input: request }).then(() => {
+          const saved = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+          // Release the optimistic pick so later permission changes from other clients show.
+          if (saved?.runtimeMode === mode && saved.activeProvider === draft?.activeProvider) {
+            setComposerDraftRuntimeMode(composerDraftTarget, null);
+          }
+        });
+      }
     }
     scheduleComposerFocus();
   };
@@ -247,6 +272,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
+    const compatible = resolveCompatibleRuntimeMode(runtimeMode, entry?.supportedRuntimeModes).mode;
+    if (compatible !== runtimeMode) {
+      setComposerDraftRuntimeMode(composerDraftTarget, compatible);
+      if (isLocalDraftThread)
+        setDraftThreadContext(composerDraftTarget, { runtimeMode: compatible });
+    }
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };

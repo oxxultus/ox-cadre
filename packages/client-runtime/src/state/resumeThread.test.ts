@@ -28,8 +28,6 @@ function setup(options: { readonly startTurnFails?: boolean } = {}) {
     modelSelection: null,
     messageId: MessageId.make("message"),
     createdAt: "2026-10-30T00:00:00.000Z",
-    setRuntimeMode: record("setRuntimeMode"),
-    setInteractionMode: record("setInteractionMode"),
     startTurn: record("startTurn", options.startTurnFails),
     resumeQueue: record("resumeQueue"),
   } as const;
@@ -57,7 +55,7 @@ describe("resumeThread", () => {
     expect(calls.map((call) => call.command)).toEqual(["startTurn"]);
   });
 
-  it("saves changed modes to the thread before continuing", async () => {
+  it("sends changed modes atomically with the continuation", async () => {
     const { calls, base } = setup();
     await resumeThread({
       ...base,
@@ -67,11 +65,12 @@ describe("resumeThread", () => {
       queueHeld: false,
     });
 
-    expect(calls.map((call) => call.command)).toEqual([
-      "setRuntimeMode",
-      "setInteractionMode",
-      "startTurn",
-    ]);
+    expect(calls.map((call) => call.command)).toEqual(["startTurn"]);
+    expect(calls[0]?.input).toMatchObject({
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+      savedModes: { runtimeMode: "full-access", interactionMode: "default" },
+    });
   });
 
   it("resumes a held queue directly when no run needs continuing", async () => {

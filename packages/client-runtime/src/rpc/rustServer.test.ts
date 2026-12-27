@@ -244,9 +244,26 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
     supportedReasoningEfforts:[{reasoningEffort:"low"},{reasoningEffort:"high"}]}],nextCursor:null});
   else if(method==="skills/list")ok({data:[{cwd:params.cwds[0],skills:["off","project","thread"].map(name=>({name,path:params.cwds[0]+"/"+name+"/SKILL.md",enabled:true}))}]});
   else if(method==="configRequirements/read")ok({requirements:null});
-  else if(method==="thread/resume"&&params.threadId===threadId&&params.approvalPolicy==="on-request"&&params.sandbox==="read-only"
-    &&params.config.skills.config.map(rule=>rule.enabled===false&&rule.name).join(",")==="off,project"){
+  else if((method==="thread/resume"||method==="thread/start")&&params.sandbox==="danger-full-access"&&params.approvalPolicy?.granular?.sandbox_approval===false){
+    ok({thread:{id:threadId},model:params.model,cwd:params.cwd,sandbox:{type:"dangerFullAccess"},approvalPolicy:params.approvalPolicy,approvalsReviewer:"user"});
+  }else if(method==="turn/start"&&params.sandboxPolicy.type==="dangerFullAccess"&&params.approvalPolicy?.granular?.sandbox_approval===false){
+    ok({turn:{id:turnId}});
+    if(params.input.some(part=>part.text==="wait-full")) {
+      notify("item/agentMessage/delta",{itemId:"full-wait",delta:"waiting for downgrade "});
+      return;
+    }
+    reply({id:704,method:"mcpServer/elicitation/request",params:{threadId,turnId,serverName:"cadre",mode:"form",
+      message:"Allow tool?",requestedSchema:{type:"object",properties:{}},_meta:{codex_approval_kind:"mcp_tool_call",tool_name:"orchestrator_capabilities"}}});
+  }else if(id===704&&result?.action==="accept"){
+    notify("item/completed",{item:{type:"agentMessage",id:"full",text:"full-access confirmed"}});
+    notify("turn/completed",{turn:{id:turnId,status:"completed"}});
+  }else if(method==="thread/resume"&&params.threadId===threadId&&params.approvalPolicy==="on-request"&&params.sandbox==="read-only"
+    &&(params.config.skills===undefined||params.config.skills.config.map(rule=>rule.enabled===false&&rule.name).join(",")==="off,project")){
     ok({thread:{id:threadId},model:params.model,cwd:params.cwd,sandbox:{type:"readOnly"},approvalPolicy:params.approvalPolicy,approvalsReviewer:"user"});
+  }else if(method==="turn/start"&&params.sandboxPolicy.type==="readOnly"&&params.approvalPolicy==="on-request"&&params.input.some(part=>part.text==="Continue where you left off."||part.text==="saved followup")){
+    ok({turn:{id:turnId}});
+    notify("item/completed",{item:{type:"agentMessage",id:"lowered",text:"supervised confirmed"}});
+    notify("turn/completed",{turn:{id:turnId,status:"completed"}});
   }else if(method==="turn/start"&&params.input.some(part=>part.text==="wait-for-steering")){
     ok({turn:{id:turnId}});
     notify("item/agentMessage/delta",{itemId:"prompt",delta:"waiting "});
@@ -1292,7 +1309,8 @@ function verifyQueue(client: WsRpcProtocolClient, home: string) {
       expect(end.nodes.find((node) => node.id === end.runtimeRequests[0]?.nodeId)?.status).toBe(
         choice === "interrupt" ? "cancelled" : "completed",
       );
-      if (choice === "accept") expect(end.runs[0]?.status).toBe("completed");
+      expect(end.runs[0]?.status).toBe(choice === "accept" ? "completed" : "interrupted");
+      expect(end.turnItems.some((item) => item.type === "error")).toBe(false);
       expect(
         yield* Effect.isFailure(
           dispatch({ ...answer, commandId: CommandId.make("late-" + choice) }),
@@ -3737,7 +3755,7 @@ function verifyProvider(
         workspaceStrategy: { type: "root" },
         initialMessage: {
           messageId: MessageId.make("first-" + key),
-          text: key === "steering" ? "wait-for-steering" : "첫 메시지",
+          text: key === "steering" || key === "permissions" ? "wait-for-steering" : "첫 메시지",
           attachments: [],
         },
       });
@@ -3746,7 +3764,7 @@ function verifyProvider(
         Stream.takeUntil((item) => {
           const run =
             item.kind === "snapshot"
-              ? item.projection.runs.at(-1)
+              ? item.projection.runs.find((r) => r.ordinal === ordinal)
               : item.kind === "event" && item.event.type === "run.updated"
                 ? item.event.payload
                 : undefined;
@@ -4121,7 +4139,7 @@ function verifyProvider(
         type: "provider.switch",
         threadId: forkId,
         commandId: CommandId.make("switch-away"),
-        modelSelection: { instanceId: agent, model: "multi-turn" },
+        modelSelection: { instanceId: agent, model: "approval" },
       } as const;
       const switched = yield* dispatch(switchTarget);
       expect(yield* dispatch(switchTarget)).toEqual(switched);
@@ -4132,14 +4150,59 @@ function verifyProvider(
       yield* dispatch({
         ...followUp,
         threadId: forkId,
+        messageId: MessageId.make("away-message"),
+        commandId: CommandId.make("ask-away"),
+        attachments: [],
+        text: "away-question",
+      });
+      yield* client["orchestration.subscribeThread"]({ threadId: forkId }).pipe(
+        Stream.takeUntil((item) =>
+          item.kind === "snapshot"
+            ? item.projection.runtimeRequests.some((r) => r.status === "pending")
+            : item.kind === "event" &&
+              item.event.type === "runtime-request.updated" &&
+              item.event.payload.status === "pending",
+        ),
+        Stream.runDrain,
+      );
+      const away = yield* client["orchestration.getThreadProjection"]({ threadId: forkId });
+      const interrupted = away.runs.at(-1)!.id;
+      yield* dispatch({
+        type: "run.interrupt",
+        threadId: forkId,
+        commandId: CommandId.make("stop-away"),
+        runId: interrupted,
+      });
+      const resume = {
+        type: "message.dispatch",
+        threadId: forkId,
         messageId: MessageId.make("switch-back-message"),
         commandId: CommandId.make("switch-back"),
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+        manualContinuationOfRunId: interrupted,
         attachments: [],
-        text: "fork-question",
+        text: "Continue where you left off.",
         modelSelection: { instanceId: second, model: "multi-turn" },
-      });
-      yield* waitForTurn(forkId, 2);
+      } as const;
+      const resumed = yield* dispatch(resume);
+      expect(yield* dispatch(resume)).toEqual(resumed);
+      yield* waitForTurn(forkId, 3);
+      expect(
+        yield* Effect.isFailure(
+          dispatch({
+            ...resume,
+            commandId: CommandId.make("stale-resume"),
+            messageId: MessageId.make("stale-message"),
+          }),
+        ),
+      ).toBe(true);
       const returned = yield* client["orchestration.getThreadProjection"]({ threadId: forkId });
+      expect(returned.runs.at(-1)).toMatchObject({
+        status: "completed",
+        manualContinuationOfRunId: interrupted,
+      });
       expect(returned.thread.providerInstanceId).toBe(second);
       expect(returned.thread.activeProviderThreadId).not.toBe(
         forkView.thread.activeProviderThreadId,
@@ -4393,6 +4456,23 @@ function verifyProvider(
         });
         yield* chooseProvider("return-to-codex", codexSelection);
         expect((yield* switchedThread()).thread.runtimeMode).toBe("approval-required");
+        yield* chooseProvider("pick-supervised-before-inline-switch", switchTarget.modelSelection);
+        const nextOrdinal = (yield* switchedThread()).runs.at(-1)!.ordinal + 1;
+        yield* dispatch({
+          ...followUp,
+          threadId: forkId,
+          commandId: CommandId.make("inline-switch-and-raise"),
+          messageId: MessageId.make("return-full"),
+          attachments: [],
+          modelSelection: codexSelection,
+          turnModes: { runtimeMode: "full-access", interactionMode: "default" },
+        });
+        yield* waitForTurn(forkId, nextOrdinal);
+        expect((yield* switchedThread()).thread).toMatchObject({
+          providerInstanceId: instanceId,
+          runtimeMode: "full-access",
+        });
+        expect((yield* switchedThread()).messages.at(-1)?.text).toBe("full-access confirmed");
         expect(
           (yield* client["server.refreshProviders"]({ ...account, limitsOnly: true })).providers[0]
             ?.usageLimits,
@@ -4438,6 +4518,7 @@ function verifyProvider(
           ...followUp,
           ...steerThread,
           commandId: CommandId.make("direct-steer"),
+          turnModes: { runtimeMode: "full-access", interactionMode: "default" },
           messageId: MessageId.make("inline-steer"),
           modelSelection: steering.projection.thread.modelSelection,
           attachments: (yield* uploadPixel("inline-steer")).attachments,
@@ -4494,6 +4575,7 @@ function verifyProvider(
           Stream.runHead,
         );
         const steered = yield* client["orchestration.getThreadProjection"](steerThread);
+        expect(steered.thread.runtimeMode).toBe("approval-required");
         expect(steered.runs.slice(1).map((r) => r.status)).toEqual(["cancelled", "cancelled"]);
         expect(
           steered.messages
@@ -4510,6 +4592,108 @@ function verifyProvider(
         expect(
           steered.turnItems.find((i) => i.type === "user_message" && i.text === "follow-steer"),
         ).toMatchObject({ inputIntent: "steer", runId: promote.targetRunId });
+        const live = yield* launch(
+          "fixture",
+          instanceId,
+          "permissions",
+          { id: "reasoningEffort", value: "high" },
+          projectHistory,
+        );
+        const liveThread = { threadId: live.threadId };
+        yield* client["orchestration.subscribeThread"](liveThread).pipe(
+          Stream.filter((item) =>
+            item.kind === "snapshot"
+              ? item.projection.messages.some((m) => m.text === "waiting ")
+              : item.kind === "event" &&
+                item.event.type === "message.updated" &&
+                item.event.payload.text === "waiting ",
+          ),
+          Stream.runHead,
+        );
+        const modeChange = {
+          type: "thread.runtime-mode.set",
+          ...liveThread,
+          commandId: CommandId.make("raise-mode"),
+          runtimeMode: "full-access",
+          expectedProviderInstanceId: instanceId,
+          restartRunId: live.projection.runs[0]!.id,
+        } as const;
+        const changed = yield* dispatch(modeChange);
+        expect(yield* dispatch(modeChange)).toEqual(changed);
+        yield* waitForTurn(live.threadId, 2);
+        const continued = yield* client["orchestration.getThreadProjection"](liveThread);
+        expect(continued.thread.runtimeMode).toBe("full-access");
+        expect(continued.runs.map((r) => r.status)).toEqual(["interrupted", "completed"]);
+        expect(continued.messages.at(-1)?.text).toBe("full-access confirmed");
+        expect(
+          yield* Effect.isFailure(
+            dispatch({
+              ...modeChange,
+              commandId: CommandId.make("stale-mode"),
+              runtimeMode: "approval-required",
+            }),
+          ),
+        ).toBe(true);
+        yield* dispatch({
+          ...followUp,
+          ...liveThread,
+          attachments: [],
+          commandId: CommandId.make("full-active"),
+          messageId: MessageId.make("wait-full"),
+          text: "wait-full",
+        });
+        yield* client["orchestration.subscribeThread"](liveThread).pipe(
+          Stream.filter((item) =>
+            item.kind === "snapshot"
+              ? item.projection.messages.some((m) => m.text === "waiting for downgrade ")
+              : item.kind === "event" &&
+                item.event.type === "message.updated" &&
+                item.event.payload.text === "waiting for downgrade ",
+          ),
+          Stream.runHead,
+        );
+        const activeFull = (yield* client["orchestration.getThreadProjection"](liveThread)).runs.at(
+          -1,
+        )!;
+        yield* dispatch({
+          ...followUp,
+          ...liveThread,
+          attachments: [],
+          commandId: CommandId.make("limited-steer"),
+          messageId: MessageId.make("limited-steer"),
+          text: "saved followup",
+          deliveryIntent: "steer",
+          turnModes: { runtimeMode: "approval-required", interactionMode: "default" },
+        });
+        expect(
+          (yield* client["orchestration.getThreadProjection"](liveThread)).runs.at(-1),
+        ).toMatchObject({ status: "queued", queuedModes: { runtimeMode: "approval-required" } });
+        yield* dispatch({
+          ...modeChange,
+          commandId: CommandId.make("lower-mode"),
+          runtimeMode: "approval-required",
+          restartRunId: activeFull.id,
+        });
+        yield* waitForTurn(live.threadId, 5);
+        const downgraded = yield* client["orchestration.getThreadProjection"](liveThread);
+        expect(downgraded.thread.runtimeMode).toBe("approval-required");
+        expect(downgraded.runs.at(-1)?.status).toBe("completed");
+        expect(downgraded.messages.at(-1)?.text).toBe("supervised confirmed");
+        expect(downgraded.runs.find((run) => run.ordinal === 4)?.queueHeld).toBe(true);
+        yield* dispatch({
+          type: "queue.resume",
+          ...liveThread,
+          commandId: CommandId.make("release-after-lowering"),
+        });
+        yield* waitForTurn(live.threadId, 4);
+        expect(
+          (yield* client["orchestration.getThreadProjection"](liveThread)).runs.find(
+            (run) => run.ordinal === 4,
+          )?.status,
+        ).toBe("completed");
+        expect(
+          (yield* client["orchestration.getThreadProjection"](liveThread)).messages.at(-1)?.text,
+        ).toBe("supervised confirmed");
         const native = yield* launch(
           "fixture",
           instanceId,
@@ -6061,8 +6245,8 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                 : gitMode
                   ? 17
                   : 26 +
-                    (discover ? 19 : 0) +
-                    (discover && supportsPty ? 21 : 0) +
+                    (discover ? 21 : 0) +
+                    (discover && supportsPty ? 29 : 0) +
                     (supportsGit ? 1 : 0),
           );
           expect(

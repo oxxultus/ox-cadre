@@ -904,50 +904,6 @@ export function createThreadOutboxDelivery(): {
       return yield* restoreQueuedMessage(queuedMessage, runtimeModeDenial);
     }
 
-    if (settings.runtimeMode !== thread.runtimeMode) {
-      if (!hasAccess()) return;
-      const runtimeResult = yield* deliveryCommand(threadEnvironment.setRuntimeMode, {
-        environmentId: queuedMessage.environmentId,
-        input: {
-          commandId: settingsCommandId(queuedMessage, "runtime-mode"),
-          threadId: queuedMessage.threadId,
-          runtimeMode: settings.runtimeMode,
-          createdAt: queuedMessage.createdAt,
-        },
-      });
-      if (AsyncResult.isFailure(runtimeResult)) {
-        const m = yield* Effect.promise(() => getMessages());
-        if (!hasAccess()) return;
-        const failure = reportCommandFailure(queuedMessage, runtimeResult, "settings-sync", m);
-        if (failure?.action === "restore") {
-          return yield* restoreQueuedMessage(queuedMessage, failure.message);
-        }
-        return yield* retryDelivery;
-      }
-    }
-
-    if (settings.interactionMode !== thread.interactionMode) {
-      if (!hasAccess()) return;
-      const interactionResult = yield* deliveryCommand(threadEnvironment.setInteractionMode, {
-        environmentId: queuedMessage.environmentId,
-        input: {
-          commandId: settingsCommandId(queuedMessage, "interaction-mode"),
-          threadId: queuedMessage.threadId,
-          interactionMode: settings.interactionMode,
-          createdAt: queuedMessage.createdAt,
-        },
-      });
-      if (AsyncResult.isFailure(interactionResult)) {
-        const m = yield* Effect.promise(() => getMessages());
-        if (!hasAccess()) return;
-        const failure = reportCommandFailure(queuedMessage, interactionResult, "settings-sync", m);
-        if (failure?.action === "restore") {
-          return yield* restoreQueuedMessage(queuedMessage, failure.message);
-        }
-        return yield* retryDelivery;
-      }
-    }
-
     if (!hasAccess()) return;
     // Waiting on the shared upload is the one part of a send that may be cut short.
     const preparedExit = yield* Effect.exit(
@@ -1012,6 +968,7 @@ export function createThreadOutboxDelivery(): {
             idleCompaction: "onReturn",
           },
           modelSelection: sendSettings.modelSelection,
+          savedModes: thread,
           runtimeMode: sendSettings.runtimeMode,
           interactionMode: sendSettings.interactionMode,
           createdAt: queuedMessage.createdAt,
@@ -1057,6 +1014,7 @@ export function createThreadOutboxDelivery(): {
           { text: queuedMessage.text, attachments: queuedMessage.attachments },
           m,
         ),
+        savedModes: thread,
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
         createdAt: queuedMessage.createdAt,

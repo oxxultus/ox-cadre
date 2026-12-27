@@ -20,6 +20,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub struct Job {
     pub structured: bool,
     pub instance: String,
@@ -333,6 +334,39 @@ fn launch(
     Ok(thread)
 }
 
+fn modes(thread: &Value) -> Value {
+    json!({"runtimeMode":thread["runtimeMode"],"interactionMode":thread["interactionMode"]})
+}
+
+// Change the saved modes only when a turn actually starts. Active tools keep the
+// grants of their own worker, including while a queued message awaits steering.
+fn apply_modes(
+    db: &Connection,
+    thread: &mut Value,
+    requested: &Value,
+    now: &str,
+    events: &mut Vec<Event>,
+) -> Result<()> {
+    if modes(thread) == *requested {
+        return Ok(());
+    }
+    let runtime = required(requested, "runtimeMode")?;
+    let interaction = required(requested, "interactionMode")?;
+    let event = if thread["runtimeMode"] != runtime {
+        "thread.runtime-mode-updated"
+    } else {
+        "thread.interaction-mode-updated"
+    };
+    thread["runtimeMode"] = json!(runtime);
+    thread["interactionMode"] = json!(interaction);
+    thread["updatedAt"] = json!(now);
+    ensure!(db.execute("UPDATE orchestration_v2_projection_threads SET runtime_mode=?2,interaction_mode=?3,updated_at=?4,payload_json=?5
+        WHERE thread_id=?1 AND deleted_at IS NULL",
+        params![required(thread,"id")?,runtime,interaction,now,thread.to_string()])? == 1, "Thread unavailable");
+    events.push(Event::new(event, thread.clone(), None));
+    Ok(())
+}
+
 pub fn begin(
     db: &Connection,
     input: &Value,
@@ -369,6 +403,8 @@ pub fn begin(
                 "text",
                 "attachments",
                 "modelSelection",
+                "turnModes",
+                "manualContinuationOfRunId",
                 "sourcePlanRef",
                 "freshContext",
                 "deliveryIntent",
@@ -465,7 +501,14 @@ pub fn begin(
         None
     };
     if pending.is_none() {
-        command::ensure_idle(db, id)?;
+        let manual = input.get("manualContinuationOfRunId").is_some();
+        command::ensure_idle_or_held(db, id, manual)?;
+        if let Some(requested) = input.get("turnModes") {
+            if manual {
+                queue::limit_permissions(db, &thread, &requested["runtimeMode"], &mut events)?;
+            }
+            apply_modes(db, &mut thread, requested, now, &mut events)?;
+        }
     }
     let ordinal: u64 = db.query_row(
         "SELECT coalesce(max(ordinal),0)+1 FROM orchestration_v2_projection_runs
@@ -478,6 +521,26 @@ pub fn begin(
         "modelSelection":thread["modelSelection"],"providerThreadId":null,"userMessageId":message_id,
         "rootNodeId":null,"activeAttemptId":null,"status":"starting","requestedAt":now,
         "startedAt":null,"completedAt":null,"checkpointId":null,"contextHandoffId":null});
+    if input.get("manualContinuationOfRunId").is_some() {
+        let previous = required(input, "manualContinuationOfRunId")?;
+        // Match the client's latest executed run even when held turns ran out of order.
+        ensure!(
+            origin.is_none()
+                && input["dispatchMode"]["type"] == "start_immediately"
+                && input.get("deliveryIntent").is_none()
+                && input["freshContext"] != true
+                && db.query_row(
+                    "SELECT run_id=?2 AND status='interrupted' FROM orchestration_v2_projection_runs
+                     WHERE thread_id=?1 AND status!='queued'
+                       AND NOT (status='cancelled' AND json_extract(payload_json,'$.startedAt') IS NULL)
+                     ORDER BY julianday(completed_at) DESC, ordinal DESC LIMIT 1",
+                    [id, previous],
+                    |row| row.get::<_, bool>(0),
+                )?,
+            "Invalid continuation"
+        );
+        record["manualContinuationOfRunId"] = json!(previous);
+    }
     if let Some(Origin::Delegate(request)) = origin {
         record["delegatedTaskId"] = request["taskId"].clone();
     }
@@ -523,6 +586,10 @@ pub fn begin(
         }
     }
     if let Some((position, held)) = pending {
+        record["queuedModes"] = input
+            .get("turnModes")
+            .cloned()
+            .unwrap_or_else(|| modes(&thread));
         record["status"] = json!("queued");
         record["queuePosition"] = json!(position);
         record["queueHeld"] = json!(held);
@@ -1165,6 +1232,40 @@ mod tests {
         );
         restored.recover_turns()?;
         assert_eq!(restored.projection(&request, true)?, snapshot);
+        let resume = json!({"type":"message.dispatch","threadId":"t","messageId":"resume","createdBy":"user",
+            "dispatchMode":{"type":"start_immediately"},"manualContinuationOfRunId":run,
+            "text":"Continue where you left off.", "attachments":[]});
+        restored.commit_thread("t", None, |db, now| {
+            let (mut events, job) = begin(db, &resume, "t", now, "acp", None, |_| true)?;
+            let job = job.unwrap();
+            let (changed, interrupt) = queue::restart_with_mode(
+                db,
+                &json!({"threadId":"t","runtimeMode":"full-access"}),
+                detail::thread(db, "t")?,
+                &job.run,
+                now,
+            )?;
+            events.extend(changed);
+            assert!(!interrupt);
+            assert_eq!(detail::thread(db, "t")?["runtimeMode"], "full-access");
+            assert_eq!(
+                queue::pending(db, "t")?[0]["queuedModes"]["runtimeMode"],
+                "approval-required"
+            );
+            Ok(events)
+        })?;
+        restored.commit_thread("t", None, |db, now| {
+            let (events, job) = queue::command(
+                db,
+                &json!({"type":"queue.resume","threadId":"t"}),
+                "t",
+                now,
+                None,
+            )?;
+            assert!(job.is_none());
+            assert_eq!(queue::pending(db, "t")?[0]["queueHeld"], false);
+            Ok(events)
+        })?;
         Ok(())
     }
 }

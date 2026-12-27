@@ -83,7 +83,7 @@ function Picker(props: {
   providers?: ReadonlyArray<ServerProvider>;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
 }) {
-  const { onProviderModelSelectStable } = useComposerSelection({
+  const { onProviderModelSelectStable, handleRuntimeModeChangeStable } = useComposerSelection({
     environmentId,
     composerDraftTarget: props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id),
     draftThread: null,
@@ -103,19 +103,55 @@ function Picker(props: {
     scheduleComposerFocus: () => {},
   });
   return (
-    <button
-      type="button"
-      onClick={() =>
-        onProviderModelSelectStable(
-          props.thread.modelSelection.instanceId,
-          props.model ?? stored.model,
-        )
-      }
-    >
-      Pick the model
-    </button>
+    <>
+      <button type="button" onClick={() => handleRuntimeModeChangeStable("approval-required")}>
+        Lower permissions
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onProviderModelSelectStable(
+            props.thread.modelSelection.instanceId,
+            props.model ?? stored.model,
+          )
+        }
+      >
+        Pick the model
+      </button>
+    </>
   );
 }
+
+it("persists permission changes with the current provider and run before sending a message", async () => {
+  const { setModelSelection: dispatch } = setup();
+  dispatch.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = {
+    ...cursorThread("thread-mode"),
+    runtimeMode: "full-access" as const,
+    modelSelection: createModelSelection(ProviderInstanceId.make("localGoogle"), "neon"),
+  };
+  const activeRunId = RunId.make("run-neon");
+  const runtime = { activeRunId } as NonNullable<Parameters<typeof Picker>[0]["runtime"]>;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={runtime} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Lower permissions" }).click();
+  expect(dispatch).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      threadId: thread.id,
+      expectedProviderInstanceId: thread.modelSelection.instanceId,
+      restartRunId: activeRunId,
+      runtimeMode: "approval-required",
+    },
+  });
+  const target = scopeThreadRef(environmentId, thread.id);
+  await vi.waitFor(() =>
+    expect(useComposerDraftStore.getState().getComposerDraft(target)?.runtimeMode).toBeFalsy(),
+  );
+});
 
 it("saves a re-picked model again when its first save failed", async () => {
   const { setModelSelection } = setup();

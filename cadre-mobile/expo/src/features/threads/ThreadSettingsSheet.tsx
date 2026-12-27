@@ -85,6 +85,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
+  getComposerDraftSnapshot,
   setComposerDraftText,
   updateComposerDraftSettings,
   useComposerDraft,
@@ -93,6 +94,8 @@ import {
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { selectThreadModel } from "../../state/thread-model-selection";
+import { runtimeModeChange } from "@t3tools/client-runtime/state/thread-execution";
+import { threadEnvironment } from "../../state/threads";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
@@ -306,7 +309,7 @@ type ThreadSettingsSessionProps = {
   readonly restoreSelection?: (selection: ModelSelection) => ModelSelection;
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly onUpdateRuntimeMode: (mode: RuntimeMode, forNewModel?: boolean) => void;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -506,7 +509,10 @@ function ThreadSettingsSessionProvider(
     ?.limits;
   const runtimeModeChoices = withProviderRuntimeModeLimits(
     withManagedRuntimeModeLimits(
-      runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes),
+      runtimeModeChoicesForSupportedModes(
+        appliedModel?.supportedRuntimeModes,
+        appliedModel?.selection.instanceId,
+      ),
       [config?.managedPolicy],
       messages,
     ),
@@ -567,9 +573,12 @@ function ThreadSettingsSessionProvider(
       props.onSelectModel(selection);
       const mode = compatibleRuntimeModeForChoices(
         props.runtimeMode,
-        runtimeModeChoicesForSupportedModes(selection.supportedRuntimeModes),
+        runtimeModeChoicesForSupportedModes(
+          selection.supportedRuntimeModes,
+          selection.selection.instanceId,
+        ),
       );
-      if (mode !== props.runtimeMode) props.onUpdateRuntimeMode(mode);
+      if (mode !== props.runtimeMode) props.onUpdateRuntimeMode(mode, true);
     }
     props.onClose();
   };
@@ -1351,6 +1360,7 @@ export function ExistingThreadSettingsRouteScreen({
   const draftKey = activeComposerDraftKey(threadKey, route.params.draftKey, queuedRunEdit);
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
+  const applyMode = useAtomCommand(threadEnvironment.setRuntimeMode, "change permissions");
   const prompt = useComposerDraft(draftKey).text;
 
   if (!selectedThread) {
@@ -1400,7 +1410,26 @@ export function ExistingThreadSettingsRouteScreen({
         updateModelSelection({ ...modelSelection, options });
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
-      onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      onUpdateRuntimeMode={(runtimeMode, forNewModel) => {
+        const request = forNewModel
+          ? null
+          : runtimeModeChange(selectedThread, modelSelection.instanceId, runtimeMode);
+        if (request) {
+          updateComposerDraftSettings(threadKey, { runtimeMode });
+          void applyMode({ environmentId: selectedThread.environmentId, input: request }).then(
+            () => {
+              const saved = getComposerDraftSnapshot(threadKey);
+              if (
+                saved.runtimeMode === runtimeMode &&
+                saved.modelSelection === threadDraftSettings.modelSelection
+              )
+                updateComposerDraftSettings(threadKey, { runtimeMode: undefined });
+            },
+          );
+        } else {
+          updateComposerDraftSettings(threadKey, { runtimeMode });
+        }
+      }}
       onClose={() => navigation.goBack()}
     />
   );

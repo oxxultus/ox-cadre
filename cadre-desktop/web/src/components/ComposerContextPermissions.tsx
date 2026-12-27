@@ -50,11 +50,14 @@ export function ComposerContextPermissions(props: {
     useManagedPolicy(props.environmentId),
     messages,
     useProviderRuntimeModeLimits(limitsFor),
+    props.instanceId,
   );
   const composerMenuProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(use(HiddenThreadContext));
   const { icon: Icon } = runtimeModeConfig[mode];
-  const label = messages(runtimeModeConfig[mode].label);
+  const label =
+    options.find((option) => option.mode === mode)?.label ??
+    messages(runtimeModeConfig[mode].label);
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <SharedTooltipTrigger

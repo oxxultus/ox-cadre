@@ -116,6 +116,7 @@ pub(super) fn active(
     // A new approval or another redirect can arrive between the composer's check and commit.
     // Keep the new message queued without answering a request the user has not seen.
     let eligible = steerable
+        && turn::queue::can_steer(&detail::thread(db, id)?, input.get("turnModes"))
         && !pool.approvals.contains_key(&target)
         && input["attachments"]
             .as_array()

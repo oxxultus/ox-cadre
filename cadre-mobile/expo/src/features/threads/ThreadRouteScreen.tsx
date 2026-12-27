@@ -791,14 +791,6 @@ function ThreadRouteContent(
     label: "continue thread",
     reportFailure: false,
   });
-  const setThreadRuntimeMode = useAtomCommand(threadEnvironment.setRuntimeMode, {
-    label: "set thread runtime mode",
-    reportFailure: false,
-  });
-  const setThreadInteractionMode = useAtomCommand(threadEnvironment.setInteractionMode, {
-    label: "set thread interaction mode",
-    reportFailure: false,
-  });
   const loadEarlierHistory = useAtomCommand(threadEnvironment.loadEarlierHistory, {
     label: "load earlier thread history",
     reportFailure: false,
@@ -1140,8 +1132,6 @@ function ThreadRouteContent(
       modelSelection: composer.modelSelection,
       messageId: MessageId.make(uuidv4()),
       createdAt: new Date().toISOString(),
-      setRuntimeMode: setThreadRuntimeMode,
-      setInteractionMode: setThreadInteractionMode,
       startTurn: continueThreadRun,
       resumeQueue: resumeThreadQueue,
     });

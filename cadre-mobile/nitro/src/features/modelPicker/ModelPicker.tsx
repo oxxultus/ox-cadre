@@ -1,6 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
+import { compatiblePermission } from "@t3tools/client-runtime/state/thread-execution";
+import { antigravityPermission } from "@t3tools/client-runtime/contract-labels";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import {
@@ -505,7 +507,7 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
   const { state } = props;
 
   const hairline = themeColorWithAlpha(theme.foreground, theme.appearance === "dark" ? 0.1 : 0.08);
-  const runtimeLabel = RUNTIME_MODE_CHOICES.find(
+  const runtimeLabel = state.runtimeModes.find(
     (choice) => choice.mode === state.runtimeMode,
   )?.label;
   const runtimeTitle = m(msg({ context: "agent permission mode setting" })`Runtime`);
@@ -719,7 +721,10 @@ function ModelPickerContent() {
   const options = draftTarget ? draftOptions : threadPicks.options;
   const selection = draftTarget ? draftTarget.selection : threadPicks.selection;
   const current = draftTarget ? draftCurrent : threadPicks.current;
-  const runtimeMode = draftTarget ? draftTarget.runtimeMode : threadPicks.runtimeMode;
+  const runtimeMode = compatiblePermission(
+    draftTarget ? draftTarget.runtimeMode : threadPicks.runtimeMode,
+    current?.supportedRuntimeModes,
+  );
 
   const favorites = resolveModelPreferences(config?.settings ?? DEFAULT_SERVER_SETTINGS).favorites;
   const providers = config?.providers ?? [];
@@ -775,7 +780,7 @@ function ModelPickerContent() {
         current.supportedRuntimeModes.includes(choice.mode)) &&
       (managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
         choice.mode === runtimeMode),
-  );
+  ).map((choice) => ({ ...choice, ...antigravityPermission(selection?.instanceId, choice.mode) }));
 
   const actionsRef = useRef<PickerActions>({
     selectRail: () => {},
@@ -800,7 +805,20 @@ function ModelPickerContent() {
       selectModel: (key) => {
         const option = options.find((candidate) => candidate.key === key);
         if (!option || target === null) return;
-        if (key !== current?.key) applySelection(option.selection);
+        if (key !== current?.key) {
+          const mode = compatiblePermission(runtimeMode, option.supportedRuntimeModes);
+          applySelection(option.selection);
+          if (mode !== runtimeMode) {
+            if (isDraftTarget(target)) {
+              appAtomRegistry.set(targetAtom, {
+                ...target,
+                selection: option.selection,
+                runtimeMode: mode,
+              });
+              target.onUpdateRuntimeMode(mode);
+            } else setComposerRuntimeMode(target, mode);
+          }
+        }
         uikit().dismissSheet();
       },
       toggleLegacy: (providerKey) => {

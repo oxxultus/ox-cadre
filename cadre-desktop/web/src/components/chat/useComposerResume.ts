@@ -113,7 +113,8 @@ export function useComposerResume(input: ComposerResumeInput) {
       }
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
-      const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
+      const context = composerRef.current?.getSendContext();
+      const modelSelection = context?.selectedModelSelection;
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -137,7 +138,8 @@ export function useComposerResume(input: ComposerResumeInput) {
             text: "",
             attachments: [],
           },
-          runtimeMode,
+          runtimeMode: context?.selectedRuntimeMode ?? runtimeMode,
+          savedModes: activeThread,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: "start",
         },

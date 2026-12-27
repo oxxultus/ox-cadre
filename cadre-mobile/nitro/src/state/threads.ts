@@ -1,4 +1,8 @@
 import {
+  compatiblePermission,
+  runtimeModeChange,
+} from "@t3tools/client-runtime/state/thread-execution";
+import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -296,7 +300,7 @@ export function selectThreadModel(ref: ThreadRef, modelSelection: ModelSelection
   const pick = { ...modelSelection };
   updateComposerSettings(ref, (current) => ({ ...current, modelSelection: pick }));
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
-  if (thread?.modelSelection.instanceId !== pick.instanceId) return;
+  if (thread?.modelSelection.instanceId !== pick.instanceId || thread.runtime?.activeRunId) return;
   void runAtomCommand(appAtomRegistry, threadEnvironment.setModelSelection, {
     environmentId: ref.environmentId,
     input: { threadId: ref.threadId, modelSelection: pick },
@@ -345,9 +349,37 @@ export function reconcileAnswerModel(ref: ThreadRef, pick: ModelSelection, seque
   reconcile();
 }
 
-/** The permissions the next message runs with; the server records them on the turn. */
+export function threadPermission(ref: ThreadRef, selection: ModelSelection, saved: RuntimeMode) {
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId));
+  const provider = config?.providers.find(
+    (candidate) => candidate.instanceId === selection.instanceId,
+  );
+  return compatiblePermission(
+    appAtomRegistry.get(composerSettingsAtom(ref)).runtimeMode ?? saved,
+    provider?.supportedRuntimeModes,
+  );
+}
+
 export function setComposerRuntimeMode(ref: ThreadRef, runtimeMode: RuntimeMode) {
+  const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+  const pick = appAtomRegistry.get(composerSettingsAtom(ref)).modelSelection;
+  const request =
+    thread &&
+    runtimeModeChange(thread, pick?.instanceId ?? thread.modelSelection.instanceId, runtimeMode);
   updateComposerSettings(ref, (current) => ({ ...current, runtimeMode }));
+  if (!request) return;
+  void runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setRuntimeMode,
+    { environmentId: ref.environmentId, input: request },
+    { label: "change permissions", reportFailure: true, reportDefect: true },
+  ).then(() => {
+    updateComposerSettings(ref, (current) => {
+      if (current.runtimeMode !== runtimeMode || current.modelSelection !== pick) return current;
+      const { runtimeMode: _mode, ...rest } = current;
+      return rest;
+    });
+  });
 }
 
 const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
@@ -400,7 +432,11 @@ export function sendMessage(
           activeTurnDefault: readPreferences().followUpBehavior,
           ...(input.canSteer === undefined ? {} : { canSteer: input.canSteer }),
         });
-  const runtimeMode = settings.runtimeMode ?? thread.projection.thread.runtimeMode;
+  const runtimeMode = threadPermission(
+    input,
+    pick ?? thread.projection.thread.modelSelection,
+    thread.projection.thread.runtimeMode,
+  );
   const interactionMode = thread.projection.thread.interactionMode;
   const compaction = input.compactFirst
     ? runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {
@@ -417,6 +453,7 @@ export function sendMessage(
           ...(modelSelection ? { modelSelection } : {}),
           runtimeMode,
           interactionMode,
+          savedModes: thread.projection.thread,
           dispatchMode: "queue",
           waitForSession: input.onSent !== undefined,
         },
@@ -440,6 +477,7 @@ export function sendMessage(
         ...(modelSelection ? { modelSelection } : {}),
         runtimeMode,
         interactionMode,
+        savedModes: thread.projection.thread,
         dispatchMode,
         ...(input.freshContext ? { freshContext: true } : {}),
         ...(input.onSent ? { waitForSession: true, onSent: input.onSent } : {}),

@@ -1,4 +1,5 @@
 import {
+  antigravityPermission,
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
@@ -40,10 +41,16 @@ export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
 
 export function runtimeModeChoicesForSupportedModes(
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
+  instanceId?: string,
 ) {
-  return supportedRuntimeModes && supportedRuntimeModes.length > 0
-    ? RUNTIME_MODE_CHOICES.filter((choice) => supportedRuntimeModes.includes(choice.mode))
-    : RUNTIME_MODE_CHOICES;
+  const choices =
+    supportedRuntimeModes && supportedRuntimeModes.length > 0
+      ? RUNTIME_MODE_CHOICES.filter((choice) => supportedRuntimeModes.includes(choice.mode))
+      : RUNTIME_MODE_CHOICES;
+  return choices.map((choice) => ({
+    ...choice,
+    ...antigravityPermission(instanceId, choice.mode),
+  }));
 }
 
 export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {

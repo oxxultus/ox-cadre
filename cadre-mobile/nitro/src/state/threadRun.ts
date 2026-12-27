@@ -75,6 +75,7 @@ import {
   environmentThreadDetails,
   environmentThreadShells,
   threadEnvironment,
+  threadPermission,
 } from "./threads.ts";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
@@ -185,13 +186,15 @@ export async function resumeThreadRun(ref: ThreadRef, modelSelection: ModelSelec
     },
     resumableRunId: deriveResumableRunId(projection, runtime),
     queueHeld: workflow?.isHeld === true,
-    runtimeMode: projection.thread.runtimeMode,
+    runtimeMode: threadPermission(
+      ref,
+      modelSelection ?? projection.thread.modelSelection,
+      projection.thread.runtimeMode,
+    ),
     interactionMode: projection.thread.interactionMode,
     modelSelection,
     messageId: MessageId.make(randomUUID()),
     createdAt: new Date().toISOString(),
-    setRuntimeMode: command(threadEnvironment.setRuntimeMode),
-    setInteractionMode: command(threadEnvironment.setInteractionMode),
     startTurn: command(threadEnvironment.startTurn),
     resumeQueue: command(threadEnvironment.resumeThreadQueue),
   });

@@ -154,6 +154,7 @@ fn transcript(
           ON r.thread_id=m.thread_id AND r.run_id=m.run_id
         WHERE m.thread_id=?1 AND m.streaming=0 AND m.role IN ('user','assistant')
           AND m.run_id IS NOT ?2 AND (?4 IS NULL OR r.ordinal>=?4)
+          AND NOT (r.status IS 'cancelled' AND json_extract(r.payload_json,'$.startedAt') IS NULL)
           AND (?3 IS NULL OR m.run_id IN (SELECT value FROM json_each(?3)))
           AND (r.status IS NULL OR r.status NOT IN ('queued','rolled_back') OR (?3 IS NOT NULL AND r.status='rolled_back'))
         ORDER BY m.created_at DESC,m.rowid DESC LIMIT 2000")?;

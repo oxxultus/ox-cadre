@@ -1,9 +1,4 @@
-import type {
-  ResumeThreadQueueInput,
-  SetThreadInteractionModeInput,
-  SetThreadRuntimeModeInput,
-  StartThreadTurnInput,
-} from "../operations/index.ts";
+import type { ResumeThreadQueueInput, StartThreadTurnInput } from "../operations/index.ts";
 import type { AtomCommandResult } from "./runtime.ts";
 import type {
   EnvironmentId,
@@ -35,8 +30,6 @@ export async function resumeThread<E>(input: {
   readonly modelSelection: ModelSelection | null;
   readonly messageId: MessageId;
   readonly createdAt: string;
-  readonly setRuntimeMode: Command<SetThreadRuntimeModeInput, E>;
-  readonly setInteractionMode: Command<SetThreadInteractionModeInput, E>;
   readonly startTurn: Command<StartThreadTurnInput, E>;
   readonly resumeQueue: Command<ResumeThreadQueueInput, E>;
 }): Promise<AtomCommandResult<unknown, E>> {
@@ -44,27 +37,14 @@ export async function resumeThread<E>(input: {
   const environmentId = thread.environmentId;
   // The server holds the queue behind a stopped or usage-limited run until that run is continued.
   if (input.resumableRunId !== null) {
-    // A turn on an existing thread runs with the thread's saved modes, not the turn's.
-    if (runtimeMode !== thread.runtimeMode) {
-      const saved = await input.setRuntimeMode({
-        environmentId,
-        input: { threadId: thread.id, runtimeMode, createdAt },
-      });
-      if (saved._tag === "Failure") return saved;
-    }
-    if (interactionMode !== thread.interactionMode) {
-      const saved = await input.setInteractionMode({
-        environmentId,
-        input: { threadId: thread.id, interactionMode, createdAt },
-      });
-      if (saved._tag === "Failure") return saved;
-    }
     const continued = await input.startTurn({
       environmentId,
       input: {
         creationSource: "mobile",
         threadId: thread.id,
         manualContinuationOfRunId: input.resumableRunId,
+        savedModes: thread,
+        createdAt,
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         message: {
           messageId: input.messageId,

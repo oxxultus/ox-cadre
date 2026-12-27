@@ -39,7 +39,7 @@ impl Provider {
                 && (thread["forkedFrom"].is_null() || thread["forkedFrom"]["type"] == "run"),
             "Thread unavailable"
         );
-        command::ensure_idle(db, id)?;
+        command::ensure_idle_or_held(db, id, mode)?;
         let event = if input["type"] == "thread.interaction-mode.set" {
             command::allow_only(input, &["interactionMode"])?;
             ensure!(
@@ -50,12 +50,13 @@ impl Provider {
             thread["interactionMode"] = input["interactionMode"].clone();
             "thread.interaction-mode-updated"
         } else if mode {
-            command::allow_only(input, &["runtimeMode"])?;
+            command::allow_only(input, &["runtimeMode", "expectedProviderInstanceId"])?;
             ensure!(
                 thread["providerInstanceId"] == self.instance
                     && self.supports_mode(required(input, "runtimeMode")?),
                 "Unsupported runtime mode"
             );
+            crate::turn::queue::limit_permissions(db, &thread, &input["runtimeMode"], &mut events)?;
             thread["runtimeMode"] = input["runtimeMode"].clone();
             "thread.runtime-mode-updated"
         } else {
@@ -65,6 +66,10 @@ impl Provider {
             let selection = &input["modelSelection"];
             let model = required(selection, "model")?;
             let switching = thread["providerInstanceId"] != self.instance;
+            if inline && let Some(modes) = input.get("turnModes") {
+                thread["runtimeMode"] = modes["runtimeMode"].clone();
+                thread["interactionMode"] = modes["interactionMode"].clone();
+            }
             let mode = RuntimeMode::parse(required(&thread, "runtimeMode")?)?;
             if !self.supports_mode(mode.id()) {
                 // Keep the permission downgrade and provider switch in the same transaction.
@@ -74,6 +79,9 @@ impl Provider {
                     "Unsupported runtime mode"
                 );
                 thread["runtimeMode"] = json!(supervised);
+            }
+            if switching && !self.supports_interaction(required(&thread, "interactionMode")?) {
+                thread["interactionMode"] = json!("default");
             }
             ensure!(
                 selection["instanceId"] == self.instance

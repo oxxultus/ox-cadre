@@ -49,6 +49,7 @@ export function selectThreadModel(
   // still waits for a sent message.
   if (
     thread?.modelSelection.instanceId !== modelSelection.instanceId ||
+    thread.runtime?.activeRunId ||
     !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
   ) {
     return;

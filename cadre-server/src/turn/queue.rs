@@ -129,10 +129,25 @@ pub(crate) fn command(
     let kind = required(input, "type")?;
     let mut queue = pending(db, id)?;
     ensure!(!queue.is_empty(), "No queued work");
-    let thread = detail::thread(db, id)?;
+    let mut thread = detail::thread(db, id)?;
     let mut events = vec![];
     let mut job = None;
     let resume = kind == "queue.resume";
+    // Both clients release held messages immediately after dispatching the continuation.
+    // Only its worker may start the next run, after the continuation has finished.
+    if resume && after.is_none() && db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM cadre_acp_active JOIN orchestration_v2_projection_runs r USING(thread_id,run_id)
+         WHERE thread_id=?1 AND json_type(r.payload_json,'$.manualContinuationOfRunId')='text')",
+        [id], |row| row.get::<_,bool>(0))? {
+        command::allow_only(input, &[])?;
+        for mut queued in queue {
+            if queued["queueHeld"] == true {
+                queued["queueHeld"] = json!(false);
+                update(db, &queued, &mut events)?;
+            }
+        }
+        return Ok((events,None));
+    }
     let start = resume || kind == "queued-run.start";
     let pos = if resume {
         0
@@ -212,6 +227,9 @@ pub(crate) fn command(
                         OR EXISTS(SELECT 1 FROM cadre_checkpoint_pending WHERE thread_id=?1)
                         OR EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE thread_id=?1 AND status='pending')",
                         [id], |r|r.get::<_,bool>(0))?,"Thread is busy");
+                if let Some(requested) = run.as_object_mut().unwrap().remove("queuedModes") {
+                    apply_modes(db, &mut thread, &requested, now, &mut events)?;
+                }
                 job = Some(prepare_job(
                     db,
                     &thread,
@@ -250,6 +268,7 @@ pub(crate) fn command(
             return Ok((events, None));
         }
     }
+    let resume = resume && after.is_none();
     for (i, mut queued) in queue.into_iter().enumerate() {
         if queued["queuePosition"] != i + 1 || (resume && queued["queueHeld"] == true) {
             queued["queuePosition"] = json!(i + 1);
@@ -263,6 +282,15 @@ pub(crate) fn command(
         touch(db, id, now)?;
     }
     Ok((events, job))
+}
+
+pub(crate) fn can_steer(thread: &Value, requested: Option<&Value>) -> bool {
+    requested.is_none_or(|modes| {
+        modes["interactionMode"] == thread["interactionMode"]
+            && (modes["runtimeMode"] == thread["runtimeMode"]
+                || thread["runtimeMode"] == "approval-required"
+                || modes["runtimeMode"] == "full-access")
+    })
 }
 
 pub(crate) struct Steer {
@@ -294,6 +322,10 @@ pub(crate) fn promote(
     );
     let pos = index(&queue, queued)?;
     let mut run = queue.remove(pos);
+    ensure!(
+        can_steer(&detail::thread(db, id)?, run.get("queuedModes")),
+        "Permission change requires a new turn"
+    );
     let (message, _) = inputs(db, id, &run)?;
     let attachments = message["attachments"]
         .as_array()
@@ -408,6 +440,89 @@ pub(crate) fn steered(
     save_message(db, msg, item, false, None, &mut events)?;
     touch(db, id, now)?;
     Ok(events)
+}
+
+// A queued message must not undo a later permission downgrade. Older queue
+// records have no snapshot, so retain the permissions they had before this pick.
+pub(crate) fn limit_permissions(
+    db: &Connection,
+    thread: &Value,
+    selected: &Value,
+    events: &mut Vec<Event>,
+) -> Result<()> {
+    for mut run in pending(db, required(thread, "id")?)? {
+        let before = run["queuedModes"].clone();
+        if before.is_null() {
+            run["queuedModes"] = modes(thread);
+        }
+        let old = &run["queuedModes"]["runtimeMode"];
+        if old != selected && old != "approval-required" && selected != "full-access" {
+            run["queuedModes"]["runtimeMode"] = if old == "full-access" {
+                selected.clone()
+            } else {
+                json!("approval-required")
+            };
+        }
+        if before != run["queuedModes"] {
+            update(db, &run, events)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn restart_with_mode(
+    db: &Connection,
+    input: &Value,
+    mut thread: Value,
+    previous: &str,
+    now: &str,
+) -> Result<(Vec<Event>, bool)> {
+    let id = required(input, "threadId")?;
+    let instance = required(&thread, "providerInstanceId")?.to_owned();
+    let running: bool = db
+        .query_row(
+            "SELECT r.status='running' FROM cadre_acp_active a
+         JOIN orchestration_v2_projection_runs r USING(thread_id,run_id)
+         WHERE a.thread_id=?1 AND a.run_id=?2 AND r.status IN ('starting','running')
+          AND json_type(r.payload_json,'$.outputSchema') IS NULL
+          AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests
+          WHERE thread_id=?1 AND kind='user_input' AND status='pending')",
+            [id, previous],
+            |r| r.get(0),
+        )
+        .context("Active turn changed")?;
+    let requested =
+        json!({"runtimeMode":input["runtimeMode"],"interactionMode":thread["interactionMode"]});
+    let mut events = Vec::new();
+    limit_permissions(db, &thread, &requested["runtimeMode"], &mut events)?;
+    if !running {
+        // The worker checks the committed mode before it can send the original prompt.
+        apply_modes(db, &mut thread, &requested, now, &mut events)?;
+        return Ok((events, false));
+    }
+    let message = format!("mode-change:{}", required(input, "commandId")?);
+    // Reuse the restart queue so the previous process and checkpoint finish before
+    // the new session opens. Never replay the original user command or grant an old request.
+    let continuation = json!({"type":"message.dispatch","threadId":id,"messageId":message,
+        "createdBy":"user","text":"Continue where you left off.","attachments":[],
+        "dispatchMode":{"type":"queue_after_active"},"turnModes":requested});
+    let (created, job) = begin(
+        db,
+        &continuation,
+        id,
+        now,
+        &instance,
+        Some(Origin::Continuation),
+        |_| true,
+    )?;
+    ensure!(job.is_none(), "No active turn");
+    let key:String = db.query_row("SELECT run_id FROM orchestration_v2_projection_messages WHERE thread_id=?1 AND message_id=?2",
+        [id,&message],|r|r.get(0))?;
+    events.extend(created);
+    events.extend(restart(db, id, previous, &key, now)?);
+    thread = detail::thread(db, id)?;
+    apply_modes(db, &mut thread, &requested, now, &mut events)?;
+    Ok((events, true))
 }
 
 pub(crate) fn restart(

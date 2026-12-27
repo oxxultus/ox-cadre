@@ -170,7 +170,7 @@ export function useSideChat(input: {
         input: { threadId: targetThreadId, onlyIfUnused: true },
       });
     };
-    if (runtimeMode !== sideChat.runtimeMode) {
+    if (!message && runtimeMode !== sideChat.runtimeMode) {
       const mode = await setThreadRuntimeMode({
         environmentId: threadRef.environmentId,
         input: { threadId: targetThreadId, runtimeMode, createdAt: new Date().toISOString() },
@@ -196,6 +196,7 @@ export function useSideChat(input: {
           message: { messageId, role: "user", ...turnMessage },
           ...(modelSelection === undefined ? {} : { modelSelection }),
           titleSeed,
+          savedModes: sideChat,
           runtimeMode,
           interactionMode: "default",
           createdAt: new Date().toISOString(),

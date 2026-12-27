@@ -16,7 +16,8 @@ pub(super) fn start(db: &Connection, record: &mut Value, events: &mut Vec<Event>
     let row = json!({
         "id":attempt,"runId":run,"attemptOrdinal":1,"rootNodeId":root,
         "providerInstanceId":provider,"providerThreadId":thread,"providerTurnId":turn,
-        "reason":"initial","status":"running","startedAt":started,"completedAt":null
+        "reason":"initial","status":"running","startedAt":started,"completedAt":null,
+        "startedModes":modes(&detail::thread(db, id)?)
     });
     db.execute(
         "INSERT INTO orchestration_v2_projection_run_attempts

@@ -23,6 +23,7 @@ pub struct Session {
     models: Vec<Model>,
     commands: Option<(String, Vec<Value>)>,
     reasoning: Option<Value>,
+    mode: Option<Value>,
     consent: Option<mpsc::Sender<Consent>>,
 }
 
@@ -114,6 +115,7 @@ impl Session {
             models: Vec::new(),
             commands: None,
             reasoning: None,
+            mode: None,
             consent: None,
             suggestion: None,
         };
@@ -238,6 +240,43 @@ impl Session {
         self.reasoning.as_ref()
     }
 
+    fn mode_option(setup: &Value) -> Option<&Value> {
+        setup["configOptions"]
+            .as_array()?
+            .iter()
+            .find(|v| v["category"] == "mode" && v["type"] == "select")
+    }
+
+    pub async fn select_mode(&mut self, value: &str) -> Result<()> {
+        let mode = self.mode.as_ref().context("No ACP mode selector")?;
+        let id = mode["id"]
+            .as_str()
+            .context("Invalid ACP mode selector")?
+            .to_owned();
+        ensure!(
+            mode["options"]
+                .as_array()
+                .is_some_and(|options| options.iter().any(|o| o["value"] == value)),
+            "Unsupported ACP mode"
+        );
+        if mode["currentValue"] != value {
+            let result = self
+                .call(
+                    "session/set_config_option",
+                    json!({"sessionId":self.id,"configId":id,"value":value}),
+                    None,
+                )
+                .await?;
+            let mode = Self::mode_option(&result).context("Missing ACP mode after selection")?;
+            ensure!(
+                mode["id"] == id && mode["currentValue"] == value,
+                "Agent did not confirm ACP mode"
+            );
+            self.mode = Some(mode.clone());
+        }
+        Ok(())
+    }
+
     pub async fn select_reasoning(&mut self, id: &str, value: &str) -> Result<()> {
         let descriptor = self
             .reasoning
@@ -265,6 +304,7 @@ impl Session {
                 "Agent did not confirm reasoning choice"
             );
             self.reasoning = Some(selected);
+            self.mode = Self::mode_option(&updated).cloned();
         }
         Ok(())
     }
@@ -336,6 +376,7 @@ impl Session {
             }
         }
         self.reasoning = catalog::reasoning(&setup);
+        self.mode = Self::mode_option(&setup).cloned();
         self.models = catalog::models(&setup);
         Ok(())
     }

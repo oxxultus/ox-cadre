@@ -48,7 +48,7 @@ pub fn allow_only(input: &Value, extra: &[&str]) -> Result<()> {
     Ok(())
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ModelOptions {
     pub reasoning: Option<(String, String)>,
     pub service_tier: Option<String>,
@@ -262,11 +262,16 @@ pub(crate) fn ensure_no_open_tasks(db: &Connection, id: &str) -> Result<()> {
 }
 
 pub(crate) fn ensure_idle(db: &Connection, id: &str) -> Result<()> {
+    ensure_idle_or_held(db, id, false)
+}
+
+pub(crate) fn ensure_idle_or_held(db: &Connection, id: &str, allow_held: bool) -> Result<()> {
     ensure!(!db.query_row("SELECT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs
-        WHERE thread_id=?1 AND status NOT IN ('completed','failed','cancelled','interrupted','rolled_back'))
+        WHERE thread_id=?1 AND status NOT IN ('completed','failed','cancelled','interrupted','rolled_back')
+        AND NOT (?2 AND status='queued' AND json_extract(payload_json,'$.queueHeld') IS 1))
         OR EXISTS(SELECT 1 FROM cadre_checkpoint_pending WHERE thread_id=?1)
         OR EXISTS(SELECT 1 FROM orchestration_v2_projection_runtime_requests WHERE thread_id=?1 AND status='pending')",
-        [id],|row|row.get::<_,bool>(0))?, "Thread has unfinished work");
+        params![id,allow_held],|row|row.get::<_,bool>(0))?, "Thread has unfinished work");
     Ok(())
 }
 

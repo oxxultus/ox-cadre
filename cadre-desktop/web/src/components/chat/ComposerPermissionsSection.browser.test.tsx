@@ -1,4 +1,4 @@
-import { type RuntimeMode } from "@t3tools/contracts";
+import { ProviderInstanceId, type RuntimeMode } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
@@ -68,19 +68,36 @@ it("reaches Permissions with arrow keys, previews, and picks with Enter", async 
   await expect.element(trigger).toHaveFocus();
 });
 
-function ContextPermissions() {
+function ContextPermissions({ agy = false }: { agy?: boolean }) {
   const [mode, setMode] = useState<RuntimeMode>("full-access");
   return (
     <ComposerContextPermissions
       environmentId={null}
       runtimeMode={mode}
-      supportedRuntimeModes={["approval-required", "full-access"]}
-      instanceId={undefined}
+      supportedRuntimeModes={
+        agy ? ["approval-required", "auto", "full-access"] : ["approval-required", "full-access"]
+      }
+      instanceId={agy ? ProviderInstanceId.make("localGoogle") : undefined}
       cwd={null}
       onRuntimeModeChange={setMode}
     />
   );
 }
+
+it("uses Antigravity labels for the same permission levels and applies a downgrade", async () => {
+  await using screen = await render(<ContextPermissions agy />, { router: false });
+  await userEvent.click(screen.getByRole("button", { name: "Permissions: Turbo" }));
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Turbo" }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Auto", exact: true }))
+    .toHaveAccessibleDescription("Let Antigravity decide when to ask.");
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Request review" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Permissions: Request review" }))
+    .toBeVisible();
+});
 
 it("opens permissions directly from the context strip and applies a supported mode", async () => {
   await using screen = await render(<ContextPermissions />, { router: false }); // no routes involved
