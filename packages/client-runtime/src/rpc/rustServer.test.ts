@@ -4366,6 +4366,33 @@ function verifyProvider(
             },
           ],
         });
+        const chooseProvider = (
+          command: string,
+          modelSelection: { instanceId: ProviderInstanceId; model: string },
+        ) =>
+          dispatch({
+            type: "thread.model-selection.set",
+            threadId: forkId,
+            commandId: CommandId.make(command),
+            modelSelection,
+          });
+        const codexSelection = { instanceId, model: "fixture" };
+        yield* chooseProvider("switch-to-codex", codexSelection);
+        yield* dispatch({
+          type: "thread.runtime-mode.set",
+          threadId: forkId,
+          commandId: CommandId.make("codex-full"),
+          runtimeMode: "full-access",
+        });
+        yield* chooseProvider("switch-to-supervised-only", switchTarget.modelSelection);
+        const switchedThread = () =>
+          client["orchestration.getThreadProjection"]({ threadId: forkId });
+        expect((yield* switchedThread()).thread).toMatchObject({
+          providerInstanceId: agent,
+          runtimeMode: "approval-required",
+        });
+        yield* chooseProvider("return-to-codex", codexSelection);
+        expect((yield* switchedThread()).thread.runtimeMode).toBe("approval-required");
         expect(
           (yield* client["server.refreshProviders"]({ ...account, limitsOnly: true })).providers[0]
             ?.usageLimits,
@@ -5320,6 +5347,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                       command: nativeCli,
                       auth: true,
                       allowWorkspaceWrite: true,
+                      allowFullAccess: true,
                     },
                   ]
                 : []),
@@ -6034,7 +6062,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                   ? 17
                   : 26 +
                     (discover ? 19 : 0) +
-                    (discover && supportsPty ? 17 : 0) +
+                    (discover && supportsPty ? 21 : 0) +
                     (supportsGit ? 1 : 0),
           );
           expect(

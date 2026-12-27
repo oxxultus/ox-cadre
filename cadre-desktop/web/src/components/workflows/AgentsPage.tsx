@@ -1,0 +1,529 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
+import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
+import {
+  agentTabs,
+  agentSend,
+  agentTurns,
+  agentDraft,
+  agentTitle,
+  agentModelLabel,
+  groupPick,
+  type AgentTab,
+} from "@t3tools/client-runtime/workflows";
+import type {
+  EnvironmentId,
+  ThreadId,
+  ModelSelection,
+  ProjectId,
+  WorkflowRun,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import {
+  ArrowUp,
+  Bot,
+  ChevronRight,
+  MessagesSquare,
+  Plus,
+  Square,
+  Trash2,
+  UsersRound,
+} from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { randomUUID, cn } from "../../lib/utils";
+import {
+  useConnectedEnvironmentIds,
+  usePrimaryEnvironmentId,
+  useEnvironments,
+} from "../../state/environments";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useManagedPolicy } from "../../state/managedPolicy";
+import { useProjects } from "../../state/entities";
+import { useEnvironmentQuery } from "../../state/query";
+import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
+import { FlowSelect } from "./FlowSelect";
+import { AgentModelField } from "./WorkflowEditor";
+import styles from "./workflows.module.css";
+
+export function AgentsPage() {
+  const gt = useGT();
+  const search = useSearch({ from: "/_chat/agents" });
+  const navigate = useNavigate();
+  const primary = usePrimaryEnvironmentId();
+  const ids = useConnectedEnvironmentIds();
+  const { environments } = useEnvironments();
+  const environmentId =
+    ids.find((id) => id === (search.env ?? primary)) ?? (!search.env ? ids[0] : undefined);
+  const projects = useProjects().filter((p) => p.environmentId === environmentId);
+  const project = projects.find((p) => p.id === search.project) ?? projects[0];
+  const open = (env: string, project?: string, tab?: string) =>
+    void navigate({
+      to: "/agents",
+      search: { env, ...(project ? { project } : {}), ...(tab ? { tab } : {}) },
+    });
+  return (
+    <main
+      className={cn(
+        styles.cadreFlow,
+        "flex h-full min-w-0 flex-1 flex-col overflow-hidden px-4 pt-3 pb-5 sm:px-6",
+      )}
+    >
+      <header className="flex flex-wrap items-center gap-2 pb-3">
+        <strong className="mr-auto flex items-center gap-2 text-base">
+          <UsersRound size={18} />
+          {gt`Agents`}
+        </strong>
+        {ids.length > 1 || !environmentId ? (
+          <FlowSelect
+            label={gt`Environment`}
+            value={environmentId ?? ""}
+            options={ids.map((id) => [
+              id,
+              environments.find((e) => e.environmentId === id)?.label ?? id,
+            ])}
+            onChange={(v) => open(v)}
+          />
+        ) : null}
+        {project && environmentId ? (
+          <FlowSelect
+            label={gt`Project`}
+            value={project.id}
+            options={projects.map((p) => [p.id, p.title])}
+            onChange={(v) => open(environmentId, v)}
+          />
+        ) : null}
+      </header>
+      {environmentId && project ? (
+        <Workspace
+          key={JSON.stringify([environmentId, project.id])}
+          environmentId={environmentId}
+          projectId={project.id}
+          tabId={search.tab}
+          open={(v) => open(environmentId, project.id, v)}
+        />
+      ) : (
+        <p>{gt`Open a project to create an agent.`}</p>
+      )}
+    </main>
+  );
+}
+
+type Context = { environmentId: EnvironmentId; projectId: ProjectId; open: (tab?: string) => void };
+function Workspace({
+  environmentId,
+  projectId,
+  tabId,
+  open,
+}: Context & { tabId: string | undefined }) {
+  const gt = useGT();
+  const defs = useEnvironmentQuery(
+    serverEnvironment.workflowDefinition({ environmentId, input: {} }),
+  );
+  const live = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
+  const tabs = agentTabs(defs.data?.files ?? [], projectId);
+  const active = tabs.find((a) => a.id === tabId) ?? (!tabId ? tabs[0] : undefined);
+  const canEdit = useAtomValue(
+    serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
+  );
+  const creating = tabId === "new" || tabId === "room" || !tabs.length;
+  if (!defs.data || !live.data)
+    return <p role="status">{defs.error ?? live.error ?? gt`Loading…`}</p>;
+  return (
+    <>
+      <nav
+        aria-label={gt`Agents`}
+        className="flex shrink-0 items-center gap-2 overflow-x-auto border-b pb-3"
+      >
+        {tabs.map((t) => (
+          <button
+            type="button"
+            key={t.id}
+            aria-pressed={!creating && active?.id === t.id}
+            className="flex h-10 min-w-24 shrink-0 items-center gap-2 rounded-xl bg-card/40 px-3 text-sm hover:bg-card/70 aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:shadow-sm"
+            onClick={() => open(t.id)}
+          >
+            <Avatar member={t.title} room={t.room} />
+            <span className="max-w-40 truncate">{t.title}</span>
+          </button>
+        ))}
+        {canEdit ? (
+          <>
+            <Button variant="outline" size="sm" onClick={() => open("new")}>
+              <Plus />
+              {gt`New agent`}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={tabs.filter((t) => !t.room).length < 2}
+              onClick={() => open("room")}
+            >
+              <UsersRound />
+              {gt`Group chat`}
+            </Button>
+          </>
+        ) : null}
+      </nav>
+      {creating ? (
+        canEdit ? (
+          <Create
+            key={tabId}
+            room={tabId === "room"}
+            tabs={tabs}
+            environmentId={environmentId}
+            projectId={projectId}
+            open={open}
+          />
+        ) : (
+          <p>{gt`Read only`}</p>
+        )
+      ) : active ? (
+        <Chat
+          key={active.id}
+          environmentId={environmentId}
+          tab={active}
+          turns={agentTurns(active, live.data.runs)}
+          open={open}
+        />
+      ) : (
+        <Button variant="ghost" onClick={() => open()}>{gt`Back`}</Button>
+      )}
+    </>
+  );
+}
+function Avatar({ member, room = false }: { member: string; room?: boolean }) {
+  const colors = [
+    "bg-teal-500/15 text-teal-700 dark:text-teal-300",
+    "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+    "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+    "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  ];
+  return (
+    <span
+      className={cn(
+        "inline-flex size-6 shrink-0 items-center justify-center rounded-lg",
+        colors[member.charCodeAt(0) % colors.length],
+      )}
+    >
+      {room ? <UsersRound size={16} /> : <Bot size={17} />}
+    </span>
+  );
+}
+function Create({
+  environmentId,
+  projectId,
+  open,
+  tabs,
+  room,
+}: Context & { tabs: AgentTab[]; room: boolean }) {
+  const gt = useGT(),
+    messages = useMessages();
+  const [title, setTitle] = useState(""),
+    [role, setRole] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const projects = useProjects();
+  const settings = useEnvironmentSettings(environmentId),
+    managedPolicy = useManagedPolicy(environmentId),
+    providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  const [model, setModel] = useState<ModelSelection | null>(null);
+  const selection =
+    model ??
+    scheduledTaskDefaultModel(
+      { settings, providers, managedPolicy },
+      projects.find((p) => p.id === projectId && p.environmentId === environmentId) ?? null,
+    );
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition);
+  const people = tabs.filter((t) => !t.room);
+  const [draftId] = useState(randomUUID);
+  const draft = agentDraft(tabs, selected, room, draftId, projectId, title, role, selection);
+  const submit = async () => {
+    if (!draft || busy) return;
+    const input = draft;
+
+    setBusy(true);
+    const res = await save({ environmentId, input });
+    setBusy(false);
+    if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
+    else if (!res.value.changed) setError(res.value.problems.map((p) => p.message).join("\n"));
+    else open(input.name);
+  };
+  return (
+    <div className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both py-8">
+      <section className="mx-auto flex max-w-xl flex-col gap-5 rounded-3xl border bg-card/60 p-6 shadow-sm">
+        <div className="flex items-center gap-3">
+          {room ? <MessagesSquare /> : <Bot />}
+          <h2>{room ? gt`Group chat` : gt`New agent`}</h2>
+        </div>
+        <label className="grid gap-2">
+          {gt`Name`}
+          <Input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        {tabs.some((t) => t.title === title.trim()) ? (
+          <p role="alert">{gt`Choose a different name.`}</p>
+        ) : null}
+        {room ? (
+          <>
+            <p>{gt`Choose 2–6 agents in reply order. Each receives your message and earlier replies in this room.`}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {people.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="flex items-center gap-2 rounded-xl border bg-card/50 p-3 text-left aria-pressed:border-primary aria-pressed:bg-primary/10"
+                  disabled={!selected.includes(p.id) && selected.length >= 6}
+                  aria-pressed={selected.includes(p.id)}
+                  onClick={() => setSelected(groupPick(selected, p.id))}
+                >
+                  <Avatar member={p.title} />
+                  <span className="grid min-w-0 flex-1">
+                    <strong className="truncate">{p.title}</strong>
+                    <small className="truncate">{agentModelLabel(p.members[0]!, providers)}</small>
+                  </span>
+                  {selected.includes(p.id) ? selected.indexOf(p.id) + 1 : null}
+                </button>
+              ))}
+            </div>
+            <p>{gt`Members and their roles are copied when you create a group.`}</p>
+          </>
+        ) : (
+          <>
+            <div className="grid gap-2">
+              <strong>{gt`Model`}</strong>
+              <AgentModelField
+                environmentId={environmentId}
+                projectId={projectId}
+                selection={selection}
+                onChange={setModel}
+                locked={busy}
+              />
+            </div>
+            <label className="grid gap-2">
+              {gt`Role and instructions`}
+              <Textarea rows={5} value={role} onChange={(e) => setRole(e.target.value)} />
+            </label>
+          </>
+        )}
+        {error ? <p role="alert">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          {tabs.length ? (
+            <Button variant="ghost" onClick={() => open()}>{gt`Cancel`}</Button>
+          ) : null}
+          <Button disabled={!draft || busy} onClick={() => void submit()}>
+            {gt`Create`}
+            <ChevronRight />
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+type ChatProps = Pick<Context, "environmentId" | "open"> & { tab: AgentTab; turns: WorkflowRun[] };
+function Chat({ environmentId, tab, turns, open }: ChatProps) {
+  const gt = useGT(),
+    messages = useMessages();
+  const [value, setValue] = useState(""),
+    [rounds, setRounds] = useState(1),
+    [error, setError] = useState("");
+  const [busy, setBusy] = useState(false),
+    [limit, setLimit] = useState(6);
+  const [confirm, setConfirm] = useState(false);
+  const start = useAtomCommand(serverEnvironment.startWorkflow);
+  const cancel = useAtomCommand(serverEnvironment.cancelWorkflowRun);
+  const remove = useAtomCommand(serverEnvironment.deleteWorkflowDefinition);
+  const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
+  const canRemove = useAtomValue(
+    serverEnvironment.deleteWorkflowDefinition.permissionAtom(environmentId),
+  );
+  const current = turns.find((t) => !t.endedAt);
+  const last = turns[0];
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  const edge = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the DOM scroll position on incoming replies.
+  useLayoutEffect(() => {
+    if (last?.updatedAt) edge.current?.scrollIntoView({ block: "nearest" });
+  }, [last?.updatedAt]);
+  const send = async () => {
+    if (busy || !canSend || current || !value.trim()) return;
+    setBusy(true);
+    setError("");
+    const r = await start({ environmentId, input: agentSend(tab, value, rounds, randomUUID()) });
+    setBusy(false);
+    if (r._tag !== "Success") setError(atomCommandFailureMessage(r, messages));
+    else setValue("");
+  };
+  const manage = async () => {
+    setBusy(true);
+    setError("");
+    const res = current
+      ? await cancel({ environmentId, input: { runId: current.runId } })
+      : await remove({ environmentId, input: { name: tab.id } });
+    setBusy(false);
+    if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
+    else if (!current) open();
+  };
+  return (
+    <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col">
+      <header className="flex items-center gap-3 border-b py-4">
+        <Avatar room={tab.room} member={tab.title} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate">{tab.title}</h2>
+          <p className="truncate text-xs">{agentTitle(tab, providers)}</p>
+        </div>
+        {!current && canRemove ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Delete`}
+            onClick={() => setConfirm(!confirm)}
+          >
+            <Trash2 />
+          </Button>
+        ) : null}
+      </header>
+      {confirm && !current ? (
+        <div className="flex items-center gap-3 py-2">
+          <p className="mr-auto">{gt`Remove this tab? Existing runs and copies in groups will remain.`}</p>
+          <Button variant="ghost" onClick={() => setConfirm(false)}>{gt`Cancel`}</Button>
+          <Button disabled={busy} onClick={() => void manage()}>{gt`Delete`}</Button>
+        </div>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both py-4" role="log">
+        {turns.length > limit ? (
+          <Button
+            variant="ghost"
+            onClick={() => setLimit(limit + 6)}
+          >{gt`Load earlier messages`}</Button>
+        ) : null}
+        {turns.length === 0 ? (
+          <div className="mx-auto mt-6 grid max-w-lg gap-3">
+            {tab.members.map((m) => (
+              <div key={m.id} className="flex gap-3 rounded-2xl border bg-card/50 p-4">
+                <Avatar member={m.name} />
+                <div className="min-w-0">
+                  <strong>{m.name}</strong>
+                  <p className="mt-1 line-clamp-4 whitespace-pre-wrap">{m.prompt}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {turns
+          .slice(0, limit)
+          .reverse()
+          .map((run) => (
+            <Exchange key={run.runId} run={run} environmentId={environmentId} />
+          ))}
+        <div ref={edge} />
+      </div>
+      <div className="grid gap-2 rounded-2xl border bg-card/80 p-3 shadow-sm">
+        <Textarea
+          aria-label={gt`Message`}
+          placeholder={tab.room ? gt`Message the group` : gt`Message`}
+          value={value}
+          rows={2}
+          disabled={!canSend || busy}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        {error ? <p role="alert">{error}</p> : null}
+        <div className="flex items-center gap-2">
+          {tab.room ? (
+            <FlowSelect
+              label={gt`Rounds`}
+              value={String(rounds)}
+              options={[
+                ["1", gt`One round`],
+                ["2", gt`Two rounds`],
+              ]}
+              onChange={(v) => setRounds(Number(v))}
+            />
+          ) : null}
+          <small className="mr-auto">
+            {tab.room ? gt`Messages and replies are shared with all members.` : gt`Supervised`}
+          </small>
+          {current ? (
+            <Button disabled={busy || !canSend} variant="outline" onClick={() => void manage()}>
+              <Square />
+              {gt`Stop`}
+            </Button>
+          ) : (
+            <Button
+              size="icon"
+              aria-label={gt`Send`}
+              disabled={!canSend || busy || !value.trim()}
+              onClick={() => void send()}
+            >
+              <ArrowUp />
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Exchange({ run, environmentId }: { run: WorkflowRun; environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { data, error } = useEnvironmentQuery(
+    serverEnvironment.workflowRun({ environmentId, input: { runId: run.runId } }),
+  );
+  if (!data) return <p>{error ?? gt`Loading…`}</p>;
+  return (
+    <div className="mb-5 flex flex-col gap-5 px-1">
+      <div
+        className="max-w-[85%] self-end rounded-2xl bg-card px-4 py-3 whitespace-pre-wrap shadow-sm wrap-anywhere"
+        dir="auto"
+      >
+        {data.agentMessage}
+      </div>
+      {data.steps.map((step) => (
+        <article className="flex gap-3" key={step.name}>
+          <Avatar member={step.name} />
+          <div className="grid min-w-0 flex-1 gap-1.5">
+            <header className="flex items-center gap-3">
+              <strong>{step.name}</strong>
+              {step.threadId ? (
+                <Link
+                  className="text-xs text-muted-foreground hover:underline"
+                  to="/$environmentId/$threadId"
+                  params={buildThreadRouteParams({
+                    environmentId,
+                    threadId: step.threadId as ThreadId,
+                  })}
+                >{gt`Open thread`}</Link>
+              ) : null}
+            </header>
+            <div dir="auto" className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
+              {typeof step.result === "string"
+                ? step.result
+                : (step.detail ?? (step.status === "running" ? gt`Running` : null))}
+            </div>
+          </div>
+        </article>
+      ))}
+      {run.status === "paused" || run.status === "cancelled" ? (
+        <Link
+          className="text-muted-foreground hover:underline"
+          to="/workflows"
+          search={{ env: environmentId, run: run.runId }}
+        >
+          {run.status === "paused" ? gt`Paused` : gt`Cancelled`} · {gt`Workflows`}
+        </Link>
+      ) : null}
+    </div>
+  );
+}

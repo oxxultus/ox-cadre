@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import {
+  isAgentTab,
   brokenWorkflowGate,
   firstWorkflowChoice,
   editWorkflowNodes,
@@ -14,7 +15,12 @@ import {
   type WorkflowDraft,
   type WorkflowNode,
 } from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProviderInstanceId,
+  ModelSelection,
+  ProjectId,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -59,10 +65,12 @@ export function WorkflowEditor(props: Props) {
     serverEnvironment.workflowDefinition({ environmentId: props.environmentId, input: {} }),
   );
   if (!query.data) return <p role="status">{query.error ?? gt`Loading…`}</p>;
-  const files = query.data.files.map((file) => ({
-    name: file.name,
-    flow: workflowDraft(file.source),
-  }));
+  const files = query.data.files
+    .filter((f) => !isAgentTab(f.name))
+    .map((file) => ({
+      name: file.name,
+      flow: workflowDraft(file.source),
+    }));
   return <Editor {...props} files={files} />;
 }
 function Editor({
@@ -126,14 +134,6 @@ function Editor({
   const changed = !sameWorkflow(base, draft);
   const stale = !sameWorkflow(original?.flow, base);
   const node = draft.steps.find((n) => n.id === selected) ?? draft.steps[0];
-  const entries = providerInstanceEntriesFor(
-    providers,
-    settings,
-    projects.find((p) => p.id === draft.projectId)?.id ?? null,
-  );
-  const selection = node?.modelSelection;
-  const active = selection?.instanceId ?? entries[0]?.instanceId ?? ("" as ProviderInstanceId);
-  const entry = entries.find((e) => e.instanceId === active);
   const choices = (kind: WorkflowNode["kind"]) =>
     kind === "ask" ? [gt`Approve`, gt`Decline`] : [];
   const update = (patch: Partial<WorkflowDraft>) => {
@@ -536,48 +536,13 @@ function Editor({
             {node.kind === "agent" ? (
               <>
                 <strong>{gt`Model`}</strong>
-                <div className={styles.flowActions}>
-                  <ProviderModelPicker
-                    environmentId={environmentId}
-                    disabled={locked}
-                    activeInstanceId={active}
-                    model={selection?.model ?? ""}
-                    lockedProvider={null}
-                    instanceEntries={entries}
-                    modelOptionsByInstance={getCustomModelOptionsByInstance(
-                      settings,
-                      providers,
-                      active,
-                      selection?.model ?? "",
-                    )}
-                    isComposerOwned={false}
-                    triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                    onInstanceModelChange={(id, model) =>
-                      patch({ modelSelection: createModelSelection(id, model) })
-                    }
-                  />
-                  {selection && entry ? (
-                    <TraitsPicker
-                      provider={entry.driverKind}
-                      models={entry.models}
-                      model={selection.model}
-                      modelOptions={selection.options ?? []}
-                      allowPromptInjectedEffort={false}
-                      includePlanAgent={selectsPlanAgent(selection.options)}
-                      disabled={locked}
-                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                      onModelOptionsChange={(options) =>
-                        patch({
-                          modelSelection: createModelSelection(
-                            selection.instanceId,
-                            selection.model,
-                            options,
-                          ),
-                        })
-                      }
-                    />
-                  ) : null}
-                </div>
+                <AgentModelField
+                  environmentId={environmentId}
+                  projectId={projects.find((p) => p.id === draft.projectId)?.id ?? null}
+                  selection={node.modelSelection}
+                  locked={locked}
+                  onChange={(modelSelection) => patch({ modelSelection })}
+                />
                 <label>
                   {gt`Retries on failure`}
                   <input
@@ -628,5 +593,68 @@ function Editor({
         ) : null}
       </div>
     </section>
+  );
+}
+
+export function AgentModelField({
+  environmentId,
+  projectId,
+  selection,
+  locked,
+  onChange,
+}: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId | null;
+  selection: ModelSelection | null | undefined;
+  locked: boolean;
+  onChange: (model: ModelSelection) => void;
+}) {
+  const settings = useEnvironmentSettings(environmentId);
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  const patch = ({ modelSelection }: { modelSelection: ModelSelection }) =>
+    onChange(modelSelection);
+  const entries = providerInstanceEntriesFor(providers, settings, projectId);
+
+  const active = selection?.instanceId ?? entries[0]?.instanceId ?? ("" as ProviderInstanceId);
+  const entry = entries.find((e) => e.instanceId === active);
+  return (
+    <div className={styles.flowActions}>
+      <ProviderModelPicker
+        environmentId={environmentId}
+        disabled={locked}
+        activeInstanceId={active}
+        model={selection?.model ?? ""}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={getCustomModelOptionsByInstance(
+          settings,
+          providers,
+          active,
+          selection?.model ?? "",
+        )}
+        isComposerOwned={false}
+        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+        onInstanceModelChange={(id, model) =>
+          patch({ modelSelection: createModelSelection(id, model) })
+        }
+      />
+      {selection && entry ? (
+        <TraitsPicker
+          provider={entry.driverKind}
+          models={entry.models}
+          model={selection.model}
+          modelOptions={selection.options ?? []}
+          allowPromptInjectedEffort={false}
+          includePlanAgent={selectsPlanAgent(selection.options)}
+          disabled={locked}
+          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+          onModelOptionsChange={(options) =>
+            patch({
+              modelSelection: createModelSelection(selection.instanceId, selection.model, options),
+            })
+          }
+        />
+      ) : null}
+    </div>
   );
 }

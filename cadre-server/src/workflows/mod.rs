@@ -1,3 +1,4 @@
+mod conversation;
 mod definition;
 mod engine;
 mod history;
@@ -319,6 +320,58 @@ mod tests {
         assert!(request("other", start.clone()).is_err());
         assert_eq!(request("p", start.clone())?, request("p", start)?);
         assert!(request("p", json!({"action":"answer","name":"verify"})).is_err());
+        Ok(())
+    }
+    #[test]
+    fn agent_conversation_is_bound_to_its_version_and_its_room() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = crate::store::Store::editable(&root.path().canonicalize()?)?;
+        let db = store.connection()?;
+        db.execute_batch("INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+            VALUES('p','project','/tmp','[]','2026-01-01','2026-01-01');")?;
+        let model = json!({"instanceId":"devReplay","model":"demo"});
+        let a = json!({"kind":"agent","name":"Alpha","id":"a","after":[],"modelSelection":model,"prompt":"Review"});
+        let b = json!({"kind":"agent","name":"Beta","id":"b","after":["a"],"modelSelection":model,"prompt":"Test"});
+        let room = format!("cadre-room-{}", Uuid::new_v4());
+        let other = format!("cadre-agent-{}", Uuid::new_v4());
+        let save = |name: &str, steps: Value| {
+            definition::change(
+                &db,
+                &json!({"name":name,"source":json!({"title":"Agents","projectId":"p","steps":steps}).to_string()}),
+                false,
+            )
+        };
+        let send = |name: &str, version: i64, key: &str, rounds: u32| {
+            engine::create(
+                &db,
+                name,
+                &json!({"version":version,"message":"hello","rounds":rounds}),
+                key,
+            )
+        };
+        assert!(save(&room, json!([a])).is_err());
+        save(&room, json!([a, b]))?;
+        let v = definition::revision(&db)?;
+        assert!(send(&room, v + 1, "wrong", 1).is_err());
+        assert!(send(&room, v, "limit", 3).is_err());
+        let id = send(&room, v, "first", 2)?;
+        assert_eq!(id, send(&room, v, "first", 2)?);
+        assert!(send(&room, v, "concurrent", 1).is_err());
+        let mut state = engine::load(&db, &id)?;
+        assert_eq!(
+            state["definition"]["steps"][3]["after"],
+            json!(["a", "b", "round2-0"])
+        );
+        state["run"]["status"] = json!("completed");
+        state["steps"] = json!([{"name":"Beta","result":"room only","status":"completed"}]);
+        engine::save(&db, &mut state)?;
+        let next = engine::load(&db, &send(&room, v, "next", 1)?)?;
+        assert_eq!(next["input"][0][1]["reply"], "room only");
+        save(&other, json!([a]))?;
+        let v2 = definition::revision(&db)?;
+        let isolated = engine::load(&db, &send(&other, v2, "separate", 1)?)?;
+        assert_eq!(isolated["input"], json!([]));
+        assert_eq!(history::get(&db, &id)?["agentMessage"], "hello");
         Ok(())
     }
 }

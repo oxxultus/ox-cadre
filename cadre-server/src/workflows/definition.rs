@@ -204,6 +204,9 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<()>
         let d: Flow = serde_json::from_str(source)?;
         d.validate()?;
         d.target(&tx)?;
+        if let Some(room) = conversation::kind(name) {
+            conversation::validate(&d, room)?;
+        }
         let total:i64=tx.query_row("SELECT COALESCE(sum(length(CAST(source AS BLOB))),0) FROM cadre_flow_definitions WHERE name!=?1",[name],|r|r.get(0))?;
         ensure!(
             total + source.len() as i64 <= 1024 * 1024,

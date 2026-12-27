@@ -1,3 +1,4 @@
+import { AgentPanel } from "./AgentPanel.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
@@ -274,6 +275,7 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
   const m = useMessages();
   const forgeTitle = useForgeListTitle("workflows");
   const environments = useAtomValue(forgeEnvironmentsAtom);
+  const [agents, setAgents] = useState(false);
   const [tab, setTab] = useState<WorkflowListTab | null>(null);
   const live = useAtomValue(
     serverEnvironment.workflowsLiveAcross(
@@ -341,18 +343,32 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       {navBar}
-      {withRuns.length === 0 && settled ? (
-        <ListMessage
-          icon="point.3.connected.trianglepath.dotted"
-          title={m(msg("No workflow runs yet"))}
-          detail={m(
-            msg(
-              "Create a workflow in the desktop editor to track steps and answer approval requests here.",
-            ),
+      {agents || (withRuns.length === 0 && settled) ? (
+        <ScrollPage paddingBottom={listBottomPadding}>
+          <AgentPanel
+            open={agents}
+            onToggle={() => setAgents(!agents)}
+            environments={environments}
+          />
+          {agents ? null : (
+            <ListMessage
+              icon="point.3.connected.trianglepath.dotted"
+              title={m(msg("No workflow runs yet"))}
+              detail={m(
+                msg(
+                  "Create a workflow in the desktop editor to track steps and answer approval requests here.",
+                ),
+              )}
+            />
           )}
-        />
+        </ScrollPage>
       ) : (
         <ScrollPage paddingBottom={listBottomPadding}>
+          <AgentPanel
+            open={agents}
+            onToggle={() => setAgents(!agents)}
+            environments={environments}
+          />
           {sections.flatMap(({ environment, snapshot, error }) =>
             snapshot === null && error !== null
               ? [

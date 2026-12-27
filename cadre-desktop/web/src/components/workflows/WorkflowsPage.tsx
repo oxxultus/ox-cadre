@@ -3,7 +3,11 @@ import { randomUUID } from "../../lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
-import { readWorkflowQuestion, workflowStepDetail } from "@t3tools/client-runtime/workflows";
+import {
+  isAgentTab,
+  readWorkflowQuestion,
+  workflowStepDetail,
+} from "@t3tools/client-runtime/workflows";
 import type { EnvironmentId, ThreadId, WorkflowQuestion, WorkflowRun } from "@t3tools/contracts";
 import { useGT, useMessages, useLocale } from "gt-react";
 import { Check, ChevronRight, Clock3, GitFork, Plus, Workflow } from "lucide-react";
@@ -292,7 +296,7 @@ function Detail({
       <div className={styles.flowLine}>
         <time>{new Date(run.startedAt).toLocaleString(locale)}</time>
         <div className={styles.flowActions}>
-          {!run.retired && workflows.includes(run.workflow) ? (
+          {!isAgentTab(run.workflow) && !run.retired && workflows.includes(run.workflow) ? (
             <Button
               variant="ghost"
               size="sm"

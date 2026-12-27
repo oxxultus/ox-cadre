@@ -1,3 +1,4 @@
+import { AgentPanel } from "./AgentPanel";
 import {
   defaultWorkflowListTab,
   groupWorkflowRuns,
@@ -223,6 +224,7 @@ const needsYouSources = (snapshots: ReadonlyArray<WorkflowRunsSnapshot>) =>
 /** The Workflows tab: what waits on you first, in every environment this device is connected to. */
 export function WorkflowsScreen() {
   const { environments, isReady } = useEnvironments();
+  const [agents, setAgents] = useState(false);
   const [tab, setTab] = useState<WorkflowListTab | null>(null);
   const insets = useSafeAreaInsets();
   const gt = useGT();
@@ -285,70 +287,75 @@ export function WorkflowsScreen() {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
     >
-      {sections.flatMap(({ environment, snapshot, error }) =>
-        snapshot === null && error !== null
-          ? [
-              <Text
-                key={`error:${environment.environmentId}`}
-                className="px-5 py-3 text-sm text-danger-foreground"
-              >
-                {environments.length > 1 ? `${environment.label}: ${error}` : error}
-              </Text>,
-            ]
-          : [],
-      )}
-      {withRuns.length === 0 ? (
-        settled ? (
-          <EmptyState
-            variant="plain"
-            title={gt`No workflow runs yet`}
-            detail={gt`Create a workflow in the desktop editor to track steps and answer approval requests here.`}
-          />
-        ) : null
-      ) : (
+      <AgentPanel open={agents} onToggle={() => setAgents(!agents)} environments={environments} />
+      {agents ? null : (
         <>
-          <View className="px-5 pb-2 pt-3">
-            <SegmentedControl
-              options={TABS.map((option) => ({ ...option, label: m(option.label) }))}
-              selected={shown}
-              onSelect={setTab}
-              role="tab"
-            />
-          </View>
-          {kinds.length === 0 ? null : (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="gap-2 px-5 pb-2"
-            >
-              <Chip
-                label={gt({ context: "filter, every kind of workflow question" })`All kinds`}
-                selected={kind === null}
-                onPress={() => pickKind(undefined)}
+          {sections.flatMap(({ environment, snapshot, error }) =>
+            snapshot === null && error !== null
+              ? [
+                  <Text
+                    key={`error:${environment.environmentId}`}
+                    className="px-5 py-3 text-sm text-danger-foreground"
+                  >
+                    {environments.length > 1 ? `${environment.label}: ${error}` : error}
+                  </Text>,
+                ]
+              : [],
+          )}
+          {withRuns.length === 0 ? (
+            settled ? (
+              <EmptyState
+                variant="plain"
+                title={gt`No workflow runs yet`}
+                detail={gt`Create a workflow in the desktop editor to track steps and answer approval requests here.`}
               />
-              {kinds.map((candidate) => (
-                <Chip
-                  key={candidate.kind}
-                  label={`${
-                    candidate.label ??
-                    gt({ context: "workflow questions that have no kind" })`Other`
-                  } ${candidate.count}`}
-                  selected={kind === candidate.kind}
-                  onPress={() => pickKind(candidate.kind)}
+            ) : null
+          ) : (
+            <>
+              <View className="px-5 pb-2 pt-3">
+                <SegmentedControl
+                  options={TABS.map((option) => ({ ...option, label: m(option.label) }))}
+                  selected={shown}
+                  onSelect={setTab}
+                  role="tab"
+                />
+              </View>
+              {kinds.length === 0 ? null : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerClassName="gap-2 px-5 pb-2"
+                >
+                  <Chip
+                    label={gt({ context: "filter, every kind of workflow question" })`All kinds`}
+                    selected={kind === null}
+                    onPress={() => pickKind(undefined)}
+                  />
+                  {kinds.map((candidate) => (
+                    <Chip
+                      key={candidate.kind}
+                      label={`${
+                        candidate.label ??
+                        gt({ context: "workflow questions that have no kind" })`Other`
+                      } ${candidate.count}`}
+                      selected={kind === candidate.kind}
+                      onPress={() => pickKind(candidate.kind)}
+                    />
+                  ))}
+                </ScrollView>
+              )}
+              {withRuns.map(({ environment, snapshot }) => (
+                <EnvironmentRuns
+                  key={environment.environmentId}
+                  environmentId={environment.environmentId}
+                  label={environments.length > 1 ? environment.label : null}
+                  snapshot={snapshot}
+                  tab={shown}
+                  kind={kind}
                 />
               ))}
-            </ScrollView>
+            </>
           )}
-          {withRuns.map(({ environment, snapshot }) => (
-            <EnvironmentRuns
-              key={environment.environmentId}
-              environmentId={environment.environmentId}
-              label={environments.length > 1 ? environment.label : null}
-              snapshot={snapshot}
-              tab={shown}
-              kind={kind}
-            />
-          ))}
         </>
       )}
     </ScreenScrollView>

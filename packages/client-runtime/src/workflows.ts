@@ -1,8 +1,13 @@
+import { createModelSelection } from "@t3tools/shared/model";
+import { isReasoningSelect } from "./modelTraits.ts";
+import { taskModelChoices, type ScheduledTaskModelSource } from "./scheduledTaskModel.ts";
 import { sameData } from "./state/sameData.ts";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 import {
   type IssueRef,
+  type ServerProvider,
+  type ProjectId,
   type PullRequestRef,
   WorkflowIssueAddress,
   WorkflowPullRequestAddress,
@@ -1182,4 +1187,222 @@ export function workflowStepDetail(step: WorkflowStep, locale?: string) {
   return Number.isFinite(due)
     ? new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(due)
     : step.detail;
+}
+
+export type AgentTab = {
+  readonly id: string;
+  readonly version: number;
+  readonly room: boolean;
+  readonly title: string;
+  readonly members: readonly WorkflowNode[];
+};
+
+export function isAgentTab(name: string) {
+  return /^cadre-(agent|room)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu.test(name);
+}
+
+export function agentTabs(
+  files: readonly { name: string; source: string; workflows: readonly string[] }[],
+  projectId: string,
+): AgentTab[] {
+  return files
+    .flatMap(({ name, source, workflows }) => {
+      if (!isAgentTab(name)) return [];
+      const flow = workflowDraft(source);
+      const version = Number(workflows[0]?.split("@")[1]);
+      if (
+        !flow ||
+        flow.projectId !== projectId ||
+        !Number.isSafeInteger(version) ||
+        !flow.steps.length ||
+        flow.steps.some((s) => s.kind !== "agent" || !s.modelSelection)
+      )
+        return [];
+      return [
+        {
+          id: name,
+          version,
+          title: flow.title,
+          room: name.startsWith("cadre-room-"),
+          members: flow.steps,
+        },
+      ];
+    })
+    .sort((a, b) => a.version - b.version);
+}
+
+function createAgentTab(
+  uuid: string,
+  projectId: string,
+  title: string,
+  role: string,
+  model: ModelSelection | null,
+  members: readonly AgentTab[],
+) {
+  const label = title.trim();
+  const room = members.length > 0;
+  const id = (room ? "cadre-room-" : "cadre-agent-") + uuid;
+  const bytes = (text: string) => new TextEncoder().encode(text).length;
+  if (!projectId || !label || bytes(label) > 80 || !isAgentTab(id)) return null;
+  if (
+    room
+      ? members.length < 2 ||
+        members.length > 6 ||
+        members.some((m) => m.room) ||
+        new Set(members.map((m) => m.title)).size !== members.length
+      : !model || !role.trim() || bytes(role) > 4096
+  )
+    return null;
+  const steps: WorkflowNode[] = room
+    ? members.map((member, i) => ({
+        id: member.id,
+        kind: "agent",
+        name: member.title,
+        prompt: member.members[0]!.prompt,
+        modelSelection: member.members[0]!.modelSelection,
+        after: members.slice(0, i).map((m) => m.id),
+      }))
+    : [{ id, kind: "agent", name: label, prompt: role.trim(), modelSelection: model, after: [] }];
+  const flow: WorkflowDraft = { projectId, title: label, trigger: { type: "manual" }, steps };
+  return { name: id, source: JSON.stringify(flow) };
+}
+
+export function agentTurns(tab: AgentTab, runs: readonly WorkflowRun[]) {
+  return runs.filter((run) => run.workflow === tab.id && run.version === tab.version);
+}
+
+export function agentSend(tab: AgentTab, message: string, rounds: number, requestId: string) {
+  return {
+    name: tab.id,
+    requestId,
+    input: { version: tab.version, message: message.trim(), rounds: tab.room ? rounds : 1 },
+  };
+}
+
+export function agentModelLabel(
+  node: Pick<WorkflowNode, "modelSelection">,
+  providers: readonly ServerProvider[],
+) {
+  const pick = node.modelSelection;
+  if (!pick) return "";
+  const provider = providers.find((p) => p.instanceId === pick.instanceId);
+  const model = provider?.models.find((m) => m.slug === pick.model);
+  const desc = model?.capabilities?.optionDescriptors?.find(isReasoningSelect);
+  const effort = desc?.options.find(
+    (o) => o.id === pick.options?.find((p) => p.id === desc.id)?.value,
+  );
+  return [provider?.displayName ?? provider?.driver, model?.name ?? pick.model, effort?.label]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function agentTitle(tab: AgentTab, providers: readonly ServerProvider[]) {
+  return tab.members
+    .map((m) =>
+      [tab.room ? m.name : null, agentModelLabel(m, providers)].filter(Boolean).join(" · "),
+    )
+    .join(" → ");
+}
+
+function agentModelChoices(
+  config: ScheduledTaskModelSource | null | undefined,
+  project: ProjectId,
+  model: ModelSelection | null,
+) {
+  const all = config ? taskModelChoices(config, project) : [];
+  const choices = all.map(({ instanceId, model: m }) => ({
+    label: [config?.providers.find((p) => p.instanceId === instanceId)?.displayName, m.name]
+      .filter(Boolean)
+      .join(" · "),
+    selection: createModelSelection(instanceId, m.slug),
+  }));
+  const active = all.find(
+    (t) => t.instanceId === model?.instanceId && t.model.slug === model.model,
+  );
+  const desc = active?.model.capabilities?.optionDescriptors?.find(isReasoningSelect);
+  const efforts =
+    desc && active
+      ? desc.options.map((o) => ({
+          label: o.label,
+          selection: createModelSelection(active.instanceId, active.model.slug, [
+            { id: desc.id, value: o.id },
+          ]),
+        }))
+      : [];
+  return { choices, efforts, selected: active ? model : null };
+}
+
+export function groupPick(ids: string[], id: string) {
+  return ids.includes(id) ? ids.filter((i) => i !== id) : ids.length < 6 ? [...ids, id] : ids;
+}
+export function agentDraft(
+  tabs: AgentTab[],
+  ids: string[],
+  room: boolean,
+  uuid: string,
+  project: string,
+  title: string,
+  role: string,
+  model: ModelSelection | null,
+) {
+  const chosen = ids.flatMap((id) => tabs.filter((t) => t.id === id && !t.room));
+  if (
+    tabs.some((t) => t.title === title.trim()) ||
+    (room && (chosen.length < 2 || chosen.length !== ids.length))
+  )
+    return null;
+  return createAgentTab(uuid, project, title, role, model, room ? chosen : []);
+}
+
+export type AgentDraftState = {
+  tabId: string;
+  name: string;
+  role: string;
+  model: ModelSelection | null;
+  ids: string[];
+  text: string;
+  twice: boolean;
+  confirm: boolean;
+  picking: boolean;
+};
+export function initialAgentDraft(tabId = ""): AgentDraftState {
+  return {
+    tabId,
+    name: "",
+    role: "",
+    model: null,
+    ids: [],
+    text: "",
+    twice: false,
+    confirm: false,
+    picking: false,
+  };
+}
+export function agentPanelState(
+  config: ScheduledTaskModelSource | null | undefined,
+  project: ProjectId,
+  files: Parameters<typeof agentTabs>[0],
+  runs: readonly WorkflowRun[],
+  draft: AgentDraftState,
+  id: string,
+) {
+  const tabs = agentTabs(files, project);
+  const people = tabs.filter((t) => !t.room);
+  const active =
+    tabs.find((t) => t.id === draft.tabId) ?? (draft.tabId === "" ? tabs[0] : undefined);
+  const room = draft.tabId === "room";
+  const turns = active ? agentTurns(active, runs) : [];
+  const current = turns.find((r) => !r.endedAt);
+  const catalog = agentModelChoices(config, project, draft.model);
+  const save = agentDraft(
+    tabs,
+    draft.ids,
+    room,
+    id,
+    project,
+    draft.name,
+    draft.role,
+    catalog.selected,
+  );
+  return { tabs, people, active, room, turns, current, catalog, save };
 }

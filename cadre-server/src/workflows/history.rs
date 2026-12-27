@@ -20,9 +20,11 @@ const ARCHIVE:&str="SELECT json_object('runId',run_id,'workflow',workflow,'versi
 
 pub(super) fn get(db: &Connection, id: &str) -> Result<Value> {
     if let Ok(s) = engine::load(db, id) {
-        return Ok(
-            json!({"run":s["run"],"questions":s["questions"],"steps":s["steps"],"references":s["references"],"children":[]}),
-        );
+        let mut detail = json!({"run":s["run"],"questions":s["questions"],"steps":s["steps"],"references":s["references"],"children":[]});
+        if s["agentMessage"].is_string() {
+            detail["agentMessage"] = s["agentMessage"].clone();
+        }
+        return Ok(detail);
     }
     ensure!(legacy(db), "Workflow not found");
     let run = rows(db, &format!("{ARCHIVE} WHERE run_id=?1"), &[&id])?

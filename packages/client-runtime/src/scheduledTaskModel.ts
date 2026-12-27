@@ -37,16 +37,9 @@ export function scheduledTaskDefaultModel(
   project: (LegacyProjectSettingsFields & { readonly id: ProjectId }) | null,
 ): ModelSelection | null {
   if (!source) return null;
-  const { settings, providers, managedPolicy } = source;
+  const { settings, providers } = source;
   const projectId = project?.id ?? null;
-  const runnable = (provider: ServerProvider) =>
-    (!isProviderDriverKind(provider.driver) ||
-      isManagedDriverAllowed(managedPolicy, provider.driver)) &&
-    resolveReportedProviderEnabled(settings, projectId, provider) &&
-    provider.installed &&
-    provider.auth.status !== "unauthenticated" &&
-    provider.availability !== "unavailable";
-
+  const runnable = taskProviderFilter(source, projectId);
   const configured = resolveProjectSettings(settings, projectId, project).settings
     .defaultModelSelection;
   for (const selection of [configured, settings.defaultModelSelection]) {
@@ -58,7 +51,27 @@ export function scheduledTaskDefaultModel(
     return normalizeSelectionOptions(selection, provider.driver, model?.capabilities);
   }
 
-  const listed = providers.filter(runnable).flatMap((provider) => {
+  const listed = taskModelChoices(source, projectId);
+  const fallback = listed.find(({ model }) => model.isDefault) ?? listed[0];
+  return fallback ? { instanceId: fallback.instanceId, model: fallback.model.slug } : null;
+}
+
+function taskProviderFilter(
+  { settings, managedPolicy }: ScheduledTaskModelSource,
+  projectId: ProjectId | null,
+) {
+  return (provider: ServerProvider) =>
+    (!isProviderDriverKind(provider.driver) ||
+      isManagedDriverAllowed(managedPolicy, provider.driver)) &&
+    resolveReportedProviderEnabled(settings, projectId, provider) &&
+    provider.installed &&
+    provider.auth.status !== "unauthenticated" &&
+    provider.availability !== "unavailable";
+}
+export function taskModelChoices(source: ScheduledTaskModelSource, projectId: ProjectId | null) {
+  const { settings, providers } = source;
+  const runnable = taskProviderFilter(source, projectId);
+  return providers.filter(runnable).flatMap((provider) => {
     const preferences = settings.providerModelPreferences?.[provider.instanceId];
     const hidden = new Set(preferences?.hiddenModels ?? []);
     const order = new Map((preferences?.modelOrder ?? []).map((slug, index) => [slug, index]));
@@ -67,6 +80,4 @@ export function scheduledTaskDefaultModel(
       .sort((a, b) => (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity))
       .map((model) => ({ instanceId: provider.instanceId, model }));
   });
-  const fallback = listed.find(({ model }) => model.isDefault) ?? listed[0];
-  return fallback ? { instanceId: fallback.instanceId, model: fallback.model.slug } : null;
 }

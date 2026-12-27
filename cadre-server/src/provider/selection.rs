@@ -5,6 +5,7 @@ use crate::{
     project::managed,
 };
 use anyhow::{Result, ensure};
+use cadre_provider_core::RuntimeMode;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -63,10 +64,20 @@ impl Provider {
             }
             let selection = &input["modelSelection"];
             let model = required(selection, "model")?;
+            let switching = thread["providerInstanceId"] != self.instance;
+            let mode = RuntimeMode::parse(required(&thread, "runtimeMode")?)?;
+            if !self.supports_mode(mode.id()) {
+                // Keep the permission downgrade and provider switch in the same transaction.
+                let supervised = RuntimeMode::Supervised.id();
+                ensure!(
+                    switching && self.supports_mode(supervised),
+                    "Unsupported runtime mode"
+                );
+                thread["runtimeMode"] = json!(supervised);
+            }
             ensure!(
                 selection["instanceId"] == self.instance
                     && pool.setup.allows(&self.models, model)
-                    && self.supports_mode(required(&thread, "runtimeMode")?)
                     && self.supports_interaction(required(&thread, "interactionMode")?),
                 "Invalid selection"
             );
@@ -75,7 +86,6 @@ impl Provider {
                 self.driver == Driver::Codex || options.service_tier.is_none(),
                 "Unsupported service tier"
             );
-            let switching = thread["providerInstanceId"] != self.instance;
             if switching {
                 ensure!(
                     crate::peers::handoff::writable(&thread)

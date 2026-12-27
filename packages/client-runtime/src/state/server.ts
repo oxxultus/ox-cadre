@@ -46,6 +46,8 @@ import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
+  runAtomCommand,
+  atomCommandFailureMessage,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentQueryAtomFamily,
@@ -61,6 +63,9 @@ import * as Persistence from "../platform/persistence.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
 import { sameData } from "./sameData.ts";
 import {
+  type agentPanelState,
+  type AgentDraftState,
+  agentSend,
   allWorkflowRunNodes,
   groupWorkflowRuns,
   type WorkflowRunNode,
@@ -2270,4 +2275,56 @@ export function createServerEnvironmentAtoms<R, E>(
       },
     }),
   };
+}
+
+export async function runAgentPanelAction(
+  registry: AtomRegistry.AtomRegistry,
+  server: Pick<
+    ReturnType<typeof createServerEnvironmentAtoms>,
+    "saveWorkflowDefinition" | "deleteWorkflowDefinition" | "startWorkflow" | "cancelWorkflowRun"
+  >,
+  environmentId: EnvironmentId,
+  action: "delete" | "stop" | "send" | "save",
+  { save, active, current }: ReturnType<typeof agentPanelState>,
+  draft: AgentDraftState,
+  requestId: string,
+  m: Parameters<typeof atomCommandFailureMessage>[1],
+): Promise<{ error?: string; show?: string; sent?: boolean }> {
+  if (action === "save" && save) {
+    const result = await runAtomCommand(registry, server.saveWorkflowDefinition, {
+      environmentId,
+      input: save,
+    });
+    if (result._tag !== "Success") return { error: atomCommandFailureMessage(result, m) };
+    return result.value.changed
+      ? { show: save.name }
+      : { error: result.value.problems.map((p) => p.message).join("\n") };
+  }
+  if (!active) return {};
+  if (action === "send" && !current && draft.text.trim()) {
+    const result = await runAtomCommand(registry, server.startWorkflow, {
+      environmentId,
+      input: agentSend(active, draft.text, draft.twice ? 2 : 1, requestId),
+    });
+    return result._tag === "Success"
+      ? { sent: true }
+      : { error: atomCommandFailureMessage(result, m) };
+  }
+  if (action === "stop" && current) {
+    const result = await runAtomCommand(registry, server.cancelWorkflowRun, {
+      environmentId,
+      input: { runId: current.runId },
+    });
+    return result._tag === "Success" ? {} : { error: atomCommandFailureMessage(result, m) };
+  }
+  if (action === "delete" && !current && draft.confirm) {
+    const result = await runAtomCommand(registry, server.deleteWorkflowDefinition, {
+      environmentId,
+      input: { name: active.id },
+    });
+    return result._tag === "Success"
+      ? { show: "" }
+      : { error: atomCommandFailureMessage(result, m) };
+  }
+  return {};
 }

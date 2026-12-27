@@ -2,6 +2,7 @@ import { ProfileAvatar } from "../ProfileForm";
 import { useLocalProfile } from "../../hooks/useLocalProfile";
 import {
   WorkflowIcon,
+  UsersRound,
   BlocksIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -254,6 +255,10 @@ export function SidebarQuickLinks() {
     "flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-sidebar-row-hover aria-[current=page]:bg-sidebar-row-hover";
   return (
     <>
+      <Link to="/agents" onClick={closeMobile} className={rowClass}>
+        <UsersRound className="size-4" />
+        {gt`Agents`}
+      </Link>
       {!hidden.includes("usage") ? (
         <Link to="/usage" onClick={closeMobile} className={rowClass}>
           <ChartNoAxesColumnIcon className="size-4" />
