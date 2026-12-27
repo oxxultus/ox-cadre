@@ -458,6 +458,10 @@ mod tests {
         let mut debate = engine::load(&db, &id)?;
         assert_eq!(debate["roomChat"], true);
         let flow: Flow = serde_json::from_value(debate["definition"].clone())?;
+        assert_eq!(
+            web_apps::chat_author(&debate),
+            Some(flow.steps[3].id.as_str())
+        );
         assert!(engine::rendered(&debate, &flow.steps[0]).contains("opening"));
         debate["steps"] = json!([{"id":a["id"],"name":"Alpha","result":"physical AI: field trial A"},{"id":b["id"],"name":"Beta","result":"field trial B"},{"id":"round2-0","name":"Alpha · 2","result":"revised estimate"}]);
         let response = engine::rendered(&debate, &flow.steps[1]);
@@ -502,12 +506,40 @@ mod tests {
             json!({"version":v,"message":"work","projectTask":true}),
         )?;
         assert_eq!(project_task["roomChat"], false);
+        let private = a["id"].as_str().unwrap();
+        let request = json!({"version":va,"message":"a timer","createWebApp":true});
+        assert!(engine::create(&db, private, &request, "no-access").is_err());
+        let app_id = engine::start_manual(&db, private, &request, "create", true)?;
+        let mut app_chat = engine::load(&db, &app_id)?;
+        assert_eq!(app_chat["roomChat"], true);
+        let mut prompt = String::new();
+        web_apps::instructions(&db, &app_chat, private, &mut prompt)?;
+        assert!(prompt.contains("Create mini app") && !prompt.contains("Prefer cadre_mini_app"));
+        app_chat["run"]["status"] = json!("cancelled");
+        engine::save(&db, &mut app_chat)?;
+        let chat = routed(private, "direct", json!({"version":va,"message":"hello"}))?;
+        assert_eq!(chat["roomChat"], true);
+        assert_eq!(chat["group"], false);
+        let project = routed(
+            private,
+            "direct-project",
+            json!({"version":va,"message":"work","projectTask":true}),
+        )?;
+        assert_eq!(project["roomChat"], false);
         let parallel = routed(
             &room,
             "parallel",
             json!({"message":"both","version":v,"rounds":2,"parallel":true}),
         )?;
         let nodes = &parallel["definition"]["steps"];
+        assert_eq!(web_apps::chat_author(&parallel), a["id"].as_str());
+        let mut reviewer = String::new();
+        web_apps::instructions(&db, &parallel, b["id"].as_str().unwrap(), &mut reviewer)?;
+        assert!(!reviewer.contains("```cadre-app"));
+        assert_eq!(
+            web_apps::plain_reply("Review\n```cadre-app\n{}\n```"),
+            "Review"
+        );
         assert_eq!(nodes[1]["after"], json!([]));
         assert_eq!(nodes[2]["after"], json!([a["id"], b["id"]]));
         assert_eq!(nodes[2]["after"], nodes[3]["after"]);
@@ -536,6 +568,8 @@ mod tests {
         assert!(ask(&a["id"], va).is_err());
         assert!(ask(&b["id"], vb + 1).is_err());
         let handoff = ask(&b["id"], vb)?;
+        assert_eq!(handoff["roomChat"], true);
+        assert_eq!(web_apps::chat_author(&handoff), Some("requested-agent"));
         assert_eq!(handoff["speakers"][1]["name"], b["id"]);
         assert_eq!(handoff["speakers"][2]["name"], a["id"]);
         assert_eq!(

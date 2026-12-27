@@ -5,6 +5,7 @@ import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime
 import {
   agentTabs,
   agentNameTaken,
+  agentReplyHint,
   agentReplyPlan,
   commonAgentProject,
   orderAgentTabs,
@@ -146,7 +147,7 @@ function Workspace({
     }
   };
   const [panel, show] = useState<string | null>(null);
-  const [attachment, attach] = useState<{ tab: string; id: string } | null>(null);
+  const [attachment, attach] = useState<{ tab: string; id: string | null } | null>(null);
   const library = useEnvironmentQuery(
     serverEnvironment.webApps({ environmentId, input: panel ? { id: panel } : {} }),
   );
@@ -156,6 +157,7 @@ function Workspace({
   const canEdit = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
   );
+  const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
   const creating = tabId === "new" || tabId === "room" || !tabs.length;
   if (!defs.data || !live.data)
     return <p role="status">{defs.error ?? live.error ?? gt`Loading…`}</p>;
@@ -173,42 +175,49 @@ function Workspace({
         showLibrary={() => show(panel === null ? "" : null)}
         visible={panel !== null}
       />
-      <div className="relative flex min-h-0 flex-1 gap-4">
-        {creating ? (
-          canEdit ? (
-            <Create
-              key={tabId}
-              room={tabId === "room"}
-              tabs={tabs}
+      <div className="@container/agents flex min-h-0 flex-1 gap-5">
+        <div
+          className={
+            panel === null ? "flex min-w-0 flex-1" : "hidden min-w-0 flex-1 @3xl/agents:flex"
+          }
+        >
+          {creating ? (
+            canEdit ? (
+              <Create
+                key={tabId}
+                room={tabId === "room"}
+                tabs={tabs}
+                environmentId={environmentId}
+                projectId={projectId}
+                open={open}
+              />
+            ) : (
+              <p>{gt`Read only`}</p>
+            )
+          ) : active ? (
+            <Chat
+              key={active.id + active.version + active.projectId}
+              apps={defs.data.miniApps?.[active.projectId] ?? {}}
               environmentId={environmentId}
-              projectId={projectId}
+              tab={active}
+              tabs={tabs}
+              catalog={catalog}
+              show={show}
+              creatingApp={attachment?.tab === active.id && attachment.id === null}
+              retainOrder={() => reorder(tabs.map((t) => t.id))}
+              attached={
+                attachment?.tab === active.id
+                  ? catalog.find((a) => a.id === attachment.id)
+                  : undefined
+              }
+              detach={() => attach(null)}
+              turns={agentTurns(active, live.data.runs)}
               open={open}
             />
           ) : (
-            <p>{gt`Read only`}</p>
-          )
-        ) : active ? (
-          <Chat
-            key={active.id + active.version + active.projectId}
-            apps={defs.data.miniApps?.[active.projectId] ?? {}}
-            environmentId={environmentId}
-            tab={active}
-            tabs={tabs}
-            catalog={catalog}
-            show={show}
-            retainOrder={() => reorder(tabs.map((t) => t.id))}
-            attached={
-              attachment?.tab === active.id
-                ? catalog.find((a) => a.id === attachment.id)
-                : undefined
-            }
-            detach={() => attach(null)}
-            turns={agentTurns(active, live.data.runs)}
-            open={open}
-          />
-        ) : (
-          <Button variant="ghost" onClick={() => open()}>{gt`Back`}</Button>
-        )}
+            <Button variant="ghost" onClick={() => open()}>{gt`Back`}</Button>
+          )}
+        </div>
         {panel !== null ? (
           <WebMiniApps
             environmentId={environmentId}
@@ -217,7 +226,7 @@ function Workspace({
             app={panel && library.data?.app?.id === panel ? library.data.app : undefined}
             show={show}
             attach={
-              active?.allowed && !creating
+              active?.allowed && !creating && canSend
                 ? (id) => {
                     attach({ tab: active.id, id });
                     show(null);
@@ -382,6 +391,7 @@ type ChatProps = Pick<Context, "environmentId" | "open"> & {
   tabs: AgentTab[];
   catalog: readonly WebMiniAppSummary[];
   attached: WebMiniAppSummary | undefined;
+  creatingApp: boolean;
   show: (id: string) => void;
   detach: () => void;
   retainOrder: () => void;
@@ -395,6 +405,7 @@ function Chat({
   tabs,
   catalog,
   attached,
+  creatingApp,
   show,
   detach,
   retainOrder,
@@ -420,6 +431,11 @@ function Chat({
   const current = turns.find((t) => !t.endedAt);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const log = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app library can replace the composer on narrow screens.
+  useLayoutEffect(() => {
+    if (creatingApp || attached?.id) composer.current?.focus();
+  }, [creatingApp, attached?.id]);
   const follow = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Run detail and Markdown finish rendering after the run summary arrives.
   useLayoutEffect(() => {
@@ -432,7 +448,8 @@ function Chat({
   }, []);
   const plan = agentReplyPlan(tab, tabs, value);
   const ask = !!plan.options.askAgentId;
-  const blocked = plan.error || (ask && !!options.miniApp);
+  const create = creatingApp && !plan.options.projectTask;
+  const blocked = plan.error || (ask && !attached && !create && !!options.miniApp);
   const send = async () => {
     if (blocked || confirm) return;
     if (!tab.allowed || busy || !canSend || current || !value.trim()) return;
@@ -442,7 +459,11 @@ function Chat({
     const r = await start({
       environmentId,
       input: agentSend(tab, value, plan.rounds, randomUUID(), {
-        ...(attached ? { fresh: !!options.fresh, webAppId: attached.id } : options),
+        ...(attached
+          ? { fresh: !!options.fresh, webAppId: attached.id }
+          : creatingApp
+            ? { fresh: !!options.fresh, createWebApp: create }
+            : options),
         ...plan.options,
       }),
     });
@@ -614,11 +635,13 @@ function Chat({
         </div>
       </div>
       <div className="grid shrink-0 gap-2 rounded-3xl bg-card/90 p-3 shadow-sm ring-1 ring-foreground/5 focus-within:ring-foreground/15">
-        {attached ? (
+        {create || attached ? (
           <div>
             <Button variant="outline" size="sm" onClick={detach}>
               <LayoutGrid />
-              <span className="max-w-40 truncate">{attached.title}</span>
+              <span className="max-w-52 truncate">
+                {attached?.title ?? gt`Request a new mini app`}
+              </span>
               <X />
             </Button>
           </div>
@@ -632,9 +655,16 @@ function Chat({
         ) : null}
         <div className="[&_textarea]:max-h-48 [&_textarea]:resize-none [&_textarea]:bg-transparent [&_textarea]:px-1.5 [&_textarea]:text-base [&_textarea]:leading-6">
           <Textarea
+            ref={composer}
             unstyled
             aria-label={gt`Message`}
-            placeholder={tab.room ? gt`Message the group` : gt`Message`}
+            placeholder={
+              create
+                ? gt`Describe the mini app you want`
+                : tab.room
+                  ? gt`Message the group`
+                  : gt`Message`
+            }
             value={value}
             rows={2}
             disabled={!tab.allowed || !canSend || busy}
@@ -653,7 +683,10 @@ function Chat({
             <LayoutGrid />
             {l.mini}
           </Button>
-          {!ask && !attached && (tab.access.board !== "off" || tab.access.notes !== "off") ? (
+          {!ask &&
+          !attached &&
+          !creatingApp &&
+          (tab.access.board !== "off" || tab.access.notes !== "off") ? (
             <Button
               variant="ghost"
               size="icon-sm"
@@ -668,19 +701,7 @@ function Chat({
             aria-live="polite"
             className="mr-auto min-w-0 truncate text-xs text-muted-foreground"
           >
-            {blocked
-              ? gt`Select an available agent.`
-              : plan.target
-                ? "→ " + plan.target
-                : plan.options.projectTask
-                  ? gt`Project`
-                  : plan.options.discussion
-                    ? gt`Discussion`
-                    : plan.options.parallel
-                      ? gt`In parallel`
-                      : tab.room
-                        ? gt`Use /project for project work.`
-                        : null}
+            {blocked ? gt`Select an available agent.` : agentReplyHint(messages, tab, plan, create)}
           </div>
           {current ? (
             <Button disabled={busy || !canSend} variant="outline" onClick={() => void manage()}>

@@ -1,5 +1,6 @@
 import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import {
+  agentReplyHint,
   agentReplyPlan,
   agentNameTaken,
   commonAgentProject,
@@ -289,7 +290,11 @@ function Tabs({
   if (draft.tabId === "" && sorted[0]) set({ ...draft, tabId: sorted[0].id });
   const composerId = canChange && canSend && active?.allowed && !current && !busy ? id : undefined;
   const selectedApp = webApps.find((app) => app.id === options.webAppId);
+  const requestApp =
+    !!apps.request && !options.webAppId && !options.miniApp && !plan?.options.projectTask;
+  const hint = active && plan ? agentReplyHint(m, active, plan, requestApp) : null;
   const invalidApp =
+    (requestApp && !canChange) ||
     (!!options.webAppId && (!selectedApp || !canChange)) ||
     (!!options.miniApp &&
       (attachedProject !== active?.projectId ||
@@ -302,6 +307,7 @@ function Tabs({
     if (library && options.miniApp) bindProject(active?.projectId);
     setApps({ library: false, options });
   };
+  const toggleFresh = () => setApps({ ...apps, options: { ...options, fresh: !options.fresh } });
   const model = draft.model ?? catalog.selected;
   const modelLabel = model
     ? agentModelLabel({ modelSelection: model }, config?.providers ?? [])
@@ -320,7 +326,10 @@ function Tabs({
       environmentId,
       action,
       panel,
-      { ...draft, options },
+      {
+        ...draft,
+        options: action === "send" && requestApp ? { ...options, createWebApp: true } : options,
+      },
       id,
       m,
     );
@@ -360,7 +369,7 @@ function Tabs({
       actions.push({
         id: "fresh",
         title: options.fresh ? l.resume : l.fresh,
-        run: () => choose({ ...options, fresh: !options.fresh }),
+        run: toggleFresh,
       });
     if (canDelete && !current)
       actions.push({
@@ -475,11 +484,7 @@ function Tabs({
             }
           />
           {options.fresh && !current ? (
-            <Button
-              label={l.resume}
-              tone="text"
-              onPress={() => choose({ ...options, fresh: false })}
-            />
+            <Button label={l.resume} tone="text" onPress={toggleFresh} />
           ) : (
             turns
               .slice(0, 6)
@@ -508,12 +513,14 @@ function Tabs({
             ) : null
           ) : canSend && active.allowed ? (
             <>
-              {options.webAppId || options.miniApp ? (
+              {requestApp || options.webAppId || options.miniApp ? (
                 <Button
                   label={
-                    (options.miniApp
-                      ? l[options.miniApp] + " · " + (options.append ? l.append : l.read)
-                      : (selectedApp?.title ?? m(msg("This app cannot be shown.")))) + " ×"
+                    (requestApp
+                      ? m(msg("Request a new mini app"))
+                      : options.miniApp
+                        ? l[options.miniApp] + " · " + (options.append ? l.append : l.read)
+                        : (selectedApp?.title ?? m(msg("This app cannot be shown.")))) + " ×"
                   }
                   icon="square.grid.2x2"
                   onPress={() => choose({ fresh: !!options.fresh })}
@@ -525,24 +532,16 @@ function Tabs({
                 <Label>{m(msg("Remove the board or notes before asking another agent."))}</Label>
               ) : invalidApp ? (
                 <Label>{m(msg("This app cannot be shown."))}</Label>
-              ) : plan?.target ? (
-                <Label>{"→ " + plan.target}</Label>
-              ) : plan?.options.projectTask ? (
-                <Label>{m(msg("Project"))}</Label>
-              ) : plan?.options.discussion ? (
-                <Label>{m(msg("Discussion"))}</Label>
-              ) : plan?.options.parallel ? (
-                <Label>{m(msg("In parallel"))}</Label>
-              ) : active.room ? (
-                <Label>{m(msg("Use /project for project work."))}</Label>
+              ) : hint ? (
+                <Label>{hint}</Label>
               ) : null}
               <ChatComposer
                 key={id}
-                focus={apps.request || !!options.webAppId || !!options.miniApp}
+                focus={requestApp || !!options.webAppId || !!options.miniApp}
                 text={draft.text}
                 change={(text) => update({ text })}
                 placeholder={
-                  apps.request ? m(msg("Describe the mini app you want")) : m(msg("Message"))
+                  requestApp ? m(msg("Describe the mini app you want")) : m(msg("Message"))
                 }
                 disabled={busy || blocked || !draft.text.trim()}
                 send={() => void act("send")}

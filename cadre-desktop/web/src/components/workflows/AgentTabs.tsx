@@ -4,6 +4,7 @@ import { Bot, LayoutGrid, Plus, Search, UsersRound } from "lucide-react";
 import { matchesAgentTab, moveAgentTab, type AgentTab } from "@t3tools/client-runtime/workflows";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
@@ -116,7 +117,13 @@ export function AgentTabs({
   const results = tabs.filter((tab) => matchesAgentTab(tab, search));
   const hint = gt`Drag to reorder or use Alt and the arrow keys.`;
   return (
-    <nav aria-label={gt`Agents`} className="flex shrink-0 items-center gap-1.5 pb-2">
+    <nav
+      aria-label={gt`Agents`}
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 pb-2",
+        COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+      )}
+    >
       <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 py-1.5 [scrollbar-width:thin]">
         {tabs.map((t, i) => (
           <button

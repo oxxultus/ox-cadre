@@ -1383,7 +1383,7 @@ export function agentReplyPlan(
   message: string,
 ): AgentReplyPlan {
   const normal = agentNameKey(message);
-  const task = tab.room && /^\/(?:project|프로젝트)(?:\s|$)/u.test(normal);
+  const task = /^\/(?:project|프로젝트)(?:\s|$)/iu.test(message.trimStart());
   const text = task ? normal.replace(/^\/\S+\s*/u, "") : normal;
   const options: AgentMessageOptions = task ? { projectTask: true } : {};
   const invalid = { options, rounds: 1, error: true };
@@ -1397,7 +1397,7 @@ export function agentReplyPlan(
       rounds: 1,
       options: tab.room
         ? { ...options, recipientId: id }
-        : { askAgentId: id, askAgentVersion: agent.version },
+        : { ...options, askAgentId: id, askAgentVersion: agent.version },
     };
   };
   if (!text) return task ? invalid : { options, rounds: 1 };
@@ -1458,6 +1458,17 @@ export function agentReplyPlan(
   return { options, rounds: 1 };
 }
 
+export function agentReplyHint(m: M, tab: AgentTab, plan: AgentReplyPlan, createApp: boolean) {
+  if (plan.options.projectTask) {
+    return m(msg("Project")) + (plan.target ? " → " + plan.target : "");
+  }
+  if (plan.target) return "→ " + plan.target;
+  if (createApp) return tab.room && tab.members[0] ? "→ " + tab.members[0].name : null;
+  if (plan.options.discussion) return m(msg("Discussion"));
+  if (plan.options.parallel) return m(msg("In parallel"));
+  return m(msg("Use /project for project work."));
+}
+
 export function agentSend(
   tab: AgentTab,
   message: string,
@@ -1465,12 +1476,16 @@ export function agentSend(
   requestId: string,
   options: AgentMessageOptions = {},
 ) {
-  const recipientId = options.recipientId;
+  const { createWebApp, ...rest } = options;
+  const create = createWebApp && !rest.projectTask && !rest.miniApp && !rest.webAppId;
+  // A creation request needs one author, even when sent to a group.
+  const recipientId = rest.recipientId ?? (create && tab.room ? tab.members[0]?.id : undefined);
   return {
     name: tab.id,
     requestId,
     input: {
-      ...options,
+      ...rest,
+      ...(create ? { createWebApp: true } : {}),
       projectId: tab.projectId,
       version: tab.version,
       message: options.projectTask
@@ -1630,6 +1645,7 @@ export type MiniApp = "board" | "notes";
 export type AppData = NonNullable<WorkflowDefinitionFiles["miniApps"]>[string];
 export type AgentMessageOptions = {
   projectTask?: boolean;
+  createWebApp?: boolean;
   discussion?: boolean;
   fresh?: boolean;
   parallel?: boolean;

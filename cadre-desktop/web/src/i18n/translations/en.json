@@ -12209,5 +12209,7 @@
   "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
   "01a419e11bbdf6df": "Add machine",
   "db97f5806fa2df30": "Reported name",
-  "aa9abd66297dad28": ["Reported: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", Cadre", " ", { "i": 3, "v": "v" }]
+  "aa9abd66297dad28": ["Reported: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", Cadre", " ", { "i": 3, "v": "v" }],
+  "83bbd5ea3a3e0dbf": "Request a new mini app",
+  "1e5fec93b8b72c9d": "Describe the mini app you want"
 }

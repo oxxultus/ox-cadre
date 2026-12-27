@@ -12718,5 +12718,7 @@
   "af82430ae1f4707a": "Mostrar uma notificação quando uma máquina solicitar acesso. Dispensar a notificação ou rejeitar a solicitação silencia novas notificações por 24 horas.",
   "01a419e11bbdf6df": "Adicionar máquina",
   "db97f5806fa2df30": "Nome informado",
-  "aa9abd66297dad28": ["Informado: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", Cadre ", { "i": 3, "v": "v" }]
+  "aa9abd66297dad28": ["Informado: ", { "i": 1, "v": "v" }, " ", { "i": 2, "v": "v" }, ", Cadre ", { "i": 3, "v": "v" }],
+  "83bbd5ea3a3e0dbf": "Solicitar novo miniapp",
+  "1e5fec93b8b72c9d": "Descreva o miniapp que você quer"
 }

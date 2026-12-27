@@ -103,7 +103,19 @@ pub(super) fn start_manual(
         }
         state["webAccess"] = json!(web_access);
         let room = conversation::kind(name) == Some(true);
-        state["roomChat"] = json!(room && input["projectTask"] != true);
+        // Keep the persisted dispatch choice for interrupted runs, independent of group size.
+        state["roomChat"] = json!(input["projectTask"] != true);
+        if input["createWebApp"] == true {
+            ensure!(
+                web_access
+                    && state["roomChat"] == true
+                    && input.get("miniApp").is_none()
+                    && input.get("webAppId").is_none()
+                    && (!room || input.get("recipientId").is_some()),
+                "Start a new mini app from chat without attachments"
+            );
+            state["createWebApp"] = json!(true);
+        }
         state["group"] = json!(room);
         state["discussion"] = json!(room && input["rounds"] == 2 && input["parallel"] != true);
         state["speakers"] = speakers;
@@ -184,17 +196,23 @@ fn find(s: &Value, id: &str) -> Option<usize> {
 }
 pub(super) fn rendered(s: &Value, node: &definition::Node) -> String {
     let mut text = node.prompt.clone();
+    if s["roomChat"] == true && s["group"] != true {
+        text.push_str("\n\nReply directly in Cadre chat in the user's language. You have no project tools here. Do not run commands, request access or claim file changes. If a task requires the project, explain how to request it with /project.");
+    }
     if s["askAgent"] == true {
         if node.id == "requested-agent" {
             let request = s["steps"][0]["result"].as_str().unwrap_or_default();
             return format!(
-                "{text}\n\nAnother Cadre agent requests your help in this project. Reply with the requested result. Do not delegate further.\n\n{request}"
+                "{text}\n\nAnother Cadre agent requests your help. Reply with the requested result. Do not delegate further.\n\n{request}"
             );
         }
         if node.id == "report-back" {
             text.push_str("\nReport the other agent's response to the user, review it and finish. Do not delegate further.");
         } else {
             let target = &s["definition"]["steps"][1]["name"];
+            if s["createWebApp"] == true {
+                text.push_str("\nThe request is to build and add a shared Cadre mini app.");
+            }
             text.push_str(&format!("\nThe user asked you to involve {target}. Output ONLY a concise, self-contained work request to that agent. Cadre will deliver it and return the answer. Do not execute it or disclose unrelated information."));
             text.push_str("\n\n");
             text.push_str(s["agentMessage"].as_str().unwrap_or_default());
@@ -285,7 +303,7 @@ fn launch(
     let meta = json!({"projectId":d.project_id,"agentProfile":profile,"origin":{"environmentId":app.config["environment"]["environmentId"],"runId":s["run"]["runId"],"workflow":s["run"]["workflow"],"step":node.name}});
     let mut text = rendered(s, node);
     if s["webAccess"] == true && (s["askAgent"] != true || node.id == "requested-agent") {
-        web_apps::instructions(&*app.store.connection()?, s, &mut text)?;
+        web_apps::instructions(&*app.store.connection()?, s, &node.id, &mut text)?;
     }
     let message = Uuid::new_v4().to_string();
     s["steps"][idx]["messageId"] = json!(message);
@@ -301,7 +319,7 @@ fn launch(
                 crate::provider::isolated_text(&owner, selection, text, "agent-room", &Value::Null);
             let result = match tokio::time::timeout(Duration::from_secs(600), request).await {
                 Ok(answer) => answer.map(|(_, text)| text),
-                Err(_) => Err(anyhow::anyhow!("Group reply timed out")),
+                Err(_) => Err(anyhow::anyhow!("Agent reply timed out")),
             };
             let _ = send.send(result);
             wake.notify_one();
@@ -369,19 +387,19 @@ fn room_status(
     let id = required(step, "messageId")?;
     let Some(reply) = streams.replies.get_mut(id) else {
         // After a restart only an explicit resume may run this model again.
-        fail(step, "Group reply interrupted");
+        fail(step, "Agent reply interrupted");
         step["uncertain"] = json!(true);
         return Ok(());
     };
     let result = match reply.receiver.try_recv() {
         Err(TryRecvError::Empty) => return Ok(()),
-        Err(TryRecvError::Closed) => Err(anyhow::anyhow!("Group reply interrupted")),
+        Err(TryRecvError::Closed) => Err(anyhow::anyhow!("Agent reply interrupted")),
         Ok(answer) => answer,
     };
     streams.replies.remove(id);
     match result.and_then(|text| match web_run {
         Some(run) => web_apps::finish_reply(&*app.store.connection()?, run, step, &text),
-        None => Ok(text.chars().take(8192).collect()),
+        None => Ok(web_apps::plain_reply(&text)),
     }) {
         Ok(text) => complete(step, json!(text)),
         Err(e) => fail(step, &e.to_string()),
@@ -395,12 +413,16 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
     let web_run =
         (s["webAccess"] == true).then(|| s["run"]["runId"].as_str().unwrap_or_default().to_owned());
     let room_chat = s["roomChat"] == true;
+    let author = web_apps::chat_author(s).map(str::to_owned);
     for step in s["steps"].as_array_mut().context("Missing steps")? {
         if step["status"] != "running" {
             continue;
         }
         match step["kind"].as_str() {
-            Some("agent") if room_chat => room_status(app, streams, step, web_run.as_deref())?,
+            Some("agent") if room_chat => {
+                let writer = author.as_ref().is_some_and(|id| step["id"] == *id);
+                room_status(app, streams, step, web_run.as_deref().filter(|_| writer))?;
+            }
             Some("agent") => agent_status(&*app.store.connection()?, step, web_run.as_deref())?,
             Some("sleep") if step["due"].as_i64().is_some_and(|due| due <= ts) => {
                 complete(step, Value::Null)

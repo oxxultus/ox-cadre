@@ -1,7 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, LayoutGrid, Paperclip, RotateCcw, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  LayoutGrid,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { EnvironmentId, WebMiniApp, WebMiniAppSummary } from "@t3tools/contracts";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import { readMiniAppSave, webMiniAppDocument } from "@t3tools/client-runtime/workflows";
@@ -16,7 +25,7 @@ type Panel = {
   app: WebMiniApp | undefined;
   id: string;
   show: (v: string | null) => void;
-  attach: ((id: string) => void) | undefined;
+  attach: ((id: string | null) => void) | undefined;
   notice: string | undefined;
 };
 
@@ -28,9 +37,20 @@ export function WebMiniApps({ environmentId, apps, app, id, show, attach, notice
   const results = apps.filter((a) =>
     (a.title + " " + a.author).toLocaleLowerCase().includes(search.toLocaleLowerCase().trim()),
   );
+  const request =
+    attach && canEdit ? (
+      <Button size="sm" variant="outline" onClick={() => attach(null)}>
+        <Plus />
+        {gt`Request a new mini app`}
+      </Button>
+    ) : null;
+  const info = gt`All agents on this server can use these apps and their saved data. Ask an agent to build a mini app in chat.`;
   return (
-    <aside className="absolute inset-0 z-10 flex min-h-0 flex-col gap-3 bg-background py-3 @4xl:static @4xl:w-[min(42%,26rem)] @4xl:shrink-0 @4xl:border-l @4xl:pl-4">
-      <header className="flex items-center gap-2">
+    <aside
+      aria-label={gt`Mini apps`}
+      className="flex min-h-0 min-w-0 w-full flex-col gap-3 overflow-y-auto scrollbar-gutter-both rounded-2xl bg-card/85 p-4 shadow-sm ring-1 ring-foreground/5 @3xl/agents:w-[clamp(20rem,36%,26rem)] @3xl/agents:shrink-0"
+    >
+      <header className="flex shrink-0 items-center gap-2 border-b border-foreground/10 pb-3">
         {id ? (
           <Button size="icon-sm" variant="ghost" aria-label={gt`Back`} onClick={() => show("")}>
             <ArrowLeft />
@@ -39,7 +59,7 @@ export function WebMiniApps({ environmentId, apps, app, id, show, attach, notice
           <LayoutGrid size={18} />
         )}
         <strong className="min-w-0 flex-1 truncate">{app?.title ?? gt`Mini apps`}</strong>
-        {app && attach ? (
+        {app && attach && canEdit ? (
           <Button size="sm" variant="outline" onClick={() => attach(app.id)}>
             <Paperclip />
             {gt`Attach to chat`}
@@ -49,7 +69,11 @@ export function WebMiniApps({ environmentId, apps, app, id, show, attach, notice
           <X />
         </Button>
       </header>
-      {notice ? <p role="status">{notice}</p> : null}
+      {notice ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {notice}
+        </p>
+      ) : null}
       {app ? (
         <Runner
           key={JSON.stringify([app.id, app.version, reload])}
@@ -63,9 +87,20 @@ export function WebMiniApps({ environmentId, apps, app, id, show, attach, notice
         !notice ? (
           <p>{gt`This app has been removed.`}</p>
         ) : null
+      ) : !apps.length ? (
+        !notice ? (
+          <div className="mx-auto flex max-w-72 flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+            <div className="grid size-12 place-items-center rounded-2xl bg-foreground/5 text-muted-foreground">
+              <LayoutGrid size={24} strokeWidth={1.6} />
+            </div>
+            <h3 className="text-base">{gt`No mini apps yet`}</h3>
+            <p className="mb-2 text-sm leading-relaxed text-pretty text-muted-foreground">{info}</p>
+            {request}
+          </div>
+        ) : null
       ) : (
         <>
-          <p className="text-xs">{gt`All agents on this server can use these apps and their saved data. Ask an agent to build a mini app in chat.`}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{info}</p>
           {apps.length > 5 ? (
             <Input
               placeholder={gt`Search mini apps`}
@@ -73,7 +108,7 @@ export function WebMiniApps({ environmentId, apps, app, id, show, attach, notice
               onChange={(e) => filter(e.target.value)}
             />
           ) : null}
-          <div className="flex-1 space-y-2 overflow-auto">
+          <div className="min-h-24 flex-1 space-y-2 overflow-auto">
             {results.map((a) => (
               <button
                 key={a.id}
@@ -94,11 +129,10 @@ export function WebMiniApps({ environmentId, apps, app, id, show, attach, notice
               </button>
             ))}
             {!results.length && !notice ? (
-              <p className="rounded-xl border border-dashed p-4 text-center text-sm">
-                {apps.length ? gt`No matches` : gt`No mini apps yet`}
-              </p>
+              <p className="p-4 text-center text-sm text-muted-foreground">{gt`No matches`}</p>
             ) : null}
           </div>
+          {request}
         </>
       )}
     </aside>
