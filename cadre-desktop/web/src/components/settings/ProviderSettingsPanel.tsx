@@ -1,3 +1,4 @@
+import { useServerConfigs } from "../../state/entities";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
@@ -577,8 +578,12 @@ export function EnvironmentProviderSettings({
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
   // A policy that allows no provider leaves nothing to add.
+  const sources =
+    useServerConfigs().get(environmentId)?.environment.capabilities.providerInstallSources;
   const canAddProvider =
-    !readOnly && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
+    !readOnly &&
+    sources?.managed !== false &&
+    managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
@@ -771,7 +776,9 @@ export function EnvironmentProviderSettings({
     // A named local CLI can be the only instance the server actually runs for this driver.
     const hasDefaultSlot =
       explicitInstance !== undefined ||
-      (providerSettings.hasDefaultInstance &&
+      ((!sources ||
+        serverProviders.some((provider) => provider.instanceId === defaultInstanceId)) &&
+        providerSettings.hasDefaultInstance &&
         (!instancesByDriver.has(driver) ||
           serverProviders.some((provider) => provider.instanceId === defaultInstanceId)));
     if (

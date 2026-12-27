@@ -127,6 +127,16 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),
+  /** Hosts that use the ACP registry for third-party providers advertise their local accounts. */
+  providerInstallSources: Schema.optionalKey(
+    Schema.Struct({
+      managed: Schema.Boolean,
+      existingCodex: Schema.Boolean,
+      localCodex: Schema.Boolean,
+      localClaude: Schema.Boolean,
+      localGoogle: Schema.Boolean,
+    }),
+  ),
   agentMcpServerUpdates: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.checkSecretSource`; hide the secret check where it is absent. */
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),

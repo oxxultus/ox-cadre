@@ -1,5 +1,8 @@
 import {
   AntigravitySettings,
+  type ExecutionEnvironmentCapabilities,
+  type ProviderInstanceConfig,
+  ProviderInstanceId,
   ClaudeSettings,
   CodexSettings,
   isProviderDriverKind,
@@ -90,4 +93,45 @@ export function resolveModelShortName(
   if (model.shortName) return model.shortName;
   const families = driverKind ? providerClients.get(driverKind)?.modelFamilies : undefined;
   return modelShortName(model.name, families ?? []);
+}
+
+export function localProviderAccounts(
+  sources: NonNullable<ExecutionEnvironmentCapabilities["providerInstallSources"]>,
+) {
+  const accounts: Array<{ instanceId: ProviderInstanceId; instance: ProviderInstanceConfig }> = [];
+  if (!sources.managed) return accounts;
+  if (sources.localCodex) {
+    accounts.push({
+      instanceId: ProviderInstanceId.make("localCodex"),
+      instance: {
+        driver: ProviderDriverKind.make("codex"),
+        displayName: "Codex",
+        enabled: true,
+        config: { setupMode: "existing" },
+      },
+    });
+  }
+  if (sources.localClaude) {
+    accounts.push({
+      instanceId: ProviderInstanceId.make("localClaude"),
+      instance: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        displayName: "Claude Code",
+        enabled: true,
+        config: {},
+      },
+    });
+  }
+  if (sources.localGoogle) {
+    accounts.push({
+      instanceId: ProviderInstanceId.make("localGoogle"),
+      instance: {
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "Antigravity (Gemini)",
+        enabled: true,
+        config: { source: "local", commandPath: "agy", commandArgs: ["acp"] },
+      },
+    });
+  }
+  return accounts;
 }

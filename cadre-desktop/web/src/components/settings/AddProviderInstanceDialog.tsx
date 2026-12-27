@@ -1,5 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
+import { localProviderAccounts } from "@t3tools/client-runtime/provider-clients";
+import { useServerConfigs } from "../../state/entities";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
@@ -176,12 +178,25 @@ export function AddProviderInstanceDialog({
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
-  const featuredDriverOptions = FEATURED_DRIVER_OPTIONS.filter((option) =>
-    isManagedDriverAllowed(managedPolicy, option.driverKind),
+  const sources =
+    useServerConfigs().get(environmentId)?.environment.capabilities.providerInstallSources;
+  const localAccounts = sources
+    ? localProviderAccounts(sources).filter(
+        ({ instance }) =>
+          isManagedDriverAllowed(managedPolicy, instance.driver) &&
+          !managedInstanceLocks(managedPolicy, instance.driver, m),
+      )
+    : [];
+  const featuredDriverOptions = FEATURED_DRIVER_OPTIONS.filter(
+    (option) =>
+      (!sources || (option.driverKind === "codex" && sources.existingCodex)) &&
+      isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
-  const moreDriverOptions = MORE_DRIVER_OPTIONS.filter((option) =>
-    isManagedDriverAllowed(managedPolicy, option.driverKind),
-  );
+  const moreDriverOptions = sources
+    ? []
+    : MORE_DRIVER_OPTIONS.filter((option) =>
+        isManagedDriverAllowed(managedPolicy, option.driverKind),
+      );
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
@@ -381,6 +396,7 @@ export function AddProviderInstanceDialog({
   };
 
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
+  const codexLocks = managedInstanceLocks(managedPolicy, DEFAULT_DRIVER_KIND, m);
   const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
 
   // `signIn` moves on to the new instance's sign-in instead of closing, as Sign in to Codex does.
@@ -405,7 +421,24 @@ export function AddProviderInstanceDialog({
       ...(hasConfig ? { config } : {}),
       ...(isLocalAcp && localEnvironment.length > 0 ? { environment: localEnvironment } : {}),
     };
-    const brandedId = ProviderInstanceId.make(instanceId);
+    await createInstance(
+      ProviderInstanceId.make(instanceId),
+      nextInstance,
+      signIn || (isAcpRegistry && !isLocalAcp),
+    );
+  };
+
+  const createInstance = async (
+    brandedId: ProviderInstanceId,
+    nextInstance: ProviderInstanceConfig,
+    signIn: boolean,
+  ) => {
+    if (
+      isSaving ||
+      createdInstanceId ||
+      !readEnvironmentScope(environmentId, AuthProvidersManageScope)
+    )
+      return;
     setIsSaving(true);
     const result = await persistProviderInstance({
       operation: "create",
@@ -425,8 +458,8 @@ export function AddProviderInstanceDialog({
       });
       return;
     }
-    onCreated?.(brandedId, driver);
-    if (signIn || (isAcpRegistry && !isLocalAcp)) {
+    onCreated?.(brandedId, nextInstance.driver);
+    if (signIn) {
       setCreatedInstanceId(brandedId);
       setIsSaving(false);
       setWizardStep(2);
@@ -468,7 +501,7 @@ export function AddProviderInstanceDialog({
             </T>
           }
         >
-          {isAcpRegistry ? (
+          {createdInstanceId && sources ? null : isAcpRegistry ? (
             <AddProviderInstanceWizardSteps
               currentStep={wizardStep}
               summaries={wizardStepSummaries}
@@ -501,52 +534,110 @@ export function AddProviderInstanceDialog({
           <>
             <WizardPanel className={cn(isAcpRegistry && wizardStep === identityStep && "min-h-72")}>
               <div className={cn("grid gap-2", wizardStep !== 0 && "hidden")}>
-                <div id="add-instance-driver-label" className="text-sm font-medium text-foreground">
-                  {gt({ context: "wizard step" })`Provider`}
-                </div>
-                <ProviderOptionGrid
-                  options={featuredDriverOptions}
-                  value={driver}
-                  disabled={isPreparingRegistryAgent}
-                  onValueChange={selectDriver}
-                  aria-labelledby="add-instance-driver-label"
-                />
-                <MultipleAccountsNote environmentId={environmentId} driver={driver} />
+                {localAccounts.length > 0 ? (
+                  <>
+                    <div className="text-sm font-medium">
+                      <T>Accounts on this Mac</T>
+                    </div>
+                    {localAccounts.map(({ instanceId: id, instance }) => {
+                      const added = existingIds.has(id);
+                      return (
+                        <div key={id} className="flex items-center gap-3 py-1">
+                          <ProviderInstanceIcon
+                            driverKind={
+                              id === "localGoogle"
+                                ? ProviderDriverKind.make("antigravity")
+                                : instance.driver
+                            }
+                            displayName={instance.displayName ?? instance.driver}
+                            iconClassName="size-5"
+                          />
+                          <div className="min-w-0 flex-1 truncate text-sm">
+                            {instance.displayName}
+                          </div>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={
+                              added || !canManageProviders || isSaving || isPreparingRegistryAgent
+                            }
+                            onClick={() => void createInstance(id, instance, true)}
+                          >
+                            {added ? gt`Added` : gt`Connect`}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </>
+                ) : null}
+                {featuredDriverOptions.length > 0 ? (
+                  <>
+                    <div
+                      id="add-instance-driver-label"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      {gt({ context: "wizard step" })`Provider`}
+                    </div>
+                    <ProviderOptionGrid
+                      options={featuredDriverOptions}
+                      value={driver}
+                      disabled={isSaving || isPreparingRegistryAgent}
+                      onValueChange={selectDriver}
+                      aria-labelledby="add-instance-driver-label"
+                    />
+                    <MultipleAccountsNote environmentId={environmentId} driver={driver} />
+                  </>
+                ) : null}
                 {offerChatGptAccount &&
-                driver === "codex" &&
-                !driverLocks?.configKeys.has("setupMode") ? (
+                (driver === "codex" ||
+                  (sources &&
+                    !sources.existingCodex &&
+                    isManagedDriverAllowed(managedPolicy, DEFAULT_DRIVER_KIND))) &&
+                !codexLocks?.configKeys.has("setupMode") ? (
                   <Button
                     variant="ghost-muted"
                     size="xs"
                     className="w-fit"
+                    disabled={isSaving || isPreparingRegistryAgent}
                     onClick={() => setAddingChatGptAccount(true)}
                   >
-                    <T>Connect a ChatGPT account instead</T>
+                    {sources ? (
+                      gt`Connect a ChatGPT account`
+                    ) : (
+                      <T>Connect a ChatGPT account instead</T>
+                    )}
                   </Button>
                 ) : null}
               </div>
 
               {wizardStep === 0 && (moreDriverOptions.length > 0 || acpRegistryAllowed) ? (
-                <Collapsible open={showMoreProviders} onOpenChange={setShowMoreProviders}>
-                  <div className="flex pt-2">
-                    <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
-                      {showMoreProviders ? gt`Show less` : gt`Show more`}
-                      <ChevronDownIcon
-                        aria-hidden
-                        className={cn("transition-transform", showMoreProviders && "rotate-180")}
-                      />
-                    </CollapsibleTrigger>
-                  </div>
+                <Collapsible
+                  open={!!sources || showMoreProviders}
+                  onOpenChange={setShowMoreProviders}
+                >
+                  {!sources ? (
+                    <div className="flex pt-2">
+                      <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+                        {showMoreProviders ? gt`Show less` : gt`Show more`}
+                        <ChevronDownIcon
+                          aria-hidden
+                          className={cn("transition-transform", showMoreProviders && "rotate-180")}
+                        />
+                      </CollapsibleTrigger>
+                    </div>
+                  ) : null}
                   {/* WizardPanel already animates its height, so the fold opens without its own. */}
                   <CollapsiblePanel animate={false}>
                     <div className="space-y-4 pt-4">
-                      <ProviderOptionGrid
-                        options={moreDriverOptions}
-                        value={driver}
-                        disabled={isPreparingRegistryAgent}
-                        onValueChange={selectDriver}
-                        aria-label={gt`More providers`}
-                      />
+                      {moreDriverOptions.length > 0 ? (
+                        <ProviderOptionGrid
+                          options={moreDriverOptions}
+                          value={driver}
+                          disabled={isPreparingRegistryAgent}
+                          onValueChange={selectDriver}
+                          aria-label={gt`More providers`}
+                        />
+                      ) : null}
                       {!acpRegistryAllowed ? null : (
                         <div className="flex items-center gap-3 text-xs text-muted-foreground">
                           <div aria-hidden className="flex-1 border-t border-border/70" />
@@ -607,6 +698,8 @@ export function AddProviderInstanceDialog({
                         <>
                           <AcpRegistrySearchStep
                             environmentId={environmentId}
+                            includeNativeAgents={!!sources}
+                            disabled={isSaving}
                             registry={registry}
                             providerInstances={settings.providerInstances}
                             onPrepared={handleAcpPrepared}
@@ -783,14 +876,27 @@ export function AddProviderInstanceDialog({
               >
                 {wizardStep === 0 ? gt`Cancel` : gt`Back`}
               </Button>
-              {wizardStep === 0 && driver === "codex" ? (
+              {wizardStep === 0 &&
+              sources &&
+              !isManualAcpConfiguration &&
+              driver !== "codex" ? null : wizardStep === 0 && driver === "codex" ? (
                 <>
-                  <Button variant="outline" size="sm" onClick={() => navigateToStep(1)}>
+                  <Button
+                    disabled={isSaving || isPreparingRegistryAgent}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigateToStep(1)}
+                  >
                     <T>Configure manually</T>
                   </Button>
                   <Button
                     size="sm"
-                    disabled={isSaving || !canManageProviders || instanceIdError !== null}
+                    disabled={
+                      isSaving ||
+                      isPreparingRegistryAgent ||
+                      !canManageProviders ||
+                      instanceIdError !== null
+                    }
                     onClick={() => void handleSave({ signIn: true })}
                   >
                     {isSaving ? gt`Adding...` : gt`Sign in to Codex`}

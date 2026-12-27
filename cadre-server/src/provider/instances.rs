@@ -77,6 +77,18 @@ impl Instances {
         Ok(instances)
     }
 
+    pub(crate) fn install_sources(&self) -> Value {
+        let codex = self.managed && installed_codex().is_some();
+        let local = self.managed && self.use_local_cli_logins;
+        json!({
+            "managed":self.managed,
+            "existingCodex":codex,
+            "localCodex":codex && self.use_local_codex_login,
+            "localClaude":local && installed_cli("claude").is_some(),
+            "localGoogle":local && installed_cli("agy").is_some(),
+        })
+    }
+
     fn prepare(&self, id: &str, record: &Value) -> Result<Option<Provider>> {
         ensure!(
             id.len() <= 64
@@ -369,7 +381,26 @@ impl Instances {
                         op != "create" || !map.contains_key(id),
                         "Duplicate provider"
                     );
-                    map.insert(id.to_owned(), input["instance"].clone());
+                    let mut record = input["instance"].clone();
+                    // Resolve the named Mac account on its host, never through a caller's PATH.
+                    if op == "create"
+                        && self.use_local_cli_logins
+                        && id == "localGoogle"
+                        && record["driver"] == "acpRegistry"
+                        && record["config"]["commandPath"] == "agy"
+                    {
+                        ensure!(
+                            record["config"]
+                                == json!({"source":"local","commandPath":"agy","commandArgs":["acp"]})
+                                && record
+                                    .get("environment")
+                                    .is_none_or(|e| e.as_array().is_some_and(Vec::is_empty)),
+                            "Invalid local Antigravity account"
+                        );
+                        record["config"]["commandPath"] =
+                            json!(installed_cli("agy").context("Antigravity not installed")?);
+                    }
+                    map.insert(id.to_owned(), record);
                 }
                 _ => anyhow::bail!("Invalid provider operation"),
             }
@@ -486,6 +517,22 @@ fn custom_programs_cannot_inherit_mac_logins_or_manage_cli_accounts() -> Result<
         let instance = providers.prepare(id, &custom)?.expect("installed");
         assert!(instance.local_cli.is_none());
         assert!(!instance.uses_local_login());
+    }
+    let google_account = json!({
+        "operation":"create","instanceId":"localGoogle",
+        "instance":{"driver":"acpRegistry","config":{
+            "source":"local","commandPath":"agy","commandArgs":["acp"]
+        }}
+    });
+    let mut with_args = google_account.clone();
+    with_args["instance"]["config"]["commandArgs"] = json!(["acp", "--extra"]);
+    let mut with_env = google_account;
+    with_env["instance"]["environment"] = json!([{"name":"EXTRA","value":"1"}]);
+    for request in [with_args, with_env] {
+        let error = providers
+            .update(&json!({}), Some(&request), None, |_| unreachable!())
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Invalid local Antigravity account");
     }
     Ok(())
 }

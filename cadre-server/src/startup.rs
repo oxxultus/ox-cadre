@@ -307,6 +307,7 @@ pub(super) async fn run() -> Result<()> {
             .then(|| home.join("config/client-settings.json")),
     );
     let caps = &mut config["environment"]["capabilities"];
+    caps["providerInstallSources"] = providers.install_sources();
     // Workspace skills are returned by refreshProviders, never broadcast in the global config.
     caps["providerWorkspaceSnapshotsOnDemand"] = json!(true);
     if args.editable {

@@ -131,6 +131,8 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
 export type AcpRegistrySearch = ReturnType<typeof useAcpRegistrySearch>;
 
 interface AcpRegistrySearchStepProps {
+  readonly includeNativeAgents?: boolean;
+  readonly disabled?: boolean;
   readonly environmentId: EnvironmentId;
   readonly registry: AcpRegistrySearch;
   readonly providerInstances: Readonly<Record<string, ProviderInstanceConfig>>;
@@ -140,6 +142,8 @@ interface AcpRegistrySearchStepProps {
 }
 
 export function AcpRegistrySearchStep({
+  includeNativeAgents = false,
+  disabled = false,
   environmentId,
   registry,
   providerInstances,
@@ -161,7 +165,9 @@ export function AcpRegistrySearchStep({
   };
 
   const results =
-    search.data?.agents.filter((agent) => !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id)) ?? null;
+    search.data?.agents.filter(
+      (agent) => includeNativeAgents || !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id),
+    ) ?? null;
   const isInitialSearch = search.isPending && results === null;
   const isRefreshing = search.isPending && results !== null;
   const resultCount = results?.length ?? 0;
@@ -181,7 +187,7 @@ export function AcpRegistrySearchStep({
           <InputGroupInput
             aria-label={gt`Search ACP Registry`}
             maxLength={ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH}
-            disabled={preparingId !== null}
+            disabled={disabled || preparingId !== null}
             enterKeyHint="search"
             onChange={(event) => registry.type(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -202,7 +208,7 @@ export function AcpRegistrySearchStep({
           />
         </InputGroup>
         <Button
-          disabled={preparingId !== null}
+          disabled={disabled || preparingId !== null}
           onClick={onManualConfiguration}
           size="sm"
           type="button"
@@ -212,7 +218,7 @@ export function AcpRegistrySearchStep({
         </Button>
         {onLocalConfiguration ? (
           <Button
-            disabled={preparingId !== null}
+            disabled={disabled || preparingId !== null}
             onClick={onLocalConfiguration}
             size="sm"
             type="button"
@@ -268,7 +274,7 @@ export function AcpRegistrySearchStep({
                 <AcpRegistryAgentRow
                   agent={agent}
                   alreadyAdded={isConfiguredAcpRegistryAgent(providerInstances, agent.id)}
-                  canAdd={canManageProviders && preparingId === null}
+                  canAdd={!disabled && canManageProviders && preparingId === null}
                   isPreparing={preparingId === agent.id}
                   key={agent.id}
                   onAdd={handlePrepare}
@@ -359,7 +365,9 @@ function AcpRegistryAgentRow({
               ? gt`Added`
               : isPreparing
                 ? progressLabel
-                : gt({ context: "verb, adds an agent" })`Add`}
+                : agent.distribution === "binary"
+                  ? gt`Download`
+                  : gt`Install`}
           </Button>
         </div>
       </div>

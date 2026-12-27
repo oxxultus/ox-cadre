@@ -8,6 +8,7 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
+  localAccounts: false,
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -31,6 +32,30 @@ const preparedAgent = vi.hoisted((): AcpRegistrySearchAgent => ({
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
   squashAtomCommandFailure: () => new Error("The settings update failed."),
+}));
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    actions.localAccounts
+      ? new Map([
+          [
+            "remote-device",
+            {
+              environment: {
+                capabilities: {
+                  providerInstallSources: {
+                    managed: true,
+                    localGoogle: true,
+                    localCodex: false,
+                    existingCodex: false,
+                    localClaude: false,
+                  },
+                },
+              },
+            },
+          ],
+        ])
+      : new Map()) as never,
 }));
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
@@ -127,6 +152,7 @@ const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
   actions.canManageProviders = true;
+  actions.localAccounts = false;
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -135,6 +161,26 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it("restores a removed Mac account with the host ACP command and exposes registry alternatives", async () => {
+    setup();
+    actions.localAccounts = true;
+    await using _screen = await render(dialog());
+    expect(document.body.textContent).toContain("Use Kilo Code");
+    expect(document.body.textContent).not.toContain("Sign in to Codex");
+    await click("Connect");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "localGoogle",
+      instance: {
+        driver: "acpRegistry",
+        enabled: true,
+        displayName: "Antigravity (Gemini)",
+        config: { source: "local", commandPath: "agy", commandArgs: ["acp"] },
+      },
+    });
+    expect(signInStep()?.textContent).toContain("localGoogle");
+  });
+
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({
