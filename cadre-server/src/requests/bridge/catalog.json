@@ -1643,6 +1643,7 @@
         "environmentId": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "projectId": { "type": "string" },
         "title": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "expectedWorkspaceRoot": { "type": "string" },
         "workspaceRoot": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "defaultModelSelection": {
           "anyOf": [

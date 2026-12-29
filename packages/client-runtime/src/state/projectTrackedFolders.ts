@@ -39,3 +39,17 @@ export function appendTrackedFolders(
   }
   return next.length > PROJECT_TRACKED_FOLDERS_MAX ? null : next;
 }
+
+export type ProjectFolderChange =
+  | { readonly track: ProjectTrackedFolder }
+  | { readonly untrack: string }
+  | { readonly defaultFolder: string };
+
+export function projectFolderUpdate(workspaceRoot: string, change: ProjectFolderChange) {
+  if ("defaultFolder" in change) {
+    return { workspaceRoot: change.defaultFolder.trim(), expectedWorkspaceRoot: workspaceRoot };
+  }
+  return "track" in change
+    ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
+    : { untrackFolders: [change.untrack] };
+}

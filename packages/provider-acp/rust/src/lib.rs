@@ -4,6 +4,7 @@ mod history;
 use anyhow::{Context, Result, bail, ensure};
 use cadre_provider_core::{
     AuthMethod, AuthRequired, Consent, Decision, End, Model, Process, PromptEvent, PromptRequest,
+    SteerInput,
 };
 pub use catalog::models;
 use serde_json::{Value, json};
@@ -12,6 +13,12 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::timeout,
 };
+
+struct Redirect {
+    id: u64,
+    queued: String,
+    completed: Option<Value>,
+}
 
 pub struct Session {
     process: Process,
@@ -25,6 +32,7 @@ pub struct Session {
     reasoning: Option<Value>,
     mode: Option<Value>,
     consent: Option<mpsc::Sender<Consent>>,
+    steering: Option<mpsc::Receiver<SteerInput>>,
 }
 
 // Only offer unambiguous single-use choices. A session or project grant must
@@ -117,6 +125,7 @@ impl Session {
             reasoning: None,
             mode: None,
             consent: None,
+            steering: None,
             suggestion: None,
         };
         let mut capabilities = if interactive {
@@ -415,6 +424,10 @@ impl Session {
         self.hello["agentCapabilities"]["promptCapabilities"]["image"] == true
     }
 
+    pub fn set_steering(&mut self, steering: mpsc::Receiver<SteerInput>) {
+        self.steering = Some(steering);
+    }
+
     pub fn take_suggestion(&mut self) -> Option<String> {
         self.suggestion.take()
     }
@@ -457,13 +470,78 @@ impl Session {
 
     async fn read_result(
         &mut self,
-        request: Option<u64>,
+        mut request: Option<u64>,
         stream: Option<mpsc::Sender<PromptEvent>>,
     ) -> Result<Value> {
+        let mut steering = stream.as_ref().and_then(|_| self.steering.take());
+        let mut redirect: Option<Redirect> = None;
         loop {
-            let frame = self.process.read(1024 * 1024).await?;
+            let frame = tokio::select! {
+                biased;
+                frame = self.process.read(1024 * 1024) => frame?,
+                input = async { steering.as_mut().unwrap().recv().await },
+                    if steering.is_some() && redirect.is_none() => {
+                    let Some((queued, blocks)) = input else { steering = None; continue };
+                    let valid = blocks.as_ref().is_ok_and(|items| self.supports_images()
+                        || items.iter().all(|block| block["type"] == "text"));
+                    if !valid {
+                        stream.as_ref().context("Missing prompt stream")?.send(PromptEvent::Steered { queued, accepted: false }).await?;
+                        continue;
+                    }
+                    self.next += 1;
+                    self.process.send(json!({"jsonrpc":"2.0","id":self.next,"method":"session/prompt",
+                        "params":{"sessionId":self.id,"prompt":blocks?}})).await?;
+                    redirect = Some(Redirect { id: self.next, queued, completed: None });
+                    continue;
+                }
+            };
             ensure!(frame["jsonrpc"] == "2.0", "Invalid ACP frame");
-            let Some(method) = frame["method"].as_str() else {
+            let method = frame["method"].as_str();
+            if let Some(pending) = redirect.as_mut() {
+                let next = Some(pending.id);
+                let id = frame["id"].as_u64();
+                let success =
+                    frame.get("error").is_none() && frame["result"]["stopReason"] == "end_turn";
+                // Retiring the old request isn't enough to prove delivery. Its final
+                // frame can race a rejection of the new prompt on the same session.
+                if method.is_none() && id == request && request != next && success {
+                    pending.completed = Some(frame["result"].clone());
+                    request = next;
+                    continue;
+                }
+                let continued = pending.completed.is_some()
+                    && method == Some("session/update")
+                    && frame["params"]["sessionId"] == self.id
+                    && matches!(
+                        frame["params"]["update"]["sessionUpdate"].as_str(),
+                        Some("agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "plan")
+                    );
+                let answered = method.is_none() && id == next;
+                if continued || answered {
+                    let accepted = continued || success;
+                    if accepted {
+                        self.suggestion = None;
+                    }
+                    stream
+                        .as_ref()
+                        .context("Missing prompt stream")?
+                        .send(PromptEvent::Steered {
+                            queued: std::mem::take(&mut pending.queued),
+                            accepted,
+                        })
+                        .await?;
+                    if frame.get("error").is_some()
+                        && let Some(result) = pending.completed.take()
+                    {
+                        return Ok(result);
+                    }
+                    redirect = None;
+                    if answered && request != next {
+                        continue;
+                    }
+                }
+            }
+            let Some(method) = method else {
                 ensure!(
                     frame["id"].as_u64() == request && request.is_some(),
                     "Unmatched ACP response"

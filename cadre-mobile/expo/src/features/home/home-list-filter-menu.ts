@@ -1,9 +1,14 @@
+import {
+  filterVisibleThreadListThreads,
+  threadActivity,
+} from "@t3tools/client-runtime/state/thread-list";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
-import { mSource, msg } from "gt-react-native";
+import { msg } from "gt-react-native";
 
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
@@ -44,70 +49,47 @@ export interface HomeListFilterMenuProject {
   readonly label: string;
 }
 
-export function buildHomeListFilterMenuItems(
-  props: {
-    readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
-    readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-    readonly selectedEnvironmentId: EnvironmentId | null;
-    readonly selectedProjectKey: string | null;
-    readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-    readonly onProjectChange: (projectKey: string | null) => void;
-    readonly onSelectThreads?: () => void;
-  },
-  resolve: MessageResolver = mSource,
-): AppBarMenuItem[] {
+export function activityMenu(
+  threads: readonly EnvironmentThreadShell[],
+  select: (thread: EnvironmentThreadShell) => void,
+  resolve: MessageResolver,
+  selectMultiple?: () => void,
+) {
+  const { running, unread } = threadActivity(filterVisibleThreadListThreads(threads));
+  const label = resolve(msg({ context: "thread list section" })`Working`);
+  const results = resolve(msg("Unread results"));
+  const item = (thread: EnvironmentThreadShell, pending: boolean) => ({
+    id: thread.environmentId + ":" + thread.id,
+    title: thread.title,
+    subtitle: pending ? label : results,
+    icon: pending ? "waveform" : "checkmark.circle",
+    onPress: () => select(thread),
+  });
   const items: AppBarMenuItem[] = [
-    ...(props.onSelectThreads
-      ? [
-          {
-            id: "select-threads",
-            title: resolve(msg("Select threads")),
-            icon: "checkmark.circle",
-            onPress: props.onSelectThreads,
-          },
-        ]
-      : []),
-    {
-      id: "environment",
-      title: resolve(msg({ context: "filter menu heading" })`Environment`),
-      items: [
-        {
-          id: "all-environments",
-          title: resolve(msg("All environments")),
-          selected: props.selectedEnvironmentId === null,
-          onPress: () => props.onEnvironmentChange(null),
-        },
-        ...props.environments.map((environment) => ({
-          id: `environment:${environment.environmentId}`,
-          title: environment.label,
-          icon: environment.icon,
-          selected: props.selectedEnvironmentId === environment.environmentId,
-          onPress: () => props.onEnvironmentChange(environment.environmentId),
-        })),
-      ],
-    },
+    ...running.map((t) => item(t, true)),
+    ...unread.map((t) => item(t, false)),
   ];
-
-  if (props.projects.length > 0) {
+  if (!items.length)
     items.push({
-      id: "project",
-      title: resolve(msg({ context: "filter menu heading" })`Project`),
-      items: [
-        {
-          id: "project:all",
-          title: resolve(msg("All projects")),
-          selected: props.selectedProjectKey === null,
-          onPress: () => props.onProjectChange(null),
-        },
-        ...props.projects.map((project) => ({
-          id: `project:${project.key}`,
-          title: project.label,
-          selected: props.selectedProjectKey === project.key,
-          onPress: () => props.onProjectChange(project.key),
-        })),
-      ],
+      id: "empty",
+      title: resolve(msg("No threads are running.")),
+      disabled: true,
+      onPress: () => undefined,
     });
-  }
-
-  return items;
+  if (selectMultiple)
+    items.push({
+      id: "select-threads",
+      title: resolve(msg("Select threads")),
+      icon: "checkmark.circle",
+      onPress: selectMultiple,
+    });
+  return {
+    count: running.length,
+    title:
+      label +
+      " · " +
+      running.length +
+      (unread.length ? "   " + results + " · " + unread.length : ""),
+    items,
+  };
 }

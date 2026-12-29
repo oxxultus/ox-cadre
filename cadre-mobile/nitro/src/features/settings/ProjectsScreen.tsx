@@ -155,6 +155,7 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
     representative,
     members,
   });
+  const [showCheckouts, setShowCheckouts] = useState(false);
   const [iconDraft, setIconDraft] = useState<IconDraft | null>(null);
   const nextIcon = iconDraft && editedIcon(iconDraft);
   const [name, setName] = useState(displayName);
@@ -367,38 +368,50 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
           }
         />
       </GroupedSection>
-      <GroupedSection title={m(msg("Checkouts"))}>
-        {members.flatMap((member) => [
-          <TextBlock
-            key={`${member.environmentId}:${member.id}`}
-            title={labelOf(member) ?? m(msg("Environment"))}
-            lines={[member.workspaceRoot]}
-          />,
-          ...(members.length > 1
-            ? [
-                <ConfirmRow
-                  key={`${member.environmentId}:${member.id}:remove`}
-                  icon="minus.circle"
-                  title={m(msg("Remove checkout"))}
-                  destructive
-                  disabled={pending || !connected(member)}
-                  {...removalRow(`${member.environmentId}:${member.id}`, [member])}
-                />,
-              ]
-            : []),
-        ])}
-      </GroupedSection>
       {members.map((member) => (
         <ProjectRepositoriesSection
           key={`${member.environmentId}:${member.id}`}
           member={member}
           title={
             members.length === 1
-              ? m(msg("Repositories"))
-              : m(msg`Repositories · ${{ environment: labelOf(member) ?? m(msg("Environment")) }}`)
+              ? m(msg("Working folders"))
+              : m(
+                  msg`Working folders · ${{ environment: labelOf(member) ?? m(msg("Environment")) }}`,
+                )
           }
         />
       ))}
+      <GroupedSection>
+        <GroupedRow
+          icon="folder"
+          title={m(msg("Advanced settings"))}
+          subtitle={m(msg("Checkouts"))}
+          onPress={() => setShowCheckouts(!showCheckouts)}
+        />
+      </GroupedSection>
+      {showCheckouts && (
+        <GroupedSection title={m(msg("Checkouts"))}>
+          {members.flatMap((member) => [
+            <TextBlock
+              key={`${member.environmentId}:${member.id}`}
+              title={labelOf(member) ?? m(msg("Environment"))}
+              lines={[member.workspaceRoot]}
+            />,
+            ...(members.length > 1
+              ? [
+                  <ConfirmRow
+                    key={`${member.environmentId}:${member.id}:remove`}
+                    icon="minus.circle"
+                    title={m(msg("Remove checkout"))}
+                    destructive
+                    disabled={pending || !connected(member)}
+                    {...removalRow(`${member.environmentId}:${member.id}`, [member])}
+                  />,
+                ]
+              : []),
+          ])}
+        </GroupedSection>
+      )}
       <GroupedSection>
         <ConfirmRow
           icon="trash"

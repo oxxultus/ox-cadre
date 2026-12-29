@@ -7,6 +7,8 @@ import {
   ensureBrowseDirectoryPath,
   getBrowseParentPath,
   suggestedTrackedFolders,
+  projectFolderUpdate,
+  type ProjectFolderChange,
 } from "@t3tools/client-runtime/state/projects";
 import {
   AuthOrchestrationOperateScope,
@@ -65,15 +67,25 @@ export function ProjectRepositoriesSettings({
   const gt = useGT();
   if (checkouts.length === 0) return null;
   return (
-    <SettingsSection id="project-repositories" title={gt`Repositories`}>
+    <SettingsSection id="project-repositories" title={gt`Working folders`}>
       {checkouts.map((member) => (
-        <CheckoutRepositories key={member.physicalProjectKey} member={member} />
+        <CheckoutRepositories
+          key={member.physicalProjectKey}
+          member={member}
+          multiple={checkouts.length > 1}
+        />
       ))}
     </SettingsSection>
   );
 }
 
-function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember }) {
+function CheckoutRepositories({
+  member,
+  multiple,
+}: {
+  member: SidebarProjectGroupMember;
+  multiple: boolean;
+}) {
   const environmentId = member.environmentId;
   const { environments } = useEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);
@@ -88,8 +100,9 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
       : null,
   );
   const waitList = useAtomQueryRunner(filesystemEnvironment.listFolders, { reportFailure: false });
-  const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
-    listQuery.data?.folders ?? tracked;
+  const folders: ReadonlyArray<
+    ProjectTrackedFolder & { state?: WorkspaceFolderState; inUse?: boolean }
+  > = listQuery.data?.folders ?? tracked;
   // Only a workspace file's folders are offered: the rest is found without asking.
   const scanQuery = useEnvironmentQuery(
     access.canReadFiles
@@ -104,7 +117,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     reportFailure: false,
   });
   const [isSaving, setIsSaving] = useState(false);
-  const [isAddingFolder, setIsAddingFolder] = useState(false);
+  const [dialog, setDialog] = useState<{ mode: "add" | "change"; path?: string } | null>(null);
   // A save builds on the listed folders, so it waits for the list that follows the last one.
   const disabled = !canEdit || !isConnected || isSaving || listQuery.isPending;
   const gt = useGT();
@@ -112,19 +125,14 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
 
   // One folder in or out: the server applies it to its own list, which another client may have
   // changed since this one was read.
-  const save = async (
-    change: { readonly track: ProjectTrackedFolder } | { readonly untrack: string },
-    failureTitle: string,
-  ) => {
+  const save = async (change: ProjectFolderChange, failureTitle: string) => {
     if (checkProjectAccess([member], failureTitle, m)) return false;
     setIsSaving(true);
     const result = await updateProject({
       environmentId,
       input: {
         projectId: member.id,
-        ...("track" in change
-          ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
-          : { untrackFolders: [change.untrack] }),
+        ...projectFolderUpdate(member.workspaceRoot, change),
       },
     });
     setIsSaving(false);
@@ -137,61 +145,100 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   };
 
   const addFolder = async (folder: ProjectTrackedFolder) => {
+    if (dialog?.mode === "change") {
+      if (
+        await save(
+          { defaultFolder: folder.path },
+          gt`Could not change the default folder. Check the path, other projects and running tasks.`,
+        )
+      )
+        setDialog(null);
+      return;
+    }
     if (!(await save({ track: folder }, gt`Failed to add folder`))) return;
     // Wait for save's refresh so Add folder is enabled when the dialog returns focus.
     if (access.canReadFiles) await waitList({ environmentId, input: { projectId: member.id } });
-    setIsAddingFolder(false);
+    setDialog(null);
   };
 
   return (
     <>
       <SettingsRow
-        title={member.environmentLabel ?? gt`Environment`}
-        description={member.workspaceRoot}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <FolderIcon className="size-4 text-muted-foreground" />
+            {gt`Default working folder`}
+            {multiple && (
+              <Badge size="sm" variant="outline">
+                {member.environmentLabel ?? gt`Environment`}
+              </Badge>
+            )}
+          </span>
+        }
+        description={
+          <code dir="ltr" className="block text-xs [overflow-wrap:anywhere]">
+            {member.workspaceRoot}
+          </code>
+        }
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => setDialog({ mode: "change" })}
+          >{gt`Change`}</Button>
+        }
+      />
+      <SettingsRow
+        title={gt`Additional working folders`}
+        description={gt`Agents can use these folders in this project.`}
         control={
           <Button
             size="xs"
             variant="outline"
             disabled={disabled || folders.length >= PROJECT_TRACKED_FOLDERS_MAX}
-            onClick={() => setIsAddingFolder(true)}
+            onClick={() => setDialog({ mode: "add" })}
           >
             <PlusIcon className="size-3.5" />
             <T>Add folder</T>
           </Button>
         }
       />
-      {folders.length === 0 ? (
-        <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
-          <T>
-            Repositories inside this folder are part of the project as soon as they are there. Add a
-            folder to bring in one from somewhere else.
-          </T>
-        </p>
-      ) : (
-        folders.map((folder) => (
-          <SettingsRow
-            key={folder.path}
-            className="py-2"
-            title={
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate" dir={textDirection(folder.name)}>
-                  {folder.name}
-                </span>
-                {folder.state ? (
-                  <Badge size="sm" variant={folder.state === "missing" ? "warning" : "outline"}>
-                    {m(FOLDER_STATE_LABELS[folder.state])}
-                  </Badge>
-                ) : null}
+      {folders.map((folder) => (
+        <SettingsRow
+          key={folder.path}
+          className="py-2"
+          title={
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 truncate" dir={textDirection(folder.name)}>
+                {folder.name}
               </span>
-            }
-            description={
-              <code className="block max-w-full truncate font-mono">
-                {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}
-              </code>
-            }
-            control={
-              // A repository inside the project folder is there for as long as it is on disk.
-              folder.discovered === true ? null : (
+              {folder.inUse && (
+                <Badge size="sm" variant="outline">{gt`Used by existing chats`}</Badge>
+              )}
+              {folder.state ? (
+                <Badge size="sm" variant={folder.state === "missing" ? "warning" : "outline"}>
+                  {m(FOLDER_STATE_LABELS[folder.state])}
+                </Badge>
+              ) : null}
+            </span>
+          }
+          description={
+            <code dir="ltr" className="block text-xs [overflow-wrap:anywhere]">
+              {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}
+            </code>
+          }
+          control={
+            <div className="flex flex-wrap gap-1">
+              {folder.state !== "missing" && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => setDialog({ mode: "change", path: folder.path })}
+                >{gt`Set as default`}</Button>
+              )}
+              {folder.discovered === true || folder.inUse ? null : (
                 <Button
                   size="xs"
                   variant="ghost"
@@ -201,11 +248,11 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
                 >
                   <T>Remove</T>
                 </Button>
-              )
-            }
-          />
-        ))
-      )}
+              )}
+            </div>
+          }
+        />
+      ))}
       {suggested.map((folder) => (
         <SettingsRow
           key={folder.path}
@@ -246,8 +293,10 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
           {listQuery.error}
         </p>
       ) : null}
-      {isAddingFolder ? (
-        <AddTrackedFolderDialog
+      {dialog ? (
+        <FolderDialog
+          changing={dialog.mode === "change"}
+          initialPath={dialog.path}
           environmentId={environmentId}
           workspaceRoot={member.workspaceRoot}
           platform={getEnvironmentBrowsePlatform(
@@ -256,14 +305,16 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
           canBrowse={access.canReadFiles}
           busy={isSaving || listQuery.isPending}
           onAdd={(folder) => void addFolder(folder)}
-          onClose={() => setIsAddingFolder(false)}
+          onClose={() => setDialog(null)}
         />
       ) : null}
     </>
   );
 }
 
-function AddTrackedFolderDialog(props: {
+function FolderDialog(props: {
+  readonly changing: boolean;
+  readonly initialPath: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly platform: string;
@@ -272,13 +323,19 @@ function AddTrackedFolderDialog(props: {
   readonly onAdd: (folder: ProjectTrackedFolder) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const inputId = useId();
   // Repositories next to the project folder are the common case, so the listing starts there.
+  const initialDirectory =
+    getBrowseParentPath(props.workspaceRoot) ?? ensureBrowseDirectoryPath(props.workspaceRoot);
   const [query, setQuery] = useState(
-    () =>
-      getBrowseParentPath(props.workspaceRoot) ?? ensureBrowseDirectoryPath(props.workspaceRoot),
+    () => props.initialPath ?? (props.changing ? "" : initialDirectory),
   );
-  const browsePath = getFilesystemBrowsePath(query, props.platform, props.canBrowse);
+  const browsePath = getFilesystemBrowsePath(
+    query || initialDirectory,
+    props.platform,
+    props.canBrowse,
+  );
   const browseQuery = useEnvironmentQuery(
     browsePath.isBrowsing && browsePath.directoryPath.length > 0
       ? filesystemEnvironment.browse({
@@ -297,6 +354,7 @@ function AddTrackedFolderDialog(props: {
     exactEntryPath: exactEntry?.fullPath ?? null,
     platform: props.platform,
   });
+  const valid = folder !== null && folder.path !== props.workspaceRoot;
   const parentPath = browsePath.canBrowseUp ? browsePath.parentPath : null;
   const hiddenCount = Math.max(0, visibleEntries.length - BROWSE_SUGGESTION_LIMIT);
   const rowClassName =
@@ -314,15 +372,20 @@ function AddTrackedFolderDialog(props: {
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            if (folder && !props.busy) props.onAdd(folder);
+            if (valid && !props.busy) props.onAdd(folder);
           }}
         >
           <DialogHeader>
-            <DialogTitle>
-              <T>Add folder</T>
-            </DialogTitle>
+            <DialogTitle>{props.changing ? gt`Change default folder` : gt`Add folder`}</DialogTitle>
             <DialogDescription>
-              <T>Track a repository or folder anywhere on this project's machine.</T>
+              {props.changing
+                ? gt`Only new chats start in the new folder. Existing chats keep their folders. Files stay in place.`
+                : gt`Track a repository or folder anywhere on this project's machine.`}
+              {props.changing && (
+                <code dir="ltr" className="mt-2 block break-all text-xs">
+                  {props.workspaceRoot}
+                </code>
+              )}
             </DialogDescription>
             <div className="flex flex-col gap-2 pt-1">
               <Label htmlFor={inputId}>
@@ -387,8 +450,8 @@ function AddTrackedFolderDialog(props: {
             <Button type="button" variant="outline" onClick={props.onClose}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={folder === null || props.busy}>
-              <T>Add folder</T>
+            <Button type="submit" disabled={!valid || props.busy}>
+              {props.changing ? gt`Set as default` : gt`Add folder`}
             </Button>
           </DialogFooter>
         </form>

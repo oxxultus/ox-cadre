@@ -62,8 +62,8 @@ impl Worker {
         job.suggestions = suggestion.as_ref().is_some_and(|s| s.selection.is_none());
         let (cancel, rx) = oneshot::channel();
         pool.running.insert(job.run.clone(), cancel);
-        // Reserve a redirect while Codex starts. The receiver drains only after turn/start.
-        let steering = (provider.driver == Driver::Codex).then(|| {
+        // Reserve during startup, but deliver only after the first prompt is sent.
+        let steering = provider.active_steering.then(|| {
             let (tx, rx) = mpsc::channel(1);
             pool.steering.insert(job.run.clone(), tx);
             rx
@@ -232,6 +232,7 @@ async fn open(
     let session_id = session.client.id().to_owned();
     let driver = provider.driver.name();
     let sign_ins = plan.pending();
+    let steering = provider.steering(Some(&session.client));
     record(app, job, move |db, job, now| {
         let saved: String = db.query_row(
             "SELECT runtime_mode FROM orchestration_v2_projection_threads WHERE thread_id=?1",
@@ -250,9 +251,12 @@ async fn open(
             now,
             Progress::Started {
                 binding: &binding,
-                session: &session_id,
-                driver,
-                sign_ins: &sign_ins,
+                start: turn::SessionStart {
+                    session: &session_id,
+                    driver,
+                    sign_ins: &sign_ins,
+                    steering,
+                },
             },
         )
     })
@@ -515,7 +519,7 @@ async fn run(
     mut job: Arc<Job>,
     cached: Option<CachedSession>,
     mut stop: oneshot::Receiver<()>,
-    steering: Option<mpsc::Receiver<cadre_codex::SteerInput>>,
+    steering: Option<mpsc::Receiver<cadre_provider_core::SteerInput>>,
     suggestion: Option<Suggestion>,
 ) {
     let startup = tokio::select! {
@@ -534,8 +538,12 @@ async fn run(
     let mut text = String::new();
     let mut idle = None;
     let outcome = if let Ok(Ok((mut session, context))) = startup {
-        if let (Session::Codex(client), Some(receiver)) = (&mut session.client, steering) {
-            client.set_steering(receiver);
+        if let Some(receiver) = steering {
+            match &mut session.client {
+                Session::Codex(client) => client.set_steering(receiver),
+                Session::Claude(client) => client.steering = Some(receiver),
+                Session::Acp(client) => client.set_steering(receiver),
+            }
         }
         if let Some(asks) = &session.requests {
             asks.begin(&job)

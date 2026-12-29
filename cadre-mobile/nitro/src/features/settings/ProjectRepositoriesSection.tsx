@@ -2,6 +2,8 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   appendTrackedFolders,
   suggestedTrackedFolders,
+  projectFolderUpdate,
+  type ProjectFolderChange,
 } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -29,8 +31,7 @@ import { useEnvironmentScope } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, confirmAlert } from "../../ui/uikit.ts";
-import { TextBlock } from "./controls.tsx";
+import { alert, confirmAlert, prompt } from "../../ui/uikit.ts";
 
 const FOLDER_STATE_LABELS: Record<WorkspaceFolderState, string | Msg> = {
   git: msg("Git repository"),
@@ -62,8 +63,9 @@ export function ProjectRepositoriesSection(props: {
     : NO_RESULT;
   const listResult = useAtomValue(listAtom);
   const refreshList = useAtomRefresh(listAtom);
-  const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
-    AsyncResult.getOrElse(listResult, () => null)?.folders ?? tracked;
+  const folders: ReadonlyArray<
+    ProjectTrackedFolder & { state?: WorkspaceFolderState; inUse?: boolean }
+  > = AsyncResult.getOrElse(listResult, () => null)?.folders ?? tracked;
   // Only a workspace file's folders are offered: the rest is found without asking.
   const scanResult = useAtomValue(
     canReadFiles
@@ -84,9 +86,7 @@ export function ProjectRepositoriesSection(props: {
 
   // One folder in or out: the server applies it to its own list, which another client may have
   // changed while a confirmation was open here.
-  const save = async (
-    change: { readonly track: ProjectTrackedFolder } | { readonly untrack: string },
-  ) => {
+  const save = async (change: ProjectFolderChange) => {
     setIsSaving(true);
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -95,9 +95,7 @@ export function ProjectRepositoriesSection(props: {
         environmentId: member.environmentId,
         input: {
           projectId: member.id,
-          ...("track" in change
-            ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
-            : { untrackFolders: [change.untrack] }),
+          ...projectFolderUpdate(member.workspaceRoot, change),
         },
       },
       { reportFailure: false },
@@ -107,7 +105,13 @@ export function ProjectRepositoriesSection(props: {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         alert(
-          mNow(msg("Failed to update repositories")),
+          "defaultFolder" in change
+            ? mNow(
+                msg(
+                  "Could not change the default folder. Check the path, other projects and running tasks.",
+                ),
+              )
+            : mNow(msg("Failed to update repositories")),
           error instanceof Error ? error.message : mNow(msg("An error occurred.")),
         );
       }
@@ -139,40 +143,61 @@ export function ProjectRepositoriesSection(props: {
     void save({ track: folder });
   };
 
-  if (folders.length === 0 && suggested.length === 0) {
-    return (
-      <GroupedSection title={props.title}>
-        <TextBlock
-          lines={[
-            m(
-              msg(
-                "Repositories inside this project's folder are part of it as soon as they are there.",
-              ),
-            ),
-          ]}
-        />
-      </GroupedSection>
-    );
-  }
-
   const inert = !canEdit || isBusy;
+  const choose = async (path?: string) => {
+    const defaultFolder = (
+      path ??
+      (await prompt({
+        title: m(msg("Change default folder")),
+        initialValue: member.workspaceRoot,
+        confirmText: m(msg("Continue")),
+      }))
+    )?.trim();
+    if (!defaultFolder || defaultFolder === member.workspaceRoot) return;
+    if (
+      await confirmAlert({
+        title: m(msg("Set as default")),
+        message: [
+          member.workspaceRoot,
+          "→ " + defaultFolder,
+          m(
+            msg(
+              "Only new chats start in the new folder. Existing chats keep their folders. Files stay in place.",
+            ),
+          ),
+        ].join("\n\n"),
+        confirmTitle: m(msg("Change")),
+      })
+    )
+      await save({ defaultFolder });
+  };
   return (
     <GroupedSection title={props.title}>
       {[
+        <GroupedRow
+          key="default"
+          icon="folder"
+          title={m(msg("Default working folder"))}
+          subtitle={member.workspaceRoot}
+          {...(inert ? {} : { onPress: () => void choose() })}
+        />,
         ...folders.map((folder) => (
           <GroupedRow
             key={folder.path}
             icon="folder"
             title={folder.name}
+            {...(inert || folder.state === "missing"
+              ? {}
+              : { onPress: () => void choose(folder.path) })}
             subtitle={
               folder.state === undefined
                 ? folder.path
-                : `${folder.path}\n${m(FOLDER_STATE_LABELS[folder.state])}`
+                : `${folder.path}\n${m(FOLDER_STATE_LABELS[folder.state])}${folder.inUse ? " · " + m(msg("Used by existing chats")) : ""}${folder.state === "missing" ? "" : " · " + m(msg("Set as default"))}`
             }
             {...(folder.state === "missing" ? { iconColor: theme.warningForeground } : {})}
             accessory={
               // A repository inside the project folder is there for as long as it is on disk.
-              folder.discovered === true ? undefined : (
+              folder.discovered === true || folder.inUse ? undefined : (
                 <Pressable
                   onPress={() => {
                     if (!inert) remove(folder);

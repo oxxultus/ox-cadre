@@ -16,6 +16,7 @@ import {
   partitionThreadList,
   resolveThreadGroupHeadingAction,
   resolveThreadSwipeButtons,
+  threadActivity,
   threadGroupHeadingsEqual,
   threadListRowsAreEqual,
   threadTitleActions,
@@ -29,6 +30,27 @@ const [pinned, active, working, settledOpen, settledOther] = previewThreads({
   now: Date.parse(NOW),
   random: null,
 }).map((sample) => ({ ...sample.thread, pinnedAt: null, settledOverride: null }));
+
+it("keeps finished work in activity until the matching visit, including in a collapsed project", () => {
+  const running = { ...working!, remoteWorking: true };
+  const result = {
+    ...active!,
+    runtime: null,
+    remoteWorking: false,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    lastVisitedAt: "2026-06-01T12:00:00.000Z",
+    latestRun: { ...working!.latestRun!, status: "completed" as const, completedAt: NOW },
+  };
+  expect(threadActivity([running, result])).toEqual({ running: [running], unread: [result] });
+  expect(threadActivity([{ ...result, lastVisitedAt: NOW }]).unread).toEqual([]);
+  expect(
+    threadActivity([
+      { ...result, latestRun: { ...result.latestRun, status: "cancelled" } },
+      { ...running, archivedAt: NOW },
+    ]),
+  ).toEqual({ running: [], unread: [] });
+});
 
 it("offers the matching pin action in the title menu only for eligible threads", () => {
   const thread = active!;

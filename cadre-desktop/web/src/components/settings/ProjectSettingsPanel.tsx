@@ -226,7 +226,7 @@ export function ProjectSettingsPanel({
   projectKey: requestedKey,
   onCloseDialog,
   environmentId = null,
-  checkoutKey = null,
+  checkoutKey: requestedCheckout = null,
   unavailable,
 }: {
   projectKey: string;
@@ -247,6 +247,8 @@ export function ProjectSettingsPanel({
     if (sectionByTarget[target]) setSection(sectionByTarget[target]);
   }
   const [dialogKey, setDialogKey] = useState(requestedKey);
+  const [dialogCheckout, setDialogCheckout] = useState(requestedCheckout);
+  const checkoutKey = onCloseDialog ? dialogCheckout : requestedCheckout;
   const projectKey = onCloseDialog ? dialogKey : requestedKey;
   const pathname = useLocation({ select: (location) => location.pathname });
 
@@ -265,7 +267,7 @@ export function ProjectSettingsPanel({
       key: selected.projectKey,
       environmentId,
       checkoutKey,
-      memberKeys: members.map((member) => member.physicalProjectKey),
+      memberKeys: members.map((member) => JSON.stringify([member.environmentId, member.id])),
     };
     if (!sameProjectSelection(lastSelection, current)) setLastSelection(current);
   }
@@ -277,13 +279,20 @@ export function ProjectSettingsPanel({
     lastSelection.checkoutKey === checkoutKey
       ? groups.find((group) =>
           group.memberProjects.some((member) =>
-            lastSelection.memberKeys.includes(member.physicalProjectKey),
+            lastSelection.memberKeys.includes(JSON.stringify([member.environmentId, member.id])),
           ),
         )
       : undefined;
   if (successor) {
+    const nextCheckout =
+      checkoutKey === null
+        ? null
+        : (successor.memberProjects.find((member) =>
+            lastSelection?.memberKeys.includes(JSON.stringify([member.environmentId, member.id])),
+          )?.physicalProjectKey ?? null);
     if (onCloseDialog) {
       setDialogKey(successor.projectKey);
+      setDialogCheckout(nextCheckout);
       return null;
     }
     return (
@@ -292,7 +301,7 @@ export function ProjectSettingsPanel({
         search={{
           project: successor.projectKey,
           machine: environmentId ?? undefined,
-          checkout: checkoutKey ?? undefined,
+          checkout: nextCheckout ?? undefined,
         }}
         replace
         hashScrollIntoView={false}
@@ -336,7 +345,7 @@ export function ProjectSettingsPanel({
         { value: "general", label: gt`General` },
         { value: "defaults", label: gt`New chat` },
         { value: "actions", label: gt`Actions` },
-        { value: "repositories", label: gt`Repositories` },
+        { value: "repositories", label: gt`Working folders` },
         { value: "worktrees", label: gt`Worktrees` },
         { value: "access", label: gt`Agent access` },
         { value: "manage", label: gt`Manage` },
@@ -386,6 +395,9 @@ function ProjectDetail({
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
 }) {
+  const sourceControlTarget = useLocation({
+    select: (location) => location.hash.replace(/^#/, "") === "source-control-defaults",
+  });
   const resolveMessage = useMessages();
   const gt = useGT();
   const navigate = useNavigate({ from: "/settings" });
@@ -828,12 +840,17 @@ function ProjectDetail({
         {section === "repositories" && (
           <>
             <ProjectRepositoriesSettings members={group.memberProjects} />
-            <ProjectWorktreeLayoutSettings members={group.memberProjects} />
-            {checkoutChoices}
-            <ProjectDefaultsSettings category="source-control" />
-            <Suspense fallback={<SettingsLoadingNotice />}>
-              <SourceControlWritingSettingsSection />
-            </Suspense>
+            <details open={sourceControlTarget || undefined} className="group">
+              <summary className="cursor-pointer py-2 text-sm font-medium">{gt`Advanced settings`}</summary>
+              <div className="flex flex-col gap-6 pt-3">
+                <ProjectWorktreeLayoutSettings members={group.memberProjects} />
+                {checkoutChoices}
+                <ProjectDefaultsSettings category="source-control" />
+                <Suspense fallback={<SettingsLoadingNotice />}>
+                  <SourceControlWritingSettingsSection />
+                </Suspense>
+              </div>
+            </details>
           </>
         )}
         {section === "manage" && (

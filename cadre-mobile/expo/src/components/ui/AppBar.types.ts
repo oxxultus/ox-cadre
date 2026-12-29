@@ -43,6 +43,7 @@ export type AppBarMenuItem =
     };
 
 export interface AppBarMenu {
+  readonly activityCount?: number;
   readonly title: string;
   readonly icon: AppSymbolName;
   readonly status?: string;

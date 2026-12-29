@@ -16,6 +16,8 @@ export const WorkspaceFolder = Schema.Struct({
   name: TrimmedNonEmptyString,
   path: NonBlankString,
   state: WorkspaceFolderState,
+  /** Removing this folder would disconnect a conversation from its working directory. */
+  inUse: Schema.optional(Schema.Boolean),
   /** Found inside the project folder by the server, not added by someone. */
   discovered: Schema.optional(Schema.Boolean),
   /** False for a `git` folder with no commit yet, which a worktree has nothing to check out of. */

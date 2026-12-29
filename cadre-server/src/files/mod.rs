@@ -380,8 +380,18 @@ fn folders(app: &App, tag: &str, input: &Value, private: &Path) -> Result<Value>
             json!({"commands":git::layout_commands(app,&path,required(input,"projectId")?,(tag=="workspace.approveLayoutCommands").then_some(&input["approvals"]))?}),
         );
     }
+    let tracked = proj["trackedFolders"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let used = crate::project::used_folders(
+        &*app.store.connection()?,
+        required(proj, "id")?,
+        root,
+        tracked,
+    )?;
     let mut added = Vec::new();
-    for folder in proj["trackedFolders"].as_array().into_iter().flatten() {
+    for folder in tracked {
         let path = Path::new(required(folder, "path")?);
         let state = if !path.is_dir() {
             "missing"
@@ -390,7 +400,11 @@ fn folders(app: &App, tag: &str, input: &Value, private: &Path) -> Result<Value>
         } else {
             "plain"
         };
-        added.push(json!({"path":path,"name":folder["name"],"state":state}));
+        let mut row = json!({"path":path,"name":folder["name"],"state":state});
+        if used.contains(required(folder, "path")?) {
+            row["inUse"] = json!(true);
+        }
+        added.push(row);
     }
     let mut all = Vec::new();
     if let Ok(path) = root.canonicalize()

@@ -31,11 +31,15 @@ pub(super) fn start(
     db: &Connection,
     record: &mut Value,
     now: &str,
-    driver: &str,
-    session: &str,
-    sign_ins: &[String],
+    start: SessionStart<'_>,
     events: &mut Vec<Event>,
 ) -> Result<()> {
+    let SessionStart {
+        driver,
+        session,
+        sign_ins,
+        steering,
+    } = start;
     let run = required(record, "id")?;
     let id = required(record, "threadId")?;
     let mut thread = detail::thread(db, id)?;
@@ -77,7 +81,7 @@ pub(super) fn start(
             "nativeConversationHeadRef":null,"firstRunOrdinal":record["ordinal"],"handoffIds":[],
             "forkedFrom":null,"createdAt":now})
     };
-    provider_session::update(db, &mut row, record, now, "running", events)?;
+    provider_session::update(db, &mut row, record, now, "running", Some(steering), events)?;
     row["status"] = json!("active");
     row["lastRunOrdinal"] = record["ordinal"].clone();
     row["updatedAt"] = json!(now);
@@ -132,6 +136,6 @@ pub(super) fn finish(
     } else {
         "ready"
     };
-    provider_session::update(db, &mut row, record, now, status, events)?;
+    provider_session::update(db, &mut row, record, now, status, None, events)?;
     persist(db, &row, required(record, "id")?, events)
 }

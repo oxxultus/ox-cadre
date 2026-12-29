@@ -390,18 +390,11 @@ export function ProjectFolderHeader(props: {
       layout={{
         flexDirection: "row",
         alignItems: "center",
-        marginTop: 4,
-        paddingTop: 4,
+        marginTop: 8,
         paddingLeft: sidebarPane ? SIDEBAR_EDGE_INSET : 20,
         paddingRight: sidebarPane ? 10 : 12,
       }}
     >
-      {!project.isScratch && (
-        <View
-          layout={{ position: "absolute", top: 0, left: 16, right: 16, height: 1 }}
-          style={{ background: theme.separator }}
-        />
-      )}
       <Pressable
         onPress={props.onToggle}
         layout={{

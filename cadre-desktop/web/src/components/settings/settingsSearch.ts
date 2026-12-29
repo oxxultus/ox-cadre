@@ -1570,9 +1570,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "project-repositories",
-    title: msg("Repositories"),
+    title: msg("Working folders"),
     to: "/settings/projects",
-    searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
+    searchTerms: [
+      msg("Repositories"),
+      msg("Default working folder"),
+      msg("tracked folders multi repo workspace code-workspace rescan add folder"),
+    ],
   },
   {
     id: "environment-icon",

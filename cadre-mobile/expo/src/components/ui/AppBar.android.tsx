@@ -19,7 +19,7 @@ import { Button } from "./Button";
 import { SearchField } from "./SearchField";
 import { findAppBarMenuItem, menuActionsFromAppBarItems } from "./menuActionItems";
 import type { AppBarMenuItem, AppBarProps, AppBarSearch } from "./AppBar.types";
-import { useHasWorkspaceAppBar, WorkspaceAppBar } from "./WorkspaceAppBar.android";
+import { ActivityButton, useHasWorkspaceAppBar, WorkspaceAppBar } from "./WorkspaceAppBar.android";
 
 export const listSearchMode = "collapsible";
 
@@ -145,6 +145,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
           menu
             ? {
                 accessibilityLabel: menu.title,
+                activityCount: menu.activityCount,
                 customized: icon?.endsWith(".fill") === true,
                 actions: menuActionsFromAppBarItems(menu.items),
                 onSelect: (id) => selectMenuItem(menu.items, id),
@@ -194,9 +195,13 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       title={menu.status ?? menu.title}
       onPressAction={({ nativeEvent }) => selectMenuItem(menu.items, nativeEvent.event)}
     >
-      {(open) => (
-        <ScreenHeaderButton accessibilityLabel={menu.title} icon={menu.icon} onPress={open} />
-      )}
+      {(open) =>
+        menu.activityCount !== undefined ? (
+          <ActivityButton count={menu.activityCount} label={menu.title} onPress={open} />
+        ) : (
+          <ScreenHeaderButton accessibilityLabel={menu.title} icon={menu.icon} onPress={open} />
+        )
+      }
     </AndroidAnchoredMenu>
   ));
   const confirmButton = props.confirm ? (

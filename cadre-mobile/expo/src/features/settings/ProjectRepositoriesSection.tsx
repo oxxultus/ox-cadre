@@ -1,6 +1,8 @@
 import {
   appendTrackedFolders,
   suggestedTrackedFolders,
+  projectFolderUpdate,
+  type ProjectFolderChange,
 } from "@t3tools/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -55,8 +57,9 @@ export function ProjectRepositoriesSection(props: {
         })
       : null,
   );
-  const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
-    listQuery.data?.folders ?? tracked;
+  const folders: ReadonlyArray<
+    ProjectTrackedFolder & { state?: WorkspaceFolderState; inUse?: boolean }
+  > = listQuery.data?.folders ?? tracked;
   // Only a workspace file's folders are offered: the rest is found without asking.
   const scanQuery = useEnvironmentQuery(
     canReadFiles
@@ -75,17 +78,13 @@ export function ProjectRepositoriesSection(props: {
 
   // One folder in or out: the server applies it to its own list, which another client may have
   // changed while a confirmation was open here.
-  const save = async (
-    change: { readonly track: ProjectTrackedFolder } | { readonly untrack: string },
-  ) => {
+  const save = async (change: ProjectFolderChange) => {
     setIsSaving(true);
     const result = await updateProject({
       environmentId: member.environmentId,
       input: {
         projectId: member.id,
-        ...("track" in change
-          ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
-          : { untrackFolders: [change.untrack] }),
+        ...projectFolderUpdate(member.workspaceRoot, change),
       },
     });
     setIsSaving(false);
@@ -93,7 +92,9 @@ export function ProjectRepositoriesSection(props: {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         Dialog.alert(
-          gt`Failed to update repositories`,
+          "defaultFolder" in change
+            ? gt`Could not change the default folder. Check the path, other projects and running tasks.`
+            : gt`Failed to update repositories`,
           error instanceof Error ? error.message : gt`An error occurred.`,
         );
       }
@@ -123,19 +124,40 @@ export function ProjectRepositoriesSection(props: {
     void save({ track: folder });
   };
 
-  if (folders.length === 0 && suggested.length === 0) {
-    return (
-      <SettingsSection
-        title={props.title}
-        footer={gt`Repositories inside this project's folder are part of it as soon as they are there.`}
-      >
-        {null}
-      </SettingsSection>
-    );
-  }
-
+  const choose = (path: string) => {
+    const defaultFolder = path.trim();
+    if (!defaultFolder || defaultFolder === member.workspaceRoot) return;
+    void Dialog.confirm({
+      title: gt`Set as default`,
+      message: [
+        member.workspaceRoot,
+        "→ " + defaultFolder,
+        gt`Only new chats start in the new folder. Existing chats keep their folders. Files stay in place.`,
+      ].join("\n\n"),
+      confirmText: gt`Change`,
+      onConfirm: () => void save({ defaultFolder }),
+    });
+  };
   return (
     <SettingsSection title={props.title}>
+      <ListActionRow
+        icon="folder"
+        label={gt`Default working folder`}
+        description={member.workspaceRoot}
+        detail={gt`Change`}
+        disabled={!canEdit || isBusy}
+        onPress={() =>
+          void Dialog.prompt({
+            title: gt`Change default folder`,
+            initialValue: member.workspaceRoot,
+            confirmText: gt`Continue`,
+            onConfirm: choose,
+          })
+        }
+      />
+      {folders.length > 0 && (
+        <Text className="px-4 pt-3 text-sm text-foreground-muted">{gt`Additional working folders`}</Text>
+      )}
       {folders.map((folder) => (
         <ListRowLayout
           key={folder.path}
@@ -143,20 +165,38 @@ export function ProjectRepositoriesSection(props: {
           label={folder.name}
           description={folder.path}
           meta={
-            folder.state === undefined ? undefined : (
-              <Text
-                textRole="footnote"
-                className={
-                  folder.state === "missing" ? "text-warning-foreground" : "text-foreground-muted"
-                }
-              >
-                {m(FOLDER_STATE_LABELS[folder.state])}
-              </Text>
-            )
+            <>
+              {folder.inUse && (
+                <Text
+                  textRole="footnote"
+                  className="text-foreground-muted"
+                >{gt`Used by existing chats`}</Text>
+              )}
+              {folder.state === undefined ? null : (
+                <Text
+                  textRole="footnote"
+                  className={
+                    folder.state === "missing" ? "text-warning-foreground" : "text-foreground-muted"
+                  }
+                >
+                  {m(FOLDER_STATE_LABELS[folder.state])}
+                </Text>
+              )}
+              {folder.state !== "missing" && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!canEdit || isBusy}
+                  onPress={() => choose(folder.path)}
+                  className="self-start py-1.5 disabled:opacity-40"
+                >
+                  <Text className="text-sm font-t3-medium text-foreground">{gt`Set as default`}</Text>
+                </Pressable>
+              )}
+            </>
           }
           accessory={
             // A repository inside the project folder is there for as long as it is on disk.
-            folder.discovered === true ? undefined : (
+            folder.discovered === true || folder.inUse ? undefined : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={gt`Remove ${{ name: folder.name }} from the project`}

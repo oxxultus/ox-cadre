@@ -7,6 +7,8 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   buildThreadListItems,
+  threadActivity,
+  filterVisibleThreadListThreads,
   canLeadThreadList,
   buildThreadListRowItems,
   getThreadListOrderedSection,
@@ -1627,7 +1629,32 @@ function ChatsContent() {
     changeQuery(text);
   };
   // Android keeps Environment and Project in this menu; iOS shows them as chips above the list.
-  const headerFilterGroups = Platform.OS === "android" && environmentCount > 0 ? chipGroups : [];
+  const headerFilterGroups =
+    Platform.OS === "android" && !inSidebar && environmentCount > 0 ? chipGroups : [];
+  const activity = useMemo(
+    () => threadActivity(filterVisibleThreadListThreads(threads)),
+    [threads],
+  );
+  const workingLabel = m(msg({ context: "thread list section" })`Working`);
+  const unreadLabel = m(msg("Unread results"));
+  const activityItem = (thread: EnvironmentThreadShell, running: boolean) => ({
+    id: "activity:" + thread.environmentId + ":" + thread.id,
+    title: thread.title,
+    subtitle: running ? workingLabel : unreadLabel,
+    icon: running ? "waveform" : "checkmark.circle",
+    onPress: () =>
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        threadId: thread.id,
+        environmentId: thread.environmentId,
+        title: thread.title,
+        subtitle: "",
+      }),
+  });
+  const count = activity.running.length;
+  const activityItems = [
+    ...activity.running.map((t) => activityItem(t, true)),
+    ...activity.unread.map((t) => activityItem(t, false)),
+  ];
   const searchHistory = preferences.threadSearchHistory;
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>
@@ -1792,6 +1819,25 @@ function ChatsContent() {
           onActiveChange: setSearchOpen,
           field: searchField,
         }}
+        menus={[
+          {
+            id: "activity",
+            title: workingLabel + " · " + count,
+            icon: count > 0 && count <= 50 ? count + ".circle" : "waveform",
+            items: activityItems.length
+              ? activityItems
+              : [
+                  {
+                    id: "activity-empty",
+                    title: m(msg("No threads are running.")),
+                    disabled: true,
+                    icon: "waveform",
+                    onPress: () => undefined,
+                  },
+                ],
+          },
+        ]}
+        androidMenuButtons
         {...(headerFilterGroups.length > 0 ? { filters: filterMenu(headerFilterGroups) } : {})}
         {...(Platform.OS === "android" && hasVisibleThreads && !selectionMode
           ? {

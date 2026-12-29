@@ -91,7 +91,7 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
-      sidebarExcludedEnvironmentIds: ["studio", "offline-host"],
+      sidebarExcludedEnvironmentIds: [],
       pullRequestMergeMethod: "merge",
     });
   });
@@ -196,6 +196,7 @@ describe("uiStateStore persistence", () => {
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
+      sidebarExcludedEnvironmentIds: [],
     });
   });
 });

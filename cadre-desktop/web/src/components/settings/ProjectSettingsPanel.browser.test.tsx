@@ -323,7 +323,7 @@ async function mountSettings(search: SettingsScopeSearch) {
   return { ...screen, router };
 }
 
-async function openSection(name: "Manage" | "Repositories") {
+async function openSection(name: "Manage" | "Working folders") {
   await userEvent.click(page.getByRole("button", { name, exact: true }));
 }
 
@@ -423,7 +423,8 @@ describe("project settings permissions", () => {
     setup();
     await grant(remoteId, AsyncResult.success(session([])));
     await using screen = await mountPanel();
-    await openSection("Repositories");
+    await openSection("Working folders");
+    await userEvent.click(page.getByText("Advanced settings", { exact: true }));
     expect(removeCheckout(screen, "/work/remote").disabled).toBe(true);
     expect(removeCheckout(screen, "/work/primary").disabled).toBe(false);
   });
@@ -436,7 +437,8 @@ describe("project settings permissions", () => {
     await openSection("Manage");
     expect(removeAll(screen).disabled).toBe(true);
 
-    await openSection("Repositories");
+    await openSection("Working folders");
+    await userEvent.click(page.getByText("Advanced settings", { exact: true }));
     await userEvent.click(removeCheckout(screen, "/work/primary"));
     await vi.waitFor(() => expect(state.delete).toHaveBeenCalledOnce());
     expect(state.delete).toHaveBeenCalledWith({
@@ -475,7 +477,8 @@ describe("project settings permissions", () => {
     drafts.setPrompt(groupDraftId, "keep this group prompt");
     await using screen = await mountPanel();
 
-    await openSection("Repositories");
+    await openSection("Working folders");
+    await userEvent.click(page.getByText("Advanced settings", { exact: true }));
     await userEvent.click(removeCheckout(screen, "/work/remote"));
     await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
 

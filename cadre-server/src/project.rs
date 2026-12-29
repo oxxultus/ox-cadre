@@ -1,5 +1,6 @@
 pub(crate) mod managed;
 pub(crate) mod metadata;
+mod root;
 use crate::{
     command::{Change, required},
     shell,
@@ -7,6 +8,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use chrono::{SecondsFormat, Utc};
+pub(crate) use root::used_folders;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
@@ -218,24 +220,11 @@ fn apply(db: &Connection, input: &Value, id: &str, now: &str) -> Result<(&'stati
                         event[key] =
                             json!(input[key].as_bool().context("Invalid auto-pull setting")?)
                     }
-                    "workspaceRoot" => {
-                        let path = required(input, key)?;
-                        if current[key] != path {
-                            ensure!(!db.query_row("SELECT EXISTS(SELECT 1 FROM projection_projects WHERE workspace_root=?2 AND deleted_at IS NULL)
-                                OR EXISTS(SELECT 1 FROM orchestration_v2_projection_threads WHERE project_id=?1 AND deleted_at IS NULL)",[id,path],|r|r.get::<_,bool>(0))?,
-                                "Project folder is in use");
-                            ensure!(
-                                !Path::new(path).starts_with(
-                                    managed::scratch(db)?
-                                        .parent()
-                                        .context("Missing workspace home")?
-                                ) && current[key]
-                                    != managed::scratch(db)?.to_str().unwrap_or_default(),
-                                "Reserved folder"
-                            );
-                        }
-                        event[key] = json!(path);
-                    }
+                    "workspaceRoot" => event[key] = input[key].clone(),
+                    "expectedWorkspaceRoot" => ensure!(
+                        current["workspaceRoot"] == required(input, key)?,
+                        "Default folder changed"
+                    ),
                     "defaultModelSelection"
                     | "defaultThreadEnvMode"
                     | "projectIcon"
@@ -277,6 +266,15 @@ fn apply(db: &Connection, input: &Value, id: &str, now: &str) -> Result<(&'stati
                         .any(|f| f["path"] == field("workspaceRoot").as_str().unwrap_or_default())),
                 "Duplicate folder"
             );
+            if event.get("trackedFolders").is_some() {
+                root::check_removed(
+                    db,
+                    id,
+                    &current,
+                    field("workspaceRoot"),
+                    field("trackedFolders"),
+                )?;
+            }
             db.execute("UPDATE projection_projects SET title=coalesce(?2,title),
                 has_custom_title=CASE WHEN ?2 IS NULL THEN has_custom_title ELSE 1 END,
                 pinned_at=?3,archived_at=?4,tracked_folders_json=?5,updated_at=?6,
@@ -436,9 +434,11 @@ impl Store {
         ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM orchestration_v2_command_receipts WHERE command_id=?1)",
             [command],|r|r.get::<_,bool>(0))?,"Thread command id already exists");
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-        let prepared = prepared?;
-        let removed = if prepared["type"] == "project.delete" {
+        let mut prepared = prepared?;
+        let thread_changes = if prepared["type"] == "project.delete" {
             delete_threads(&tx, &prepared, id, &now, command, check)?
+        } else if prepared["type"] == "project.update" && prepared.get("workspaceRoot").is_some() {
+            root::change(&tx, &mut prepared, id, &now, command)?
         } else {
             vec![]
         };
@@ -485,7 +485,7 @@ impl Store {
         {
             initialize(id, Path::new(required(&prepared, "workspaceRoot")?));
         }
-        for thread in removed {
+        for thread in thread_changes {
             let _ = changes.send(Arc::new(thread));
         }
         let result = as_project(change.shell.clone());

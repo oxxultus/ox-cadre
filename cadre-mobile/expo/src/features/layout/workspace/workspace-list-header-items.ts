@@ -37,6 +37,7 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
 /** The sidebar column's bar items, as native header items so the title can size around them. */
 export function createWorkspaceListHeaderItems(input: {
   readonly filter: {
+    readonly count?: number;
     readonly accessibilityLabel: string;
     readonly icon: string;
     readonly title: string;
@@ -51,6 +52,7 @@ export function createWorkspaceListHeaderItems(input: {
       type: "menu",
       axisBehavior: "horizontalOnly",
       label: "",
+      ...(input.filter.count ? { badge: { value: input.filter.count } } : {}),
       accessibilityLabel: input.filter.accessibilityLabel,
       icon: sfSymbolIcon(input.filter.icon),
       menu: {

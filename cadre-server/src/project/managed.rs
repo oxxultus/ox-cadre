@@ -143,6 +143,23 @@ pub(crate) fn cwd(db: &Connection, thread: &Value, root: String, creating: bool)
         return Ok(path.to_owned());
     }
     let folder = Path::new(path);
+    if Path::new(&root) != scratch(db)? && !folder.starts_with(&root) {
+        let project = load(db, required(thread, "projectId")?)?;
+        ensure!(project["workspaceRoot"] == root, "Project folder changed");
+        for tracked in project["trackedFolders"].as_array().into_iter().flatten() {
+            let other = required(tracked, "path")?;
+            if (folder.strip_prefix(other).is_ok_and(|relative| {
+                !relative
+                    .iter()
+                    .any(|part| part.eq_ignore_ascii_case(".git"))
+            }) && folder.is_dir()
+                && folder.canonicalize()? == folder)
+                || owned_worktree(db, other, path)?
+            {
+                return Ok(path.to_owned());
+            }
+        }
+    }
     ensure!(
         (if Path::new(&root) == scratch(db)? {
             folder.parent() == Some(Path::new(&root))

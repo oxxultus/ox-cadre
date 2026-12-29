@@ -9,7 +9,7 @@ fn capabilities(driver: &str) -> Value {
         "threads":{"canCreateEmptyThread":true,"canReadThreadSnapshot":false,"canRollbackThread":false,
             "canForkThread":true,"canForkFromTurn":true,"canForkFromSubagentThread":false,"exposesNativeThreadId":true},
         "turns":{"exposesNativeTurnId":false,"emitsTurnStarted":true,"emitsTurnCompleted":true,"supportsInterrupt":true,
-            "supportsActiveSteering":codex,"activeSteeringAcceptsAttachments":codex,"supportsSteeringByInterruptRestart":false,"supportsQueuedMessages":true,
+            "supportsSteeringByInterruptRestart":false,"supportsQueuedMessages":true,
             "terminalStatusQuality":"strong"},
         "streaming":{"streamsAssistantText":true,"streamsReasoning":!claude,"streamsToolOutput":!claude,
             "streamsPlanText":codex,"emitsMessageCompleted":true},
@@ -37,6 +37,7 @@ pub(super) fn update(
     record: &Value,
     now: &str,
     status: &str,
+    steering: Option<Steering>,
     events: &mut Vec<Event>,
 ) -> Result<()> {
     let id = required(record, "threadId")?;
@@ -67,8 +68,10 @@ pub(super) fn update(
         json!({"id":key,"driver":row["driver"],"providerInstanceId":row["providerInstanceId"],
             "capabilities":capabilities(required(row,"driver")?),"cwd":cwd,"createdAt":now,"extensionStatuses":[],"lastError":null})
     };
-    if existing.is_some() && row["driver"] == "codex" {
-        session["capabilities"]["turns"]["activeSteeringAcceptsAttachments"] = json!(true);
+    if let Some(mode) = steering {
+        let turns = &mut session["capabilities"]["turns"];
+        turns["supportsActiveSteering"] = json!(!matches!(mode, Steering::Off));
+        turns["activeSteeringAcceptsAttachments"] = json!(matches!(mode, Steering::Images));
     }
     session["status"] = json!(status);
     session["model"] = record["modelSelection"]["model"].clone();

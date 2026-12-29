@@ -43,12 +43,24 @@ pub struct Job {
     pub previous: Option<(String, String)>,
 }
 
+#[derive(Clone, Copy)]
+pub enum Steering {
+    Off,
+    Text,
+    Images,
+}
+
+pub struct SessionStart<'a> {
+    pub session: &'a str,
+    pub driver: &'a str,
+    pub sign_ins: &'a [String],
+    pub steering: Steering,
+}
+
 pub enum Progress<'a> {
     Started {
         binding: &'a str,
-        session: &'a str,
-        driver: &'a str,
-        sign_ins: &'a [String],
+        start: SessionStart<'a>,
     },
     Text(&'a str),
     Completed(&'a str),
@@ -986,14 +998,10 @@ pub fn advance(
     let mut record: Value = serde_json::from_str(&raw)?;
     let mut events = vec![];
     let status = match progress {
-        Progress::Started {
-            binding,
-            session,
-            driver,
-            sign_ins,
-        } => {
+        Progress::Started { binding, start } => {
             ensure!(record["status"] == "starting", "Already started");
-            provider_thread::start(db, &mut record, now, driver, session, sign_ins, &mut events)?;
+            let session = start.session;
+            provider_thread::start(db, &mut record, now, start, &mut events)?;
             db.execute("INSERT INTO cadre_acp_sessions(thread_id,binding,native_id) VALUES(?1,?2,?3)
                 ON CONFLICT(thread_id) DO UPDATE SET binding=excluded.binding,native_id=excluded.native_id",
                 [id,binding,session])?;
@@ -1137,9 +1145,12 @@ mod tests {
         for state in [
             Progress::Started {
                 binding: "test",
-                session: "s",
-                driver: "acpRegistry",
-                sign_ins: &[],
+                start: crate::turn::SessionStart {
+                    session: "s",
+                    driver: "acpRegistry",
+                    sign_ins: &[],
+                    steering: crate::turn::Steering::Off,
+                },
             },
             Progress::Text("부분🚀"),
             Progress::Text("부분🚀 응답"),

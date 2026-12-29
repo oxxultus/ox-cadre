@@ -24,7 +24,8 @@ import {
   type EnvironmentThreadSearchMatch,
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { hasUnseenCompletion, resolveThreadRequest } from "./threadStatus.ts";
+import { effectiveSnoozed, hasUnseenRunFailure } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
@@ -232,6 +233,31 @@ export interface ThreadListPartition<T> {
   readonly settledThreads: readonly T[];
   readonly searchableThreads: readonly T[];
   readonly nextSnoozeWakeAt: string | null;
+}
+
+/** Shortcuts only. The project rows and their order stay intact when a run starts or is read. */
+export function threadActivity(threads: readonly EnvironmentThreadShell[]) {
+  const running: EnvironmentThreadShell[] = [];
+  const unread: EnvironmentThreadShell[] = [];
+  for (const thread of threads) {
+    if (thread.archivedAt || thread.settledOverride === "settled") continue;
+    if (isThreadWorking(thread) || resolveThreadRequest(thread) !== null) {
+      running.push(thread);
+    } else if (
+      hasUnseenRunFailure(thread) ||
+      hasUnseenCompletion(
+        thread.lastVisitedAt === null ? { ...thread, lastVisitedAt: thread.createdAt } : thread,
+      )
+    ) {
+      unread.push(thread);
+    }
+  }
+  return {
+    running: sortWorkingThreadsBySend(running),
+    unread: unread.sort((a, b) =>
+      (b.latestRun?.completedAt ?? "").localeCompare(a.latestRun?.completedAt ?? ""),
+    ),
+  };
 }
 
 export function partitionThreadList<T extends PartitionableThread>(

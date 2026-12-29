@@ -41,9 +41,39 @@ export interface WorkspaceAppBarProps {
   readonly filter?: {
     readonly accessibilityLabel: string;
     readonly customized: boolean;
+    readonly activityCount?: number | undefined;
     readonly actions: MenuAction[];
     readonly onSelect: (id: string) => void;
   };
+}
+
+export function ActivityButton(props: {
+  readonly label: string;
+  readonly count: number;
+  readonly onPress: () => void;
+}) {
+  return (
+    <View
+      className="items-center justify-center"
+      style={{ width: ACTION_SIZE, height: ACTION_SIZE }}
+    >
+      <AndroidHeaderIconButton
+        accessibilityLabel={props.label}
+        icon="waveform"
+        onPress={props.onPress}
+      />
+      {props.count > 0 && (
+        <View
+          pointerEvents="none"
+          className="absolute end-0 top-0 min-w-4 items-center rounded-full bg-primary px-1"
+        >
+          <AppText accessible={false} className="text-xs font-semibold text-primary-foreground">
+            {props.count}
+          </AppText>
+        </View>
+      )}
+    </View>
+  );
 }
 
 function createWorkspaceAppBarStore() {
@@ -144,7 +174,13 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
       onPressAction={({ nativeEvent }) => filter.onSelect(nativeEvent.event)}
     >
       {(open) =>
-        searching ? (
+        filter.activityCount !== undefined ? (
+          <ActivityButton
+            count={filter.activityCount}
+            label={filter.accessibilityLabel}
+            onPress={open}
+          />
+        ) : searching ? (
           <AndroidHeaderIconButton
             accessibilityLabel={filter.accessibilityLabel}
             icon={
@@ -216,7 +252,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                   <Icon
                     source={filter?.customized ? FILTER_FILLED_ICON : FILTER_ICON}
                     size={24}
-                    tint={filter ? tint : "transparent"}
+                    tint={filter && filter.activityCount === undefined ? tint : "transparent"}
                   />
                 </Box>
               </>

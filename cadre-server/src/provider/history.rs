@@ -298,7 +298,10 @@ impl Transcript {
                 let job = job.context("Unexpected queue")?;
                 events.extend(created);
                 events.extend(turn::advance(db, &id, &job.run, &now, Progress::Started {
-                    binding: &binding, session: &native,driver:agent.driver.name(),sign_ins:&[],
+                    binding: &binding, start: turn::SessionStart {
+                        session: &native, driver: agent.driver.name(), sign_ins: &[],
+                        steering: agent.steering(None),
+                    },
                 })?);
                 events.extend(turn::advance(db, &id, &job.run, &at(index * 2 + 1),
                     Progress::Completed(&text))?);

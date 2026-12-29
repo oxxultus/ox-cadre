@@ -338,6 +338,9 @@ impl Instances {
             let custom = std::mem::take(&mut provider.models);
             provider.lock()?.setup.custom_models = custom;
         }
+        if driver == Driver::AcpRegistry && config["agentId"] == "antigravity-acp" {
+            provider.active_steering = true;
+        }
         provider.usage_allowed = record["usageAccess"] != "denied";
         provider.environment = environment;
         if self.use_local_cli_logins

@@ -246,6 +246,7 @@ function ProjectOverviewContent(props: {
     representative,
     members: props.members,
   });
+  const [showCheckouts, setShowCheckouts] = useState(false);
   const [iconDraft, setIconDraft] = useState<IconDraft | null>(null);
   const nextIcon = iconDraft && editedIcon(iconDraft);
   const [draftName, setDraftName] = useState<string | null>(null);
@@ -579,44 +580,6 @@ function ProjectOverviewContent(props: {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title={gt`Checkouts`}>
-        {props.members.map((member, index) => {
-          const environment = props.environments.find(
-            (entry) => entry.environmentId === member.environmentId,
-          );
-          return (
-            <View
-              key={`${member.environmentId}:${member.id}`}
-              className={index === 0 ? "gap-1 p-4" : "gap-1 border-t border-border-subtle p-4"}
-            >
-              <Text
-                className={
-                  Platform.OS === "android"
-                    ? "text-base text-foreground"
-                    : "text-lg text-foreground"
-                }
-              >
-                {environment?.label ?? gt`Environment`}
-              </Text>
-              {environment?.displayUrl ? (
-                <Text className="text-sm leading-normal text-foreground-muted">
-                  {environment.displayUrl}
-                </Text>
-              ) : null}
-              <Text className="text-sm leading-normal text-foreground-muted" selectable>
-                {member.workspaceRoot}
-              </Text>
-              {props.members.length > 1 || props.hasOtherMembers ? (
-                <RemoveCheckoutAction
-                  member={member}
-                  disabled={isRemoving}
-                  onPress={() => removeMembers([member])}
-                />
-              ) : null}
-            </View>
-          );
-        })}
-      </SettingsSection>
       {props.members.map((member) => {
         const environment = props.environments.find(
           (entry) => entry.environmentId === member.environmentId,
@@ -627,12 +590,60 @@ function ProjectOverviewContent(props: {
             member={member}
             title={
               props.members.length === 1
-                ? gt`Repositories`
-                : gt`Repositories · ${{ environment: environment ?? gt`Environment` }}`
+                ? gt`Working folders`
+                : gt`Working folders · ${{ environment: environment ?? gt`Environment` }}`
             }
           />
         );
       })}
+      <SettingsSection>
+        <SettingsActionRow
+          icon="folder"
+          label={gt`Advanced settings`}
+          description={gt`Checkouts`}
+          onPress={() => setShowCheckouts(!showCheckouts)}
+        />
+      </SettingsSection>
+      {showCheckouts && (
+        <SettingsSection title={gt`Checkouts`}>
+          {props.members.map((member, index) => {
+            const environment = props.environments.find(
+              (entry) => entry.environmentId === member.environmentId,
+            );
+            return (
+              <View
+                key={`${member.environmentId}:${member.id}`}
+                className={index === 0 ? "gap-1 p-4" : "gap-1 border-t border-border-subtle p-4"}
+              >
+                <Text
+                  className={
+                    Platform.OS === "android"
+                      ? "text-base text-foreground"
+                      : "text-lg text-foreground"
+                  }
+                >
+                  {environment?.label ?? gt`Environment`}
+                </Text>
+                {environment?.displayUrl ? (
+                  <Text className="text-sm leading-normal text-foreground-muted">
+                    {environment.displayUrl}
+                  </Text>
+                ) : null}
+                <Text className="text-sm leading-normal text-foreground-muted" selectable>
+                  {member.workspaceRoot}
+                </Text>
+                {props.members.length > 1 || props.hasOtherMembers ? (
+                  <RemoveCheckoutAction
+                    member={member}
+                    disabled={isRemoving}
+                    onPress={() => removeMembers([member])}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+        </SettingsSection>
+      )}
       <SettingsSection title={gt({ context: "section heading for destructive actions" })`Danger`}>
         <SettingsActionRow
           icon="trash"

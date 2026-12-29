@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
@@ -7,23 +7,33 @@ import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardComma
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
 import { useRememberThreadSearch } from "../../home/useThreadSearchHistory";
-import {
-  workspaceListFilterIcon,
-  type WorkspaceListHeaderProps,
-} from "./WorkspaceListHeader.types";
+import { type WorkspaceListHeaderProps } from "./WorkspaceListHeader.types";
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
-  return props.sidebar ? <SidebarColumnHeader {...props} sidebar={props.sidebar} /> : null;
+  const m = useMessages();
+  const items = createWorkspaceListHeaderItems({
+    filter: { ...props.activity, accessibilityLabel: props.activity.title, icon: "waveform" },
+    onOpenSettings: props.onOpenSettings,
+    resolve: m,
+  });
+  if (props.sidebar)
+    return <SidebarColumnHeader {...props} sidebar={props.sidebar} items={items} />;
+  return (
+    <NativeStackScreenOptions
+      optionsVersion={items}
+      options={{ unstable_headerRightItems: () => items }}
+    />
+  );
 }
 
 function SidebarColumnHeader(
   props: WorkspaceListHeaderProps & {
     readonly sidebar: NonNullable<WorkspaceListHeaderProps["sidebar"]>;
+    readonly items: ReturnType<typeof createWorkspaceListHeaderItems>;
   },
 ) {
-  const gt = useGT();
   const m = useMessages();
-  const { search, sidebar } = props;
+  const { search, sidebar, items } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
   const lastNativeQueryRef = useRef(search.value);
   const rememberSearch = useRememberThreadSearch();
@@ -44,17 +54,6 @@ function SidebarColumnHeader(
     }
     return true;
   });
-  const items = createWorkspaceListHeaderItems({
-    filter: {
-      accessibilityLabel: gt`Filter threads`,
-      icon: workspaceListFilterIcon(props.filter.customized),
-      title: gt`Thread list options`,
-      items: props.filter.items,
-    },
-    onOpenSettings: props.onOpenSettings,
-    resolve: m,
-  });
-
   return (
     <NativeStackScreenOptions
       optionsVersion={[items, sidebar.width]}

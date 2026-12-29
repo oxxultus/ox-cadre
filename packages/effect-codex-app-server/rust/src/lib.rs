@@ -18,7 +18,7 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-pub type SteerInput = (String, Result<Vec<Value>>);
+pub use cadre_provider_core::SteerInput;
 
 pub struct Session {
     pub signed_in: Option<bool>,

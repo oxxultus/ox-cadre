@@ -32,6 +32,7 @@ pub(super) struct Claude {
     pub(super) disabled_skills: Vec<String>,
     io: Option<Process>,
     stops: Option<mpsc::Receiver<StopRequest>>,
+    pub(super) steering: Option<mpsc::Receiver<cadre_provider_core::SteerInput>>,
 }
 
 pub(super) struct Registration(Arc<Provider>, String);
@@ -65,6 +66,7 @@ impl Claude {
             disabled_skills: vec![],
             io: None,
             stops: None,
+            steering: None,
         }
     }
     pub(super) fn register(&mut self, app: &App, job: &Job) -> Result<Registration> {
@@ -171,7 +173,9 @@ impl Claude {
             );
             cmd.arg("--disallowedTools").arg(format!("Skill({skill})"));
         }
-        if !tools {
+        if tools {
+            cmd.arg("--replay-user-messages");
+        } else {
             if self.account == Account::Local {
                 cmd.env("CLAUDE_CODE_SAFE_MODE", "1");
             }
@@ -289,10 +293,25 @@ impl Claude {
                 Some("prompt_suggestion") => {
                     return Ok(frame["suggestion"].as_str().unwrap_or_default().to_owned());
                 }
-                Some("system" | "rate_limit_event") => continue,
+                Some("system" | "rate_limit_event" | "command_lifecycle") => continue,
                 _ => anyhow::bail!("Unexpected Claude event after result"),
             }
         }
+    }
+
+    fn steering_blocks(mut blocks: Vec<Value>) -> Result<Vec<Value>> {
+        // The CLI echoes this input on stdout. Keep the full replay below the frame limit.
+        let mut bytes = 0;
+        for block in &mut blocks {
+            if block["type"] == "image" {
+                let data = block["data"].take();
+                bytes += data.as_str().context("Missing image data")?.len();
+                ensure!(bytes <= 6 * 1024 * 1024, "Claude steering images too large");
+                *block = json!({"type":"image","source":{"type":"base64",
+                    "media_type":block["mimeType"],"data":data}});
+            }
+        }
+        Ok(blocks)
     }
 
     pub(super) async fn prompt(
@@ -308,15 +327,36 @@ impl Claude {
         let mut pending = HashMap::<String, StopRequest>::new();
         let mut replied = false;
         let mut result = None;
+        let mut steering = self.steering.take();
+        let mut redirect: Option<(String, String)> = None;
+        let mut replay_deadline = None;
         loop {
             if tasks.is_empty()
                 && pending.is_empty()
+                && redirect.is_none()
                 && let Some(end) = result
             {
                 return Ok(end);
             }
             let f = tokio::select! {
+                biased;
+                _=async { tokio::time::sleep_until(replay_deadline.unwrap()).await }, if replay_deadline.is_some() => {
+                    anyhow::bail!("Missing Claude steering acknowledgement");
+                }
                 frame=proc.read(8*1024*1024)=>frame?,
+                input=async { steering.as_mut().unwrap().recv().await },
+                    if steering.is_some() && redirect.is_none() && result.is_none() => {
+                    let Some((queued, content)) = input else { steering = None; continue };
+                    let Ok(blocks) = content.and_then(Self::steering_blocks) else {
+                        out.send(PromptEvent::Steered {queued, accepted:false}).await?;
+                        continue;
+                    };
+                    let uuid = Uuid::new_v4().to_string();
+                    proc.send(json!({"type":"user","uuid":uuid,"session_id":self.session,
+                        "message":{"role":"user","content":blocks},"parent_tool_use_id":null})).await?;
+                    redirect = Some((queued, uuid));
+                    continue;
+                }
                 _=async {
                     if let Some(request)=pending.values_mut().next(){request.reply.closed().await;}
                 },if !pending.is_empty()&&tasks.is_empty()&&result.is_some()=>{
@@ -338,6 +378,24 @@ impl Claude {
                 ensure!(session == self.session, "Wrong Claude session");
             }
             match f["type"].as_str() {
+                Some("user")
+                    if f["isReplay"] == true
+                        && f["session_id"] == self.session
+                        && redirect
+                            .as_ref()
+                            .is_some_and(|(_, uuid)| f["uuid"] == *uuid) =>
+                {
+                    let (queued, _) = redirect.take().unwrap();
+                    out.send(PromptEvent::Steered {
+                        queued,
+                        accepted: true,
+                    })
+                    .await?;
+                    self.suggestion = None;
+                    replied = false;
+                    result = None;
+                    replay_deadline = None;
+                }
                 Some("prompt_suggestion") if result.is_some() => {
                     self.suggestion = f["suggestion"].as_str().map(str::to_owned);
                 }
@@ -465,6 +523,11 @@ impl Claude {
                     {
                         out.send(PromptEvent::Text(text.into())).await?;
                         replied = true;
+                    }
+                    // If a tool is running, the replay can arrive in the same query.
+                    // Otherwise the first result precedes the replay and a second result.
+                    if redirect.is_some() {
+                        replay_deadline = Some(Instant::now() + Duration::from_secs(120));
                     }
                     result = Some(End::Complete);
                 }

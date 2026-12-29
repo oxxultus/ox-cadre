@@ -3,7 +3,7 @@ use crate::command::Event;
 use rusqlite::Connection;
 
 type Steer = (
-    mpsc::OwnedPermit<cadre_codex::SteerInput>,
+    mpsc::OwnedPermit<cadre_provider_core::SteerInput>,
     String,
     turn::queue::Steer,
 );
@@ -12,12 +12,7 @@ pub(super) fn send(app: &App, (permit, queued, content): Steer) {
     // Read claimed images after commit and outside the provider lock. A failed read
     // must hold the original message, never send just its text.
     if content.attachments.is_empty() {
-        permit.send((
-            queued,
-            Ok(vec![
-                json!({"type":"text","text":content.text,"text_elements":[]}),
-            ]),
-        ));
+        permit.send((queued, Ok(vec![json!({"type":"text","text":content.text})])));
         return;
     }
     let app = app.clone();

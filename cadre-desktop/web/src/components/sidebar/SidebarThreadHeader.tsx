@@ -7,7 +7,7 @@ import { SidebarBrand, SidebarQuickLinks } from "./SidebarChrome";
 
 export interface SidebarThreadHeaderProps {
   projectsHeader: ReactNode;
-  projectScope: ReactNode;
+  activity: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -18,7 +18,7 @@ export interface SidebarThreadHeaderProps {
 
 export function SidebarThreadHeader({
   projectsHeader,
-  projectScope,
+  activity,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -33,10 +33,10 @@ export function SidebarThreadHeader({
 
   return (
     <div className="isolate flex flex-col gap-0.5 px-1">
-      <div className="mb-2 flex h-10 items-center gap-1">
+      <div className="@container/brand mb-2 flex h-10 items-center gap-1">
         <SidebarBrand />
-        <div className="ms-auto flex items-center gap-1 pointer-coarse:gap-3">
-          {projectScope}
+        <div className="ms-auto flex min-w-0 items-center gap-1 pointer-coarse:gap-3">
+          {activity}
           <Button
             size="icon-sm"
             variant="ghost-muted"

@@ -1,4 +1,3 @@
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { useCompactWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { WorkspaceCardRow } from "../layout/workspace/WorkspaceCardRow";
 import { WorkspaceHeading } from "../layout/workspace/WorkspaceHeading";
@@ -41,7 +40,6 @@ import {
 } from "react";
 import {
   Platform,
-  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -282,9 +280,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const compact = useCompactWorkspaceTabs();
-  const [showFilters, setShowFilters] = useState(
-    props.selectedEnvironmentId !== null || props.selectedProjectKey !== null,
-  );
   const [initialScrollOffset] = useState(() => workspace?.getScrollOffset("threads") ?? 0);
   const [scrollAnchor] = useState(createListScrollAnchor);
   const primaryColumn = use(NativePrimaryColumnContext);
@@ -602,7 +597,7 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   const hasVisibleThreads = visibleThreads.length > 0;
   const { onHasSelectableThreadsChange } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's activity menu
   useEffect(() => {
     onHasSelectableThreadsChange?.(hasVisibleThreads);
   }, [hasVisibleThreads, onHasSelectableThreadsChange]);
@@ -1070,28 +1065,14 @@ export function HomeScreen(props: HomeScreenProps) {
       {workspace && compact ? (
         <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
           <WorkspaceHeading tab="threads" />
-          <Pressable
-            accessibilityLabel={gt`Filters`}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showFilters || selectionMode, disabled: selectionMode }}
-            disabled={selectionMode}
-            hitSlop={5}
-            className="size-11 items-center justify-center rounded-full border border-composer-border bg-glass-surface active:opacity-70"
-            onPress={() => setShowFilters((open) => !open)}
-          >
-            <SymbolView
-              name="line.3.horizontal.decrease"
-              size={20}
-              tintColorClassName={
-                props.selectedEnvironmentId || props.selectedProjectKey
-                  ? "accent-primary"
-                  : "accent-icon"
-              }
-            />
-          </Pressable>
         </View>
       ) : null}
-      {Platform.OS === "ios" && workspace && (!compact || showFilters || selectionMode) ? (
+      {Platform.OS === "ios" &&
+      workspace &&
+      (!compact ||
+        props.selectedEnvironmentId !== null ||
+        props.selectedProjectKey !== null ||
+        selectionMode) ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
           environments={props.environments}

@@ -155,7 +155,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await expect.element(recent).not.toBeInTheDocument();
 });
 
-it("keeps the search and filter buttons independently tappable", async () => {
+it("keeps the search and activity buttons independently tappable", async () => {
   const touch = async (enabled: boolean) => {
     await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
   };
@@ -163,13 +163,13 @@ it("keeps the search and filter buttons independently tappable", async () => {
   await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
   const { app } = await openSearchApp();
   await using _app = app;
-  const projectsLocator = page.getByRole("combobox", { name: "Projects" });
-  await expect.element(projectsLocator).toBeVisible();
-  const projects = projectsLocator.element();
+  const activityLocator = page.getByTestId("sidebar-activity");
+  await expect.element(activityLocator).toBeVisible();
+  const activity = activityLocator.element();
   const search = page.getByRole("button", { name: "Search threads" }).element();
   const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
   const box = search.getBoundingClientRect();
   expect(hit(box.left + 2, box.top + box.height / 2)).toBe(search);
-  const edge = projects.getBoundingClientRect();
-  expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+  const edge = activity.getBoundingClientRect();
+  expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(activity);
 });

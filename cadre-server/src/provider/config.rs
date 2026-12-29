@@ -272,6 +272,11 @@ impl Entry {
                 "Invalid or duplicate model"
             );
         }
+        // Concurrent session/prompt is an agent extension, not a general ACP capability.
+        let active_steering = match self.driver {
+            Driver::Codex | Driver::ClaudeAgent => true,
+            Driver::AcpRegistry => instances::is_agy(&program),
+        };
         // Codex installers rotate the version-specific target of a stable CLI symlink.
         let command = if self.driver == Driver::Codex {
             program
@@ -295,6 +300,7 @@ impl Entry {
             usage_allowed: true,
             use_local_codex_login: false,
             local_cli: None,
+            active_steering,
             managed_codex: managed_codex.then(|| std::sync::atomic::AtomicBool::new(installed)),
             display_name: None,
             retired: Default::default(),

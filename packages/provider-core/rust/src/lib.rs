@@ -140,6 +140,8 @@ pub struct Subagent {
     pub result: Option<String>,
 }
 
+pub type SteerInput = (String, Result<Vec<Value>>);
+
 pub enum PromptEvent {
     Steered { queued: String, accepted: bool },
     Subagent(Subagent),

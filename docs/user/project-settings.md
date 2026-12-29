@@ -10,6 +10,10 @@ For one project, open **Project settings** from its sidebar menu or choose the p
 
 A project override takes precedence over the environment setting, followed by the repository's `cadre.json` and the built-in default. On desktop, select the layers icon to see where a value comes from. Reset the setting in the project to inherit the shared value again.
 
+## Change the default working folder
+
+Open the project settings and choose a new default working folder. New chats start there. Existing chats keep their working folders, and Cadre leaves your files in place.
+
 ## Change a project icon
 
 Under **General**, choose **Icon and color**. On mobile, open the project and tap **Icon and color**. Pick a symbol or enter one or two letters, choose a color, then save. Emoji and image files keep their own colors. On desktop and web, **Choose file** lets you use an image.
@@ -18,7 +22,7 @@ Reset the icon to return to automatic selection. This also restores the image sp
 
 ## Pin and archive projects
 
-- **Pin**: Pinned projects sort first in project pickers, the command palette, the sidebar filter, and mobile (`mod+shift+p` on a highlighted row, or **Settings → Projects**).
+- **Pin**: Pinned projects sort first in project pickers, the command palette, and mobile (`mod+shift+p` on a highlighted row, or **Settings → Projects**).
 - **Archive**: Archive finished projects in **Settings → Projects** (mobile: **Settings → Projects → Organize**). Archived projects leave pickers while keeping their threads, settings, and files; unarchive anytime from Settings.
 - Pinning or archiving a project that exists on multiple machines requires all of those machines to be connected.
 

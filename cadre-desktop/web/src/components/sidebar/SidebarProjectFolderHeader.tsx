@@ -110,9 +110,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   }
   return (
     <li
-      data-project-row=""
       data-testid="sidebar-project-folder"
-      className="group/project-folder peer relative list-none peer-data-project-row:mt-1 peer-data-project-row:pt-1 peer-data-project-row:before:absolute peer-data-project-row:before:inset-x-2 peer-data-project-row:before:top-0 peer-data-project-row:before:h-px peer-data-project-row:before:bg-sidebar-foreground/10"
+      className="group/project-folder relative mt-px list-none first:mt-0"
     >
       <button
         type="button"

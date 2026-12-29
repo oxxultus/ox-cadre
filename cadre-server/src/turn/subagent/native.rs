@@ -155,9 +155,12 @@ fn native_child_replays_without_duplicates_or_a_writable_run() -> Result<()> {
             now,
             Progress::Started {
                 binding: "test",
-                session: "native",
-                driver: "codex",
-                sign_ins: &[],
+                start: crate::turn::SessionStart {
+                    session: "native",
+                    driver: "codex",
+                    sign_ins: &[],
+                    steering: crate::turn::Steering::Images,
+                },
             },
         )
     })?;

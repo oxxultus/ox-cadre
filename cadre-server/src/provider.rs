@@ -113,7 +113,7 @@ struct Pool {
     setup: setup::State,
     limits_pending: bool,
     next_limits_read: Option<Instant>,
-    steering: HashMap<String, mpsc::Sender<cadre_codex::SteerInput>>,
+    steering: HashMap<String, mpsc::Sender<cadre_provider_core::SteerInput>>,
     workflow_stops: HashMap<String, mpsc::Sender<claude::StopRequest>>,
     idle: HashMap<String, Idle>,
     running: HashMap<String, oneshot::Sender<()>>,
@@ -126,6 +126,7 @@ pub struct Provider {
     usage_allowed: bool,
     pub(crate) use_local_codex_login: bool,
     local_cli: Option<LocalCli>,
+    active_steering: bool,
     managed_codex: Option<std::sync::atomic::AtomicBool>,
     display_name: Option<String>,
     retired: std::sync::atomic::AtomicBool,
@@ -199,6 +200,18 @@ impl Provider {
             cadre_provider_core::RuntimeMode::Supervised,
         )
         .await
+    }
+
+    fn steering(&self, session: Option<&Session>) -> turn::Steering {
+        if !self.active_steering {
+            return turn::Steering::Off;
+        }
+        match self.driver {
+            Driver::ClaudeAgent => turn::Steering::Images,
+            Driver::Codex if session.is_none() => turn::Steering::Images,
+            _ if session.is_some_and(Session::supports_images) => turn::Steering::Images,
+            _ => turn::Steering::Text,
+        }
     }
 
     async fn connect_for_prompt(

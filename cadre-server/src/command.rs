@@ -489,6 +489,30 @@ fn persist(
     })
 }
 
+pub(crate) fn retain_thread_folder(
+    tx: &Connection,
+    mut thread: Value,
+    folder: Value,
+    now: &str,
+    command: &str,
+) -> Result<Change> {
+    thread["worktreePath"] = folder;
+    let id = required(&thread, "id")?.to_owned();
+    let archived = !thread["archivedAt"].is_null();
+    ensure!(tx.execute("UPDATE orchestration_v2_projection_threads SET payload_json=?2 WHERE thread_id=?1 AND deleted_at IS NULL",params![id,thread.to_string()])? == 1,"Missing thread");
+    let mut change = persist(
+        tx,
+        &id,
+        now,
+        Some(command),
+        Event::new("thread.metadata-updated", thread, None),
+    )?;
+    change.shell = shell::thread_rows(tx, archived, Some(&id))?
+        .pop()
+        .context("Missing thread")?;
+    Ok(change)
+}
+
 pub(crate) fn delete_for_project(
     tx: &Connection,
     id: &str,

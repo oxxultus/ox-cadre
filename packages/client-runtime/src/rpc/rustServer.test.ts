@@ -54,6 +54,11 @@ import {
   fetchRemoteSessionState,
   resolveRemoteWebSocketConnectionUrl,
 } from "../authorization/remote.ts";
+import {
+  deriveThreadQueueWorkflowState,
+  threadCanSteer,
+  threadSteersWithImages,
+} from "../state/threadWorkflows.ts";
 import { appendOrchestrationProtocol } from "../connection/compatibility.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import {
@@ -341,7 +346,7 @@ const setup = () => ({
       options:[{group:"standard",options:[{value:"low",name:"Low"},{value:"high",name:"High"}]}]}
   ]
 });
-let suggest=false, loginId, cadre;
+let suggest=false, loginId, cadre, activePrompt;
 require("node:readline").createInterface({input:process.stdin}).on("line",async line=>{
   const {id,method,params,result}=JSON.parse(line);
   if(id==="approve-login" && !method && result?.action==="accept")reply({id:loginId,result:{}});
@@ -349,7 +354,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",async 
     loginId=id;
     reply({id:"approve-login",method:"elicitation/create",params:{requestId:id,mode:"url",elicitationId:"upstream",url:"https://example.invalid/consent"}});
   }
-  else if(method==="initialize") {suggest=!!params.clientCapabilities.session?.promptSuggestions; reply({id,result:{protocolVersion:1,authMethods:[{id:"browser",name:"Browser"}],agentCapabilities:{providers:{},auth:{logout:{}},loadSession:true,mcpCapabilities:{http:true},sessionCapabilities:{list:{},delete:{}}}}});}
+  else if(method==="initialize") {suggest=!!params.clientCapabilities.session?.promptSuggestions; reply({id,result:{protocolVersion:1,authMethods:[{id:"browser",name:"Browser"}],agentCapabilities:{promptCapabilities:{image:true},providers:{},auth:{logout:{}},loadSession:true,mcpCapabilities:{http:true},sessionCapabilities:{list:{},delete:{}}}}});}
   else if(method==="logout")reply({id,result:{}});
   else if(method==="providers/list")reply({id,result:{providers:[
     {providerId:"custom",supported:["openai"],required:false,current:{apiType:"openai",baseUrl:"https://example.invalid",headers:{Authorization:"never returned"}}},
@@ -384,6 +389,17 @@ require("node:readline").createInterface({input:process.stdin}).on("line",async 
     level=params.value;
     reply({id,result:setup()});
   }else if(method==="session/prompt"){
+    if(params.prompt.some(block=>block.text==="wait-for-steering")){
+      activePrompt={id,sessionId:params.sessionId};
+      return reply({method:"session/update",params:{sessionId:params.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"before"}}}});
+    }
+    if(activePrompt){
+      if(activePrompt.sessionId!==params.sessionId || !params.prompt[0].text.startsWith("redirect") || params.prompt[1]?.mimeType!=="image/png")throw Error("Invalid redirect");
+      reply({id:activePrompt.id,result:{stopReason:"end_turn"}});
+      activePrompt=undefined;
+      reply({method:"session/update",params:{sessionId:params.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"after"}}}});
+      return reply({id,result:{stopReason:"end_turn",usage:{}}});
+    }
     if(params.prompt[0]?.text==="delegate-once"){
       let seq=0;
       async function mcp(method,params){
@@ -721,7 +737,29 @@ function verifyManagedProjects(client: WsRpcProtocolClient, home: string, withAu
     expect(
       yield* Effect.isFailure(move({ threadId, target: { type: "directory", path: home } })),
     ).toBe(true);
+    const changeRoot = {
+      type: "project.update",
+      projectId: first.projectId,
+      expectedWorkspaceRoot: first.workspaceRoot,
+      workspaceRoot: NodeFS.mkdtempSync(
+        NodePath.join(NodePath.dirname(first.workspaceRoot), "switch-folder-"),
+      ),
+      commandId: CommandId.make("nested-root"),
+    } as const;
+    expect(
+      yield* Effect.isFailure(
+        client["projects.mutate"]({
+          ...changeRoot,
+          workspaceRoot: second.workspaceRoot,
+          commandId: CommandId.make("reject-duplicate"),
+        }),
+      ),
+    ).toBe(true);
+    yield* client["projects.mutate"](changeRoot);
     expect((yield* view()).thread.worktreePath).toBe(subdir);
+    expect(
+      (yield* client["workspace.listFolders"]({ projectId: first.projectId })).folders,
+    ).toContainEqual(expect.objectContaining({ path: first.workspaceRoot, inUse: true }));
     const detached = yield* move({ threadId, target: { type: "scratch" } });
     expect(detached.projectId).toEqual(projectId);
     expect(yield* move({ threadId, target: { type: "scratch" } })).toEqual(detached);
@@ -1370,6 +1408,58 @@ function verifyCheckpoints(client: WsRpcProtocolClient, home: string) {
       commandId: CommandId.make("untrack-checkpoint"),
       untrackFolders: [sibling],
     });
+
+    const promote = {
+      type: "project.update",
+      commandId: CommandId.make("use-backend"),
+      projectId,
+      expectedWorkspaceRoot: NodeFS.realpathSync(cwd),
+      workspaceRoot: sibling,
+    } as const;
+    yield* client["projects.mutate"]({
+      type: "project.update",
+      projectId,
+      commandId: CommandId.make("track-backend"),
+      trackFolders: [{ path: sibling, name: "Backend" }],
+    });
+    const switched = yield* client["projects.mutate"](promote);
+    expect(switched.workspaceRoot).toBe(NodeFS.realpathSync(sibling));
+    expect(switched.trackedFolders?.map((f) => f.path)).toEqual([NodeFS.realpathSync(cwd)]);
+    expect(yield* client["projects.mutate"](promote)).toEqual(switched);
+    expect((yield* client["workspace.listFolders"]({ projectId })).folders).toContainEqual(
+      expect.objectContaining({ path: NodeFS.realpathSync(cwd), inUse: true }),
+    );
+    expect(
+      (yield* client["orchestration.getThreadProjection"]({ threadId })).thread.worktreePath,
+    ).toBe(NodeFS.realpathSync(cwd));
+    expect(
+      yield* Effect.isFailure(
+        client["projects.mutate"]({
+          ...promote,
+          workspaceRoot: cwd,
+          commandId: CommandId.make("stale-root"),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      yield* Effect.isFailure(
+        client["projects.mutate"]({
+          type: "project.update",
+          projectId,
+          commandId: CommandId.make("remove-live-root"),
+          untrackFolders: [NodeFS.realpathSync(cwd)],
+        }),
+      ),
+    ).toBe(true);
+    yield* client["projects.mutate"]({
+      ...promote,
+      workspaceRoot: cwd,
+      expectedWorkspaceRoot: switched.workspaceRoot,
+      commandId: CommandId.make("restore-root"),
+    });
+    expect(
+      (yield* client["orchestration.getThreadProjection"]({ threadId })).thread.worktreePath,
+    ).toBeNull();
 
     const isolated = ThreadId.make("checkpoint-wt");
     const launched = yield* client["orchestration.launchThread"]({
@@ -3756,7 +3846,8 @@ function verifyProvider(
         workspaceStrategy: { type: "root" },
         initialMessage: {
           messageId: MessageId.make("first-" + key),
-          text: key === "steering" || key === "permissions" ? "wait-for-steering" : "첫 메시지",
+          text:
+            key.startsWith("steering") || key === "permissions" ? "wait-for-steering" : "첫 메시지",
           attachments: [],
         },
       });
@@ -4041,6 +4132,73 @@ function verifyProvider(
       _tag: "OrchestrationV2ForceStopThreadError",
       reason: "superseded",
     });
+    const verifySteering = (instance: ProviderInstanceId, model: string, fromQueue: boolean) =>
+      Effect.gen(function* () {
+        const key = "steering-" + instance;
+        const { threadId } = yield* launch(model, instance, key);
+        yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
+          Stream.filter((item) =>
+            item.kind === "snapshot"
+              ? item.projection.messages.some((message) => message.text === "before")
+              : item.kind === "event" &&
+                item.event.type === "message.updated" &&
+                item.event.payload.text === "before",
+          ),
+          Stream.runHead,
+        );
+        const read = () => client["orchestration.getThreadProjection"]({ threadId });
+        const active = yield* read();
+        const targetRunId = active.runs[0]!.id;
+        expect(
+          threadCanSteer(active, {
+            activeRunId: targetRunId,
+            compactionRunning: false,
+            compactCommandIsActive: false,
+          }),
+        ).toBe(true);
+        expect(threadSteersWithImages(active)).toBe(true);
+        expect(deriveThreadQueueWorkflowState(active).canPromoteToSteer).toBe(true);
+        const messageId = MessageId.make(key);
+        const { attachments } = yield* client["assets.persistChatAttachments"]({
+          threadId,
+          messageId,
+          attachments: [pixelPng],
+        });
+        yield* dispatch({
+          ...followUp,
+          threadId,
+          messageId,
+          commandId: CommandId.make(key),
+          text: "redirect",
+          attachments,
+          dispatchMode: fromQueue
+            ? { type: "queue_after_active" }
+            : { type: "steer_active", targetRunId },
+        });
+        if (fromQueue)
+          yield* dispatch({
+            threadId,
+            type: "queued-message.promote-to-steer",
+            commandId: CommandId.make("promote-" + key),
+            queuedRunId: (yield* read()).runs.at(-1)!.id,
+            targetRunId,
+          });
+        yield* waitForTurn(threadId, 1);
+        const view = yield* read();
+        expect(view.messages.map((m) => m.text)).toEqual([
+          "wait-for-steering",
+          "before",
+          "redirect",
+          "after",
+        ]);
+        expect(
+          view.turnItems.find((i) => i.type === "user_message" && i.text === "redirect"),
+        ).toMatchObject({
+          runId: targetRunId,
+          inputIntent: "steer",
+        });
+        expect(view.runs.map((r) => r.status)).toEqual(["completed", "cancelled"]);
+      });
     if (discover) {
       const second = ProviderInstanceId.make("secondAgent");
       expect(yield* Effect.isFailure(launch("unavailable", second, "bad-second"))).toBe(true);
@@ -4064,6 +4222,7 @@ function verifyProvider(
           options: [{ id: "low" }, { id: "high" }],
         },
       ]);
+      yield* verifySteering(second, "multi-turn", false);
       const other = yield* launch("multi-turn", second, "other-agent", {
         id: "depth",
         value: "high",
@@ -5390,6 +5549,16 @@ readline.createInterface({input:process.stdin}).on("line",(line)=>{
     ]}:{};
     reply({type:"control_response",response:{request_id:frame.request_id,subtype:"success",response}});
   }
+  if(frame.type==="user"&&frame.message.content.some(block=>block.text==="wait-for-steering")){
+    return reply({type:"assistant",message:{content:[{type:"text",text:"before"}]}});
+  }
+  if(frame.type==="user"&&frame.message.content[0]?.text?.startsWith("redirect")){
+    if(!frame.uuid || !process.argv.includes("--replay-user-messages") || frame.message.content[1]?.source?.media_type!=="image/png")throw Error("Invalid redirect");
+    reply({type:"user",session_id:frame.session_id,isReplay:true,uuid:"unrelated"});
+    reply({type:"result",subtype:"success",result:"before"});
+    reply({...frame,isReplay:true});
+    return reply({type:"result",subtype:"success",result:"after"});
+  }
   if(frame.type==="user")reply({type:"system",subtype:"task_started",task_id:"child",task_type:"local_agent",description:"fixture"});
   if(frame.request?.subtype==="stop_task" && frame.request.task_id==="child"){
     reply({type:"system",subtype:"task_notification",task_id:"child",status:"stopped"});
@@ -5438,6 +5607,7 @@ readline.createInterface({input:process.stdin}).on("line",(line)=>{
             options: [{ id: "default" }, { id: "low" }, { id: "high" }],
           },
         ]);
+        yield* verifySteering(claude, "custom-opus", true);
         const created = yield* launch("custom-opus", claude, "managed-claude");
         const task = yield* client["orchestration.subscribeThread"]({
           threadId: created.threadId,
@@ -6321,8 +6491,8 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
                 : gitMode
                   ? 17
                   : 26 +
-                    (discover ? 22 : 0) +
-                    (discover && supportsPty ? 29 : 0) +
+                    (discover ? 24 : 0) +
+                    (discover && supportsPty ? 32 : 0) +
                     (supportsGit ? 1 : 0),
           );
           expect(
