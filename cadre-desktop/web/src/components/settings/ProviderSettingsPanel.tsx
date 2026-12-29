@@ -1,3 +1,4 @@
+import { isSupportedProvider } from "@t3tools/client-runtime/provider-clients";
 import { useServerConfigs } from "../../state/entities";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
@@ -645,14 +646,7 @@ export function EnvironmentProviderSettings({
     },
   );
 
-  const visibleProviderSettings = PROVIDER_SETTINGS.filter(
-    (providerSettings) =>
-      providerSettings.provider !== "cursor" ||
-      serverProviders.some(
-        (provider) =>
-          provider.instanceId === defaultInstanceIdForDriver(ProviderDriverKind.make("cursor")),
-      ),
-  );
+  const visibleProviderSettings = PROVIDER_SETTINGS;
   const resolvedBackgroundActivity = resolveServerBackgroundActivitySettings(settings);
   const providerHealthPreset = getBackgroundActivityPresetSettings(
     resolvedBackgroundActivity.profile,
@@ -754,6 +748,7 @@ export function EnvironmentProviderSettings({
     Array<[ProviderInstanceId, ProviderInstanceConfig]>
   >();
   for (const [rawId, instance] of Object.entries(settings.providerInstances ?? {})) {
+    if (!isSupportedProvider(instance)) continue;
     const driver = instance.driver;
     const list = instancesByDriver.get(driver) ?? [];
     list.push([rawId as ProviderInstanceId, instance]);
@@ -783,6 +778,7 @@ export function EnvironmentProviderSettings({
           serverProviders.some((provider) => provider.instanceId === defaultInstanceId)));
     if (
       hasDefaultSlot &&
+      (!explicitInstance || isSupportedProvider(explicitInstance)) &&
       !slotTakenByOtherDriver &&
       (driver === "codex" ||
         driver === "claudeAgent" ||
@@ -1459,14 +1455,6 @@ function ProviderInstanceRow({
             instanceId={instanceId}
             provider={liveProvider}
             readOnly={readOnly}
-          />
-        ) : mode === "editor" &&
-          !readOnly &&
-          driver === "cursor" &&
-          liveProvider?.setup?.canAuthenticate === false ? (
-          <SettingsRow
-            title={gt`Grok Build account`}
-            description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
           />
         ) : null
       }

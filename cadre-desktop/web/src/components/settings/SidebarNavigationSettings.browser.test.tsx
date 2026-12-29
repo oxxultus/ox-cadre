@@ -22,17 +22,17 @@ describe("SidebarNavigationSettings", () => {
     await page.viewport(900, 600);
     await using screen = await render(<SidebarNavigationSettings />);
 
-    const trigger = screen.getByRole("button", { name: "Navigation entries: 3 of 3 on" });
+    const trigger = screen.getByRole("button", { name: "Navigation entries: 2 of 2 on" });
     await expect.element(trigger).toBeVisible();
     await userEvent.click(trigger);
 
-    const issuesItem = page.getByRole("menuitemcheckbox", { name: "Issues" });
+    const issuesItem = page.getByRole("menuitemcheckbox", { name: "Issues & PRs" });
     await expect.element(issuesItem).toHaveAttribute("aria-checked", "true");
     await userEvent.click(issuesItem);
     await expect.element(issuesItem).toHaveAttribute("aria-checked", "false");
 
     await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 2 of 3 on" }))
+      .element(screen.getByRole("button", { name: "Navigation entries: 1 of 2 on" }))
       .toBeVisible();
 
     await userEvent.keyboard("{Escape}");
@@ -41,7 +41,7 @@ describe("SidebarNavigationSettings", () => {
     await userEvent.click(resetButton);
 
     await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 3 of 3 on" }))
+      .element(screen.getByRole("button", { name: "Navigation entries: 2 of 2 on" }))
       .toBeVisible();
     await expect.element(resetButton).not.toBeInTheDocument();
   });

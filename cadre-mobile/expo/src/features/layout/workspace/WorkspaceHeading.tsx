@@ -10,7 +10,7 @@ export function WorkspaceHeading({ tab }: { readonly tab: WorkspaceSearchTab }) 
     threads: gt({ context: "navigation tab, list of chat threads" })`Chats`,
     pullRequests: gt`Pull requests`,
     issues: gt`Issues`,
-    workflows: gt({ context: "navigation tab, durable workflow runs" })`Workflows`,
+    agents: gt`Agents`,
     usage: gt({ context: "screen title" })`Usage`,
     settings: gt`Settings`,
   };

@@ -3,6 +3,7 @@ import * as NodeVM from "node:vm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  createGuestDrag,
   routeKeysToFrame,
   routeMouseToFrame,
   sendPageCommand,
@@ -36,6 +37,56 @@ const makeGuest = ({ focused }: { readonly focused: boolean }) => {
 };
 
 describe("preview guest input", () => {
+  it("delivers a late webview drag once, only to its original controller and page", async () => {
+    const webContents = {} as Electron.WebContents;
+    const drops: unknown[] = [];
+    let intercept = false;
+    let pending = false;
+    const items = [{ mimeType: "application/x-project", data: "Notes" }];
+    const debuggee = {
+      async sendCommand(method: string, params: Record<string, unknown>) {
+        if (method === "Input.setInterceptDrags") intercept = params["enabled"] === true;
+        if (method === "Input.dispatchMouseEvent" && params["type"] === "mouseMoved") {
+          if (!intercept) throw new Error("Unsafe implicit webview drag");
+          pending = true;
+        }
+        if (method === "Runtime.evaluate" && pending) {
+          pending = false;
+          // Electron reports the root frame as an empty session id.
+          drag.intercept(
+            { data: { items, dragOperationsMask: 16, files: ["not-a-page-item"] } },
+            "",
+          );
+        }
+        if (method === "Input.dispatchDragEvent" && params["type"] === "drop")
+          drops.push(params["data"]);
+        return {};
+      },
+    } as unknown as Electron.Debugger;
+    const drag = createGuestDrag(debuggee);
+    const send = (type: string, owner = "agent", navigation = 1) =>
+      sendPageCommand(
+        webContents,
+        debuggee,
+        "Input.dispatchMouseEvent",
+        { type, x: 10, y: 35, button: "left", buttons: type === "mouseMoved" ? 1 : 0 },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { drag, owner, navigation, check: () => {} },
+      );
+    await send("mouseMoved");
+    await send("mouseReleased", "viewer");
+    await send("mouseMoved");
+    await send("mouseReleased", "agent", 2);
+    expect(drops).toEqual([]);
+    await send("mouseMoved");
+    expect(intercept).toBe(false);
+    await send("mouseReleased");
+    await send("mouseReleased");
+    expect(drops).toEqual([{ items, dragOperationsMask: 16 }]);
+  });
   it("types into an unfocused guest's own page, not the app's focused field", async () => {
     const guest = makeGuest({ focused: false });
     await guest.send("Input.insertText", { text: "pairing-code" });

@@ -1,3 +1,4 @@
+import type { ProjectSectionEditorParams } from "@t3tools/client-runtime/state/home-project-scopes";
 import type { ScheduledTaskTemplate } from "@t3tools/client-runtime/scheduled-task-templates";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
@@ -262,6 +263,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly mode: "directory" | "project-directory";
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ProjectSectionEdit: ProjectSectionEditorParams;
   ThreadGroupEdit: ThreadGroup;
   ThreadArrangement: undefined;
   /** cadre-mobile/expo's composer `/usage`: the limits behind the thread's current provider. */
@@ -292,26 +294,11 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly kind: "labels" | "assignee";
     readonly scopes: ReadonlyArray<IssueCandidatesTarget>;
   };
-  /** Standalone Workflows runs list across connected environments. */
-  Workflows: undefined;
   WebMiniApp: {
     readonly environmentId: EnvironmentId;
     readonly id: string;
     readonly title: string;
     readonly composerId?: string;
-  };
-  /** apps/mobile's WorkflowRun: one workflow run; `title` names it until the run loads. */
-  WorkflowRun: {
-    readonly environmentId: EnvironmentId;
-    readonly runId: string;
-    readonly title: string;
-  };
-  /** apps/mobile's WorkflowStep sheet: one step of a run, named by `title`. */
-  WorkflowStep: {
-    readonly environmentId: EnvironmentId;
-    readonly runId: string;
-    readonly step: string;
-    readonly title: string;
   };
   /** Picks a label or author for the PR list by searching the hosts its environments reach. */
   PullRequestFilterSearch: {
@@ -380,7 +367,6 @@ export type SettingsRoutes = {
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
   OverflowPullRequests: undefined;
-  OverflowIssues: undefined;
   OverflowUsage: undefined;
 };
 
@@ -398,13 +384,11 @@ export type UsageRoutes = {
 export type TabStackRoutes = {
   Chats: undefined;
   PullRequestList: undefined;
-  IssueList: undefined;
 } & DetailRoutes;
 
 export type TabRoutes = {
   Chats: undefined;
   PullRequests: undefined;
-  IssuesTab: undefined;
   UsageTab: undefined;
   SettingsTab: undefined;
 };

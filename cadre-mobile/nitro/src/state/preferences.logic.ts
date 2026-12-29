@@ -1,3 +1,4 @@
+import { isProjectSections, ProjectSections } from "@t3tools/client-runtime/state/project-sections";
 import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
@@ -280,6 +281,7 @@ const Preferences = Schema.Struct({
   threadRowLayoutSetAt: Schema.String,
   connectionTracesEnabled: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
+  projectSections: ProjectSections,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
   /** Thread groups collapsed or expanded away from how their section starts. */
   threadListToggledGroups: Schema.Array(Schema.String),
@@ -287,8 +289,6 @@ const Preferences = Schema.Struct({
   threadListSettledShelfExpanded: Schema.Boolean,
   /** Accounts that chose "Don't show this again" on the post-sign-in Cadre Connect sheet. */
   connectOnboardingOptOutAccounts: Schema.Array(Schema.String),
-  /** The chosen question kind filter on the Workflows Needs-you tab. */
-  workflowQuestionKind: Schema.NullOr(Schema.String),
   agentTabOrders: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
@@ -347,12 +347,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadRowLayoutSetAt: "",
   connectionTracesEnabled: true,
   threadListWorkingShelfExpanded: false,
+  projectSections: [],
   threadListCollapsedProjectFolders: [],
   threadListToggledGroups: [],
   threadListSnoozedShelfExpanded: false,
   threadListSettledShelfExpanded: false,
   connectOnboardingOptOutAccounts: [],
-  workflowQuestionKind: null,
   agentTabOrders: {},
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
@@ -539,6 +539,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.threadListWorkingShelfExpanded,
       DEFAULT_PREFERENCES.threadListWorkingShelfExpanded,
     ),
+    projectSections: isProjectSections(record.projectSections) ? record.projectSections : [],
     threadListCollapsedProjectFolders: decodeUniqueKeys(
       record.threadListCollapsedProjectFolders,
       DEFAULT_PREFERENCES.threadListCollapsedProjectFolders,
@@ -560,8 +561,6 @@ export function decodePreferences(raw: string | undefined): Preferences {
       DEFAULT_PREFERENCES.connectOnboardingOptOutAccounts,
     ),
     agentTabOrders: fieldOr(Preferences.fields.agentTabOrders, record.agentTabOrders, {}),
-    workflowQuestionKind:
-      typeof record.workflowQuestionKind === "string" ? record.workflowQuestionKind : null,
     hostPressureDismissals:
       Array.isArray(record.hostPressureDismissals) && record.hostPressureDismissals.length > 0
         ? record.hostPressureDismissals.filter(cachedSchemaIs(HostPressureDismissal))

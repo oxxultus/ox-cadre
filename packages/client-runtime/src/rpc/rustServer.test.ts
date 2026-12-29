@@ -9,7 +9,6 @@ import * as NodeReadline from "node:readline";
 import * as NodeSqlite from "node:sqlite";
 import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-  applyWorkflowRunsUpdate,
   AuthStandardClientScopes,
   AuthAccessTokenType,
   CommandId,
@@ -398,7 +397,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",async 
       const names=new Set(tools.map(t=>t.name));
       if(names.size!==tools.length || names.has("t3_workflow") || !["t3_thread_launch","t3_thread_transfer","t3_project_read","schedule_task","pull_request_merge","device_open","t3_widget_set","t3_theme_set"].every(name=>names.has(name)))throw Error("Invalid Cadre tool catalog");
       const call=(name,args)=>mcp("tools/call",{name,arguments:args});
-      if(!names.has("cadre_workflow")||!(await call("cadre_workflow",{action:"start",name:"check",requestId:"test"})).isError)throw Error("Unexpected workflow grant");
+      if(names.has("cadre_workflow"))throw Error("Workflow tool still exposed");
       if(!(await call("t3_thread_configure",{})).structuredContent?.modelSelection)throw Error("Missing thread");
       if(!(await call("t3_mcp_server_update",{name:"denied",server:null})).isError)throw Error("Unexpected server grant");
       if(!(await call("delegate_task",{task:"child",mode:"async"})).structuredContent?.taskId)throw Error("Delegation failed");
@@ -736,53 +735,37 @@ function verifyManagedProjects(client: WsRpcProtocolClient, home: string, withAu
   });
 }
 
-function verifyWorkflows(client: WsRpcProtocolClient, httpBaseUrl: string, home: string) {
+function verifyAgentChats(client: WsRpcProtocolClient, home: string) {
   return Effect.gen(function* () {
-    const name = "triage";
-    const agent = {
-      kind: "agent",
-      prompt: "test",
-      modelSelection: { instanceId: "devReplay", model: "multi-turn" },
-      after: [],
-    };
-    const steps = [
-      { ...agent, id: "a", name: "Review" },
-      { ...agent, id: "b", name: "Checks" },
-      {
-        id: "c",
-        name: "Gate",
-        kind: "ask",
-        after: ["a", "b"],
-        prompt: "Ship?",
-        choices: ["yes", "no"],
-      },
-      {
-        id: "d",
-        name: "Release",
-        kind: "step",
-        after: ["c"],
-        when: { step: "c", equals: "yes" },
-        prompt: "Approved",
-      },
-      {
-        id: "e",
-        name: "Stop",
-        kind: "step",
-        after: ["c"],
-        when: { step: "c", equals: "no" },
-        prompt: "Stopped",
-      },
-    ];
-    const flow = { title: "Triage", projectId: "new-local", trigger: { type: "manual" }, steps };
-    const save = (source: unknown) =>
-      client["workflows.saveDefinition"]({ name, source: JSON.stringify(source) });
+    const name = "cadre-agent-cc6c109e-2159-400c-9d96-899190750980";
+    const source = JSON.stringify({
+      title: "Review",
+      projectId: "new-local",
+      steps: [
+        {
+          kind: "agent",
+          id: name,
+          name: "Review",
+          prompt: "test",
+          modelSelection: { instanceId: "devReplay", model: "multi-turn" },
+          after: [],
+        },
+      ],
+    });
+    expect((yield* client["workflows.saveDefinition"]({ name: "triage", source })).changed).toBe(
+      false,
+    );
     expect(
-      (yield* save({ ...flow, steps: [{ ...agent, id: "a", name: "Loop", after: ["a"] }] }))
-        .changed,
-    ).toBe(false);
-    expect(yield* save(flow)).toEqual({ changed: true, problems: [] });
-    expect((yield* client["workflows.getDefinition"]({})).files[0]?.name).toBe(name);
-    const start = () => client["workflows.start"]({ name, requestId: "manual-id" });
+      yield* Effect.isFailure(client["workflows.start"]({ name: "triage", requestId: "legacy" })),
+    ).toBe(true);
+    expect((yield* client["workflows.saveDefinition"]({ name, source })).changed).toBe(true);
+    const revision = (yield* client["workflows.getDefinition"]({})).revision;
+    const start = () =>
+      client["workflows.start"]({
+        name,
+        requestId: "message",
+        input: { version: revision, message: "hello" },
+      });
     const { runId } = yield* start();
     expect(yield* start()).toEqual({ runId });
     const wait = (id: string) =>
@@ -793,72 +776,12 @@ function verifyWorkflows(client: WsRpcProtocolClient, httpBaseUrl: string, home:
         Stream.runHead,
         Effect.andThen(client["workflows.get"]({ runId: id })),
       );
-    const gate = yield* wait(runId);
-    expect(gate.steps.map((s) => [s.name, s.status, s.detail])).toEqual([
-      ["Review", "completed", null],
-      ["Checks", "completed", null],
-      ["Gate", "running", null],
-    ]);
-    expect(gate.steps[0]?.threadId).toBeTruthy();
-    expect(gate.steps[1]?.threadId).not.toBe(gate.steps[0]?.threadId);
-    expect(gate.questions?.[0]?.name).toBe("Gate");
-    const count = Option.getOrThrow(yield* Stream.runHead(client["workflows.counts"]({})));
-    expect(count.needsYou).toBe(1);
-    const answer = (choice: string) => client["workflows.answer"]({ runId, name: "Gate", choice });
-    expect(yield* Effect.isFailure(answer("unknown"))).toBe(true);
-    const [initial, ...updates] = yield* client["workflows.subscribe"]({ changes: true }).pipe(
-      Stream.tap((frame) =>
-        frame.questions.some((q) => q.runId === runId) ? answer("yes") : Effect.void,
-      ),
-      Stream.takeUntil((frame) =>
-        frame.runs.some((r) => r.runId === runId && r.status === "completed"),
-      ),
-      Stream.runCollect,
-    );
-    expect(initial).not.toHaveProperty("_tag");
-    expect(updates[0]).toMatchObject({
-      _tag: "changed",
-      runs: [{ runId }],
-      closed: [{ runId, name: "Gate" }],
-    });
-    const fresh = Option.getOrThrow(yield* Stream.runHead(client["workflows.subscribe"]({})));
-    expect(
-      updates.reduce(applyWorkflowRunsUpdate, applyWorkflowRunsUpdate(undefined, initial!)),
-    ).toEqual(fresh);
-    expect(yield* Effect.isFailure(answer("no"))).toBe(true);
-    const done = yield* wait(runId);
-    expect(done.run.status).toBe("completed");
-    expect(done.steps.map((s) => s.name)).toEqual(["Review", "Checks", "Gate", "Release"]);
-    expect(
-      (yield* save({
-        ...flow,
-        trigger: { type: "issues" },
-        steps: [{ id: "a", kind: "sleep", seconds: 600, name: "Wait" }],
-      })).changed,
-    ).toBe(true);
-    const old = yield* client["workflows.hook"]({ name });
-    const rotated = yield* client["workflows.hook"]({ name, rotate: true });
-    const http = yield* HttpClient.HttpClient;
-    const url = "https://github.com/owner/repo/issues/51";
-    const post = (path: string) =>
-      http.post(httpBaseUrl + path, {
-        body: HttpBody.text(
-          JSON.stringify({ issue: { html_url: url, title: "issue" }, action: "opened" }),
-          "application/json",
-        ),
-        headers: { "x-github-delivery": "unique", "x-github-event": "issues" },
-      });
-    expect((yield* post(old.path)).status).toBe(404);
-    expect((yield* post(rotated.path)).status).toBe(202);
-    expect((yield* post(rotated.path)).status).toBe(202);
-    const related = yield* client["workflows.about"]({ subject: url });
-    expect(related.runs).toHaveLength(1);
-    const liveId = related.runs[0]!.runId;
-    expect((yield* wait(liveId)).run.status).toBe("waiting");
-    yield* client["workflows.cancel"]({ runId: liveId });
-    expect((yield* client["workflows.get"]({ runId: liveId })).run.status).toBe("cancelled");
-    expect((yield* client["workflows.deleteDefinition"]({ name })).changed).toBe(true);
-    expect((yield* client["workflows.get"]({ runId })).run.status).toBe("completed");
+    const reply = yield* wait(runId);
+    expect(reply.agentMessage).toBe("hello");
+    expect(reply.steps[0]?.threadId).toBeNull();
+    expect(reply.steps[0]?.status).toBe("completed");
+    const snapshot = Option.getOrThrow(yield* Stream.runHead(client["workflows.subscribe"]({})));
+    expect(snapshot).toMatchObject({ runs: [{ runId, workflow: name }], workflows: [{ name }] });
 
     expect(
       yield* Effect.isFailure(
@@ -878,19 +801,6 @@ function verifyWorkflows(client: WsRpcProtocolClient, httpBaseUrl: string, home:
         scriptPath,
       }),
     ).toEqual({ scriptPath, contents: "// test", truncated: false });
-    const invalid = {
-      ...agent,
-      modelSelection: { instanceId: "missing", model: "no-such-agent" },
-      retries: 1,
-      id: "a",
-      name: "Retry",
-    };
-    expect((yield* save({ ...flow, steps: [invalid] })).changed).toBe(true);
-    const failed = (yield* client["workflows.start"]({ name, requestId: "fail" })).runId;
-    expect((yield* wait(failed)).steps[0]).toMatchObject({ status: "failed", attempts: 2 });
-    yield* client["workflows.resume"]({ runId: failed });
-    expect((yield* wait(failed)).steps[0]).toMatchObject({ status: "failed", attempts: 3 });
-    yield* client["workflows.cancel"]({ runId: failed });
   });
 }
 
@@ -4511,22 +4421,6 @@ function verifyProvider(
           runtimeMode: "full-access",
         });
         expect((yield* switchedThread()).messages.at(-1)?.text).toBe("full-access confirmed");
-        expect(
-          (yield* client["server.refreshProviders"]({ ...account, limitsOnly: true })).providers[0]
-            ?.usageLimits,
-        ).toMatchObject({
-          windows: [
-            { kind: "session", usedPercent: 46 },
-            { kind: "weekly", usedPercent: 72 },
-            { id: "individual", usedPercent: 34 },
-          ],
-          resetCredits: { availableCount: 1 },
-        });
-        const redeem = (creditId: string) =>
-          client["provider.consumeResetCredit"]({ ...account, creditId });
-        expect(yield* Effect.isFailure(redeem("credit-test"))).toBe(true);
-        expect(yield* Effect.isFailure(redeem("different"))).toBe(true);
-        expect(yield* redeem("credit-test")).toEqual({ outcome: "alreadyRedeemed" });
         const steering = yield* launch(
           "fixture",
           instanceId,
@@ -4732,6 +4626,39 @@ function verifyProvider(
         expect(
           (yield* client["orchestration.getThreadProjection"](liveThread)).messages.at(-1)?.text,
         ).toBe("supervised confirmed");
+        const refreshed = yield* client.subscribeServerConfig({}).pipe(
+          Stream.map((event) =>
+            event.type === "snapshot"
+              ? event.config.providers
+              : event.type === "providerStatuses"
+                ? event.payload.providers
+                : [],
+          ),
+          Stream.map(
+            (providers) => providers.find((p) => p.instanceId === instanceId)?.usageLimits,
+          ),
+          Stream.filter(
+            (limits) => !!limits && limits.checkedAt !== catalog?.usageLimits?.checkedAt,
+          ),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(refreshed)?.windows[0]?.usedPercent).toBe(46);
+        expect(
+          (yield* client["server.refreshProviders"]({ ...account, limitsOnly: true })).providers[0]
+            ?.usageLimits,
+        ).toMatchObject({
+          windows: [
+            { kind: "session", usedPercent: 46 },
+            { kind: "weekly", usedPercent: 72 },
+            { id: "individual", usedPercent: 34 },
+          ],
+          resetCredits: { availableCount: 1 },
+        });
+        const redeem = (creditId: string) =>
+          client["provider.consumeResetCredit"]({ ...account, creditId });
+        expect(yield* Effect.isFailure(redeem("credit-test"))).toBe(true);
+        expect(yield* Effect.isFailure(redeem("different"))).toBe(true);
+        expect(yield* redeem("credit-test")).toEqual({ outcome: "alreadyRedeemed" });
         const native = yield* launch(
           "fixture",
           instanceId,
@@ -5277,8 +5204,9 @@ function verifyProvider(
         enabled: true,
         environment: [{ name: "CADRE_FIXTURE", value: "from-provider", sensitive: false }],
         config: {
-          commandPath: HostProcess.ExecutablePath.defaultValue(),
-          commandArgs: ["-e", reasoningAgent],
+          source: "local",
+          commandPath: NodePath.join(home, supportsPty ? "agy" : "agy.exe"),
+          commandArgs: supportsPty ? ["acp"] : ["-e", reasoningAgent],
         },
       };
       const create = { operation: "create", instanceId: dynamicId, instance } as const;
@@ -5289,7 +5217,10 @@ function verifyProvider(
             patch: {},
             providerInstanceMutation: {
               ...create,
-              instance: { ...instance, config: { commandPath: "relative" } },
+              instance: {
+                ...instance,
+                config: { commandPath: HostProcess.ExecutablePath.defaultValue() },
+              },
             },
           }),
         ),
@@ -5585,6 +5516,18 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
         seedSnapshot(file);
         const agents = NodePath.join(home.path, "agents.json");
         const nativeCli = NodePath.join(home.path, "codex.cjs");
+        const acpCli = NodePath.join(home.path, supportsPty ? "agy" : "agy.exe");
+        if (discover) {
+          if (supportsPty) {
+            NodeFS.writeFileSync(
+              acpCli,
+              `#!${HostProcess.ExecutablePath.defaultValue()}\n${reasoningAgent}`,
+              { mode: 0o700 },
+            );
+          } else {
+            NodeFS.copyFileSync(HostProcess.ExecutablePath.defaultValue(), acpCli);
+          }
+        }
         if (discover && supportsPty)
           NodeFS.writeFileSync(
             nativeCli,
@@ -5596,9 +5539,9 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
             agents,
             JSON.stringify([
               {
-                command: HostProcess.ExecutablePath.defaultValue(),
+                command: acpCli,
                 instanceId: "secondAgent",
-                args: ["-e", reasoningAgent],
+                args: supportsPty ? ["acp"] : ["-e", reasoningAgent],
                 models: ["multi-turn"],
                 auth: true,
                 manageSessions: true,
@@ -5893,7 +5836,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
               if (mode === "queue") {
                 yield* verifyQueue(client, home.path);
                 yield* verifySchedules(client, httpBaseUrl);
-                yield* verifyWorkflows(client, httpBaseUrl, home.path);
+                yield* verifyAgentChats(client, home.path);
                 return url;
               }
               if (checkpoint) {
@@ -6319,7 +6262,7 @@ for (const mode of ["readonly", "manual", "discovery", "git", "checkpoint", "que
             saved.prepare("SELECT count(*) AS n FROM orchestration_v2_command_receipts").get()?.n,
           ).toBe(
             mode === "queue"
-              ? 23
+              ? 21
               : checkpoint
                 ? 7
                 : gitMode

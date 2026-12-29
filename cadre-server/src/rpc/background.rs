@@ -52,7 +52,6 @@ impl Service {
             | "workflows.subscribe"
             | "workflows.counts"
             | "workflows.get"
-            | "workflows.about"
             | "workflows.webApps"
             | "workflows.changeWebApp"
             | "workflows.getDefinition"
@@ -61,8 +60,7 @@ impl Service {
             | "workflows.answer"
             | "workflows.resume"
             | "workflows.cancel"
-            | "workflows.start"
-            | "workflows.hook" => Self::Workflows,
+            | "workflows.start" => Self::Workflows,
             "extensions.manage" => Self::Extensions,
             "orchestration.subscribeCommandOutput" => Self::Output,
             "server.updateServer" | "server.commitDesktopUpdate" => Self::Update,
@@ -142,7 +140,7 @@ impl Service {
                 .await
                 .map(|v| (v, None)),
             Self::Widgets => crate::widgets::call(app, access, tag, payload).await,
-            Self::Workflows => crate::workflows::call(app, access, current, tag, payload).await,
+            Self::Workflows => crate::workflows::call(app, access, tag, payload).await,
             Self::Scheduled => crate::scheduled::call(app, access, tag, payload).await,
             Self::Search => crate::search::call(&app, tag, payload)
                 .await

@@ -1,8 +1,10 @@
+import type { ProjectSections } from "@t3tools/client-runtime/state/project-sections";
 import { foldSearchText } from "@t3tools/shared/path";
 import {
   buildBoringProjectFolderScopes,
   resolveProjectFolderNewThreadProject,
   toProjectFolderGroups,
+  UNASSIGNED_SECTION,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
 import type {
@@ -432,10 +434,12 @@ export function useThreadListProjectFolders(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly filterScope: HomeProjectScope | null;
   readonly collapsedKeys: ReadonlySet<string>;
+  readonly sections: ProjectSections;
   readonly selectedThreadKey: string | null;
 }) {
   const { enabled, projectScopes, threads, filterScope, collapsedKeys, selectedThreadKey } = input;
   const [showAllKeys, setShowAllKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const { sections } = input;
   const scopeByKey = useMemo(() => {
     if (!enabled) return EMPTY_PROJECT_SCOPES;
     const scopes = filterScope !== null ? [filterScope] : projectScopes;
@@ -445,11 +449,16 @@ export function useThreadListProjectFolders(input: {
     if (!enabled) return null;
     const scopes = buildBoringProjectFolderScopes({ projectScopes, threads, filterScope });
     return {
-      groups: toProjectFolderGroups(scopes, filterScope !== null),
+      groups: toProjectFolderGroups(
+        scopes,
+        filterScope !== null,
+        sections,
+        collapsedKeys.has(UNASSIGNED_SECTION),
+      ),
       collapsedKeys,
       showAllKeys,
     };
-  }, [enabled, projectScopes, threads, filterScope, collapsedKeys, showAllKeys]);
+  }, [enabled, projectScopes, threads, filterScope, collapsedKeys, showAllKeys, sections]);
   const selectedThread =
     selectedThreadKey === null
       ? undefined

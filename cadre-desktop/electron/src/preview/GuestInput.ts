@@ -405,6 +405,107 @@ const locateFrame = async (
   return sessionId === undefined ? null : { params: { ...params, x, y }, sessionId };
 };
 
+// Chromium's implicit DragTargetDrop can trap in the main process for a
+// webview. Intercept only synthetic held moves, never an entire user session.
+type DragContext = {
+  readonly owner: string | undefined;
+  readonly navigation: number;
+  readonly sessionId: string | undefined;
+};
+type DragData = { readonly items: readonly unknown[]; readonly dragOperationsMask: number };
+type DragCapture = { readonly sessionId: string | undefined; data?: DragData };
+
+export function createGuestDrag(debuggee: Electron.Debugger) {
+  let capture: DragCapture | undefined;
+  let active: (DragContext & { data: DragData }) | undefined;
+  return {
+    intercept(params: unknown, sessionId: string | undefined) {
+      if (!capture || (sessionId ?? "") !== (capture.sessionId ?? "")) return false;
+      const data = (params as { data?: DragData } | null)?.data;
+      if (data) capture.data = { items: data.items, dragOperationsMask: data.dragOperationsMask };
+      return true;
+    },
+    reset(owner?: string) {
+      if (owner === undefined || owner === active?.owner) active = undefined;
+    },
+    async send(
+      context: DragContext,
+      params: Record<string, unknown>,
+      dispatch: () => Promise<unknown>,
+      check: () => void,
+    ) {
+      const type = params["type"];
+      const held =
+        type === "mouseMoved" &&
+        (typeof params["buttons"] === "number"
+          ? (params["buttons"] & 1) !== 0
+          : params["button"] === "left");
+      const release = type === "mouseReleased";
+      if (type === "mouseMoved" && !held) active = undefined;
+      if (!held && !(release && active)) return dispatch();
+      const { sessionId, owner, navigation } = context;
+      const send = (method: string, body: Record<string, unknown>) =>
+        debuggee.sendCommand(method, body, sessionId);
+      const drag = (kind: string, data: DragData) => {
+        check();
+        return send("Input.dispatchDragEvent", {
+          type: kind,
+          x: params["x"],
+          y: params["y"],
+          modifiers: params["modifiers"],
+          data,
+        });
+      };
+      if (
+        active &&
+        (active.owner !== owner ||
+          active.navigation !== navigation ||
+          active.sessionId !== sessionId)
+      ) {
+        active = undefined;
+        if (release) return dispatch();
+      }
+      if (active) {
+        const data = active.data;
+        if (!release) return drag("dragOver", data);
+        active = undefined;
+        try {
+          await drag("drop", data);
+        } finally {
+          await dispatch();
+        }
+        return {};
+      }
+      check();
+      const pending: DragCapture = { sessionId };
+      capture = pending;
+      try {
+        await send("Input.setInterceptDrags", { enabled: true });
+        check();
+        await dispatch();
+        // dragIntercepted can arrive immediately after the mouseMoved reply.
+        if (!pending.data) await send("Runtime.evaluate", { expression: "0", timeout: 1000 });
+      } finally {
+        capture = undefined;
+        await send("Input.setInterceptDrags", { enabled: false });
+      }
+      if (pending.data) {
+        await drag("dragEnter", pending.data);
+        await drag("dragOver", pending.data);
+        check();
+        active = { ...context, data: pending.data };
+      }
+      return {};
+    },
+  };
+}
+type GuestDragInput = {
+  readonly drag: ReturnType<typeof createGuestDrag>;
+  readonly owner: string | undefined;
+  readonly navigation: number;
+  readonly check: () => void;
+};
+
 const pointerCommands = new WeakMap<Electron.WebContents, Promise<unknown>>();
 
 /** Focus capture crosses processes; later pointer events must not overtake the press. */
@@ -416,6 +517,7 @@ const sendPointerCommand = async (
   sessionId: string | undefined,
   route: PointerRoute | undefined,
   beforeDispatch: (() => void) | undefined,
+  dragInput?: GuestDragInput,
 ) => {
   const previous = pointerCommands.get(webContents) ?? Promise.resolve();
   const current = previous
@@ -428,6 +530,16 @@ const sendPointerCommand = async (
           ? sendToFrame(debuggee, method, routed)
           : debuggee.sendCommand(method, params, sessionId);
       };
+      if (params["type"] === "mousePressed") dragInput?.drag.reset();
+      else if (dragInput) {
+        const { drag, owner, navigation, check } = dragInput;
+        return drag.send(
+          { owner, navigation, sessionId: routed?.sessionId ?? sessionId },
+          routed?.params ?? params,
+          dispatch,
+          check,
+        );
+      }
       return params["type"] === "mousePressed" || params["type"] === "touchStart"
         ? sendPointerPress(webContents, dispatch)
         : dispatch();
@@ -519,6 +631,7 @@ export const sendPageCommand = async (
   routeMouse?: PointerRoute,
   beforeDispatch?: () => void,
   routeKeys?: KeyRoute,
+  dragInput?: GuestDragInput,
 ): Promise<unknown> => {
   if (method === "Input.dispatchMouseEvent") {
     return sendPointerCommand(
@@ -529,6 +642,7 @@ export const sendPageCommand = async (
       sessionId,
       routeMouse,
       beforeDispatch,
+      dragInput,
     );
   }
   if (method === "Input.dispatchTouchEvent") {

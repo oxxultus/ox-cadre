@@ -1,7 +1,6 @@
 import { ProfileAvatar } from "../ProfileForm";
 import { useLocalProfile } from "../../hooks/useLocalProfile";
 import {
-  WorkflowIcon,
   UsersRound,
   BlocksIcon,
   ChevronDownIcon,
@@ -13,7 +12,7 @@ import {
 } from "lucide-react";
 import { useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -41,7 +40,6 @@ import { Button } from "../ui/button";
 import { SidebarFooter, SidebarMenu, SidebarTrigger, useSidebarMobile } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
-import { IssueGlyph } from "../issue/issuePresentation";
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -246,8 +244,13 @@ export function SidebarQuickLinks() {
   const issuesSupported = useIssuesSupported();
   const [hidden] = useHiddenNavigationEntries();
   const [expanded, setExpanded] = useLocalStorage("cadre.sidebar.moreTools", false, Schema.Boolean);
-  const showPullRequests = supported && !hidden.includes("pullRequests");
-  const showIssues = issuesSupported && !hidden.includes("issues");
+  const onIssues = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/issues"),
+  });
+  const showForge =
+    (supported || issuesSupported) &&
+    !(hidden.includes("pullRequests") && hidden.includes("issues"));
+  const openIssues = issuesSupported && (!supported || onIssues || hidden.includes("pullRequests"));
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -269,43 +272,29 @@ export function SidebarQuickLinks() {
         <BlocksIcon className="size-4" />
         {gt`Tools`}
       </Link>
-      {expanded ? (
-        <Link to="/workflows" onClick={closeMobile} className={rowClass}>
-          <WorkflowIcon className="size-4" />
-          {gt`Workflows`}
-        </Link>
-      ) : null}
-      {expanded && showPullRequests ? (
+      {expanded && showForge ? (
         <Link
-          to="/pull-requests"
-          search={readPullRequestListPreferences()}
+          {...(openIssues
+            ? { to: "/issues" as const, search: readIssueListPreferences() }
+            : { to: "/pull-requests" as const, search: readPullRequestListPreferences() })}
           onClick={closeMobile}
           className={rowClass}
         >
           <PullRequestGlyph.pullRequest className="size-4" />
-          {gt`Pull requests`}
+          {gt`Issues & PRs`}
         </Link>
       ) : null}
-      {expanded && showIssues ? (
-        <Link
-          to="/issues"
-          search={readIssueListPreferences()}
-          onClick={closeMobile}
-          className={rowClass}
+      {showForge ? (
+        <button
+          type="button"
+          className={cn(rowClass, "cursor-pointer")}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
         >
-          <IssueGlyph.issue className="size-4" />
-          {gt({ context: "sidebar link to the list of issues" })`Issues`}
-        </Link>
+          {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
+          {expanded ? gt`Collapse tools` : gt`More tools`}
+        </button>
       ) : null}
-      <button
-        type="button"
-        className={cn(rowClass, "cursor-pointer")}
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
-        {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
-        {expanded ? gt`Collapse tools` : gt`More tools`}
-      </button>
     </>
   );
 }

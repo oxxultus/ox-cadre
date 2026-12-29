@@ -73,7 +73,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { FlowSelect } from "./FlowSelect";
-import { AgentModelField } from "./WorkflowEditor";
+import { AgentModelField } from "./AgentModelField";
 import { AgentSettings, MiniApps, ProfileDetails } from "./AgentAccess";
 import { AgentTabs, Avatar, GroupAvatar, loadOrder } from "./AgentTabs";
 import { WebMiniApps } from "./WebMiniApps";
@@ -460,6 +460,7 @@ function Chat({
   const removing =
     removal?.version === tab.version ? tab.members.find((m) => m.id === removal.id) : undefined;
   const start = useAtomCommand(serverEnvironment.startWorkflow);
+  const resume = useAtomCommand(serverEnvironment.resumeWorkflowRun);
   const cancel = useAtomCommand(serverEnvironment.cancelWorkflowRun);
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition);
   const canEdit = useAtomValue(
@@ -531,11 +532,14 @@ function Chat({
     else if (!res.value.changed) setError(res.value.problems.map((p) => p.message).join("\n"));
     else configure(false);
   };
-  const manage = async () => {
+  const manage = async (retry = false) => {
     setBusy(true);
     setError("");
     if (current) {
-      const res = await cancel({ environmentId, input: { runId: current.runId } });
+      const res = await (retry ? resume : cancel)({
+        environmentId,
+        input: { runId: current.runId },
+      });
       if (res._tag !== "Success") setError(atomCommandFailureMessage(res, messages));
     } else if (confirm) {
       const res = await remove({
@@ -860,6 +864,12 @@ function Chat({
           >
             {blocked ? gt`Select an available agent.` : agentReplyHint(messages, tab, plan, create)}
           </div>
+          {current?.status === "paused" ? (
+            <Button
+              disabled={busy || !canSend}
+              onClick={() => void manage(true)}
+            >{gt`Resume`}</Button>
+          ) : null}
           {current ? (
             <Button disabled={busy || !canSend} variant="outline" onClick={() => void manage()}>
               <Square />
@@ -962,13 +972,10 @@ function Exchange({
       ) : null}
       {run.status === "completed" && run.detail ? <p role="alert">{run.detail}</p> : null}
       {run.status === "paused" || run.status === "cancelled" ? (
-        <Link
-          className="text-muted-foreground hover:underline"
-          to="/workflows"
-          search={{ env: environmentId, run: run.runId }}
-        >
-          {run.status === "paused" ? gt`Paused` : gt`Cancelled`} · {gt`Workflows`}
-        </Link>
+        <p role="status" className="text-sm text-muted-foreground">
+          {run.status === "paused" ? gt`Paused` : gt`Cancelled`}
+          {run.detail ? " · " + run.detail : null}
+        </p>
       ) : null}
     </div>
   );

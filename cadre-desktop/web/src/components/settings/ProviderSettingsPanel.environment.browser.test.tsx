@@ -249,6 +249,27 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("omits retired instances supplied by an older server", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [ProviderInstanceId.make("retired")]: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          displayName: "Old remote",
+          config: { agentId: "opencode" },
+        },
+        [ProviderInstanceId.make("cursor")]: {
+          driver: ProviderDriverKind.make("cursor"),
+          displayName: "Old account",
+        },
+      },
+    };
+    await using _screen = await render(panel());
+    expect(document.body.textContent).not.toContain("Old remote");
+    expect(document.body.textContent).not.toContain("Old account");
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);
@@ -298,7 +319,7 @@ describe("EnvironmentProviderSettings routing", () => {
         [instanceId]: {
           driver: ProviderDriverKind.make("acpRegistry"),
           enabled: true,
-          config: { agentId: "antigravity" },
+          config: { agentId: "antigravity-acp" },
         },
       },
     };
@@ -376,7 +397,7 @@ describe("EnvironmentProviderSettings routing", () => {
           driver: ProviderDriverKind.make("acpRegistry"),
           enabled: true,
           displayName: "Antigravity",
-          config: { source: "local", commandPath: "/path/to/acp-agent", commandArgs: ["acp"] },
+          config: { source: "local", commandPath: "/path/to/agy", commandArgs: ["acp"] },
         },
       },
     };
@@ -455,7 +476,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
           driver: ProviderDriverKind.make("acpRegistry"),
           enabled: true,
           displayName: "Antigravity",
-          config: { source: "local", commandPath: "/path/to/acp-agent", commandArgs: ["acp"] },
+          config: { source: "local", commandPath: "/path/to/agy", commandArgs: ["acp"] },
         },
       },
     };

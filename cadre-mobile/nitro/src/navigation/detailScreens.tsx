@@ -1,3 +1,4 @@
+import { ProjectSectionSheet } from "../features/home/ProjectSectionSheet.tsx";
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
@@ -52,19 +53,13 @@ import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
 import { ThreadWorkspaceSheet } from "../features/thread/ThreadWorkspaceSheet.tsx";
-import { WorkflowsScreen } from "../features/workflows/WorkflowsScreen.tsx";
 import { WebMiniAppScreen } from "../features/workflows/WebMiniAppScreen.tsx";
-import { WorkflowRunScreen } from "../features/workflows/WorkflowRunScreen.tsx";
-import { WorkflowStepScreen } from "../features/workflows/WorkflowStepScreen.tsx";
 import type { MessageResolver } from "../i18n/messages.ts";
 import type { DetailRoutes } from "../routes.ts";
 import { sideSafe } from "../ui/sideSafe.tsx";
 
 const SideSafePullRequestDiff = sideSafe(PullRequestDiffScreen);
 const SideSafeThreadReview = sideSafe(ThreadReviewScreen);
-function StandaloneWorkflowsScreen() {
-  return <WorkflowsScreen standalone />;
-}
 const DetailStack = createStackNavigator<DetailRoutes>();
 
 /** Shared detail screens pushed onto any tab stack (Chats, PRs, Issues, and Settings overflow). */
@@ -277,26 +272,8 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Background work")) }}
       />
       <DetailStack.Screen
-        name="Workflows"
-        component={StandaloneWorkflowsScreen}
-        options={{
-          title: m(msg({ context: "navigation tab, durable workflow runs" })`Workflows`),
-        }}
-      />
-      <DetailStack.Screen
         name="WebMiniApp"
         component={WebMiniAppScreen}
-        options={({ route }) => ({ title: route.params.title })}
-      />
-      <DetailStack.Screen
-        name="WorkflowRun"
-        component={WorkflowRunScreen}
-        getId={({ params }) => `${params.environmentId}:${params.runId}`}
-        options={({ route }) => ({ title: route.params.title })}
-      />
-      <DetailStack.Screen
-        name="WorkflowStep"
-        component={WorkflowStepScreen}
         options={({ route }) => ({ title: route.params.title })}
       />
       <DetailStack.Screen
@@ -338,6 +315,11 @@ export function detailScreens(m: MessageResolver) {
         name="NativeChildWork"
         component={NativeChildWorkSheet}
         options={{ title: m(msg("Subagent work")) }}
+      />
+      <DetailStack.Screen
+        name="ProjectSectionEdit"
+        component={ProjectSectionSheet}
+        options={{ title: m(msg("Projects")) }}
       />
       <DetailStack.Screen
         name="ThreadGroupEdit"

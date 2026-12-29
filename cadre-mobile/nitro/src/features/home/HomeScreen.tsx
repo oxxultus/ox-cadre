@@ -1,3 +1,4 @@
+import { ProjectSectionHeader, type ProjectSectionHeaderProps } from "./ProjectSectionSheet.tsx";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -59,6 +60,8 @@ import {
   resolveProjectFolderNewThreadProject,
   sortHomeProjectScopes,
   toProjectFolderGroups,
+  UNASSIGNED_SECTION,
+  isSectionFolderKey,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
 import {
@@ -224,6 +227,7 @@ type Rows = {
     readonly sidebarPane: boolean;
     readonly jumpHint: string | undefined;
   };
+  projectSection: ProjectSectionHeaderProps;
   projectFolder: {
     readonly scope: HomeProjectScope;
     readonly collapsed: boolean;
@@ -279,6 +283,7 @@ const chatRenderers: ListRenderers<Rows> = {
       jumpHint={item.data.jumpHint}
     />
   ),
+  projectSection: ({ item }) => <ProjectSectionHeader {...item.data} />,
   projectFolder: ({ item }) => {
     const { newThreadProjectKey: _, ...headerProps } = item.data;
     return <ProjectFolderHeader {...headerProps} />;
@@ -359,6 +364,7 @@ function measureChatRows(
     threadGroup: measured("threadGroup"),
     threadSlim: measured("threadSlim"),
     pending: measured("pending"),
+    projectSection: measured("projectSection"),
     projectFolder: measured("projectFolder"),
     projectFolderMore: measured("projectFolderMore"),
     shelf: measured("shelf"),
@@ -409,6 +415,11 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.machine === right.data.machine &&
     left.data.sidebarPane === right.data.sidebarPane &&
     sameProjects(left.data.projectIconFallbacks, right.data.projectIconFallbacks),
+  projectSection: (left, right) =>
+    left.data.folderKey === right.data.folderKey &&
+    left.data.scopes === right.data.scopes &&
+    left.data.sidebarPane === right.data.sidebarPane &&
+    left.data.collapsed === right.data.collapsed,
   projectFolder: (left, right) =>
     left.data.scope.key === right.data.scope.key &&
     left.data.scope.title === right.data.scope.title &&
@@ -803,7 +814,12 @@ function ChatsContent() {
     return {
       folderScopeByKey: new Map(scopes.map((scope) => [scope.key, scope] as const)),
       projectFolders: {
-        groups: toProjectFolderGroups(scopes, projectScope !== null),
+        groups: toProjectFolderGroups(
+          scopes,
+          projectScope !== null,
+          preferences.projectSections,
+          preferences.threadListCollapsedProjectFolders.includes(UNASSIGNED_SECTION),
+        ),
         collapsedKeys: new Set(preferences.threadListCollapsedProjectFolders),
         showAllKeys: showAllFolderKeys,
       } satisfies ThreadListProjectFolders,
@@ -812,6 +828,7 @@ function ChatsContent() {
     projectScopes,
     threads,
     projectScope,
+    preferences.projectSections,
     preferences.threadListCollapsedProjectFolders,
     showAllFolderKeys,
   ]);
@@ -1452,6 +1469,20 @@ function ChatsContent() {
           },
         });
       } else if (entry.type === "list-project-folder") {
+        if (isSectionFolderKey(entry.folderKey)) {
+          listRows.push({
+            type: "projectSection",
+            key: entry.key,
+            data: {
+              folderKey: entry.folderKey,
+              scopes: folderScopeByKey,
+              collapsed: entry.collapsed,
+              sidebarPane: inSidebar,
+              onToggle: toggleProjectFolder,
+            },
+          });
+          continue;
+        }
         const scope = folderScopeByKey.get(entry.folderKey);
         if (scope === undefined) continue;
         const targetProject = resolveProjectFolderNewThreadProject({

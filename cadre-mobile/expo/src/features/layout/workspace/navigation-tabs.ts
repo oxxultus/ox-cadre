@@ -1,4 +1,3 @@
-import { useCompactWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
@@ -6,7 +5,6 @@ import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
   effectiveHiddenNavigationTabs,
-  resolveHiddenNavigationTabs,
   enabledNavigationTabs,
   type NavigationTab,
 } from "./navigation-tab-order";
@@ -18,11 +16,10 @@ import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
 export const WORKSPACE_TAB_LABELS = {
   ...NAVIGATION_TAB_LABELS,
+  pullRequests: msg("Issues & PRs"),
+  issues: msg("Issues & PRs"),
   ...(Platform.OS === "ios"
-    ? {
-        threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
-        pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
-      }
+    ? { threads: msg({ context: "navigation tab, list of chat threads" })`Chats` }
     : {}),
 };
 
@@ -30,7 +27,7 @@ export const NAVIGATION_TAB_ICONS = {
   threads: "text.bubble",
   pullRequests: PullRequestGlyph.pullRequest,
   issues: "git.issue",
-  workflows: "point.3.connected.trianglepath.dotted",
+  agents: "person.2",
   usage: "chart.bar.xaxis",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
 
@@ -46,7 +43,6 @@ export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
-  if (useCompactWorkspaceTabs()) return resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs);
   return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
 }
 

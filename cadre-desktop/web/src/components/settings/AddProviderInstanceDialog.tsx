@@ -23,7 +23,6 @@ import {
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceConfig,
-  type ProviderInstanceEnvironmentVariable,
   isManagedDriverAllowed,
 } from "@t3tools/contracts";
 
@@ -52,7 +51,6 @@ import { WizardPanel, WizardPopup, WizardHeader, WizardFooter } from "../ui/wiza
 import {
   ADD_PROVIDER_WIZARD_STEPS,
   ACP_REGISTRY_WIZARD_STEPS,
-  LOCAL_ACP_WIZARD_STEPS,
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
   updateProviderIdentityDraft,
@@ -65,8 +63,6 @@ import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthentication
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
-import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
-import { useSecretSources } from "./SecretSourceInput";
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -171,7 +167,6 @@ export function AddProviderInstanceDialog({
   const gt = useGT();
   const m = useMessages();
   const settings = useEnvironmentSettings(environmentId);
-  const secretSources = useSecretSources(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
 
@@ -209,10 +204,6 @@ export function AddProviderInstanceDialog({
     {},
   );
   const [selectedAcp, setSelectedAcp] = useState<AcpRegistrySearchAgent | null>(null);
-  const [localEnvironment, setLocalEnvironment] = useState<
-    ReadonlyArray<ProviderInstanceEnvironmentVariable>
-  >([]);
-  const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(false);
   const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
@@ -230,10 +221,7 @@ export function AddProviderInstanceDialog({
   const driverOption = providerClients.get(driver) ?? DEFAULT_DRIVER_OPTION;
   const isAcpRegistry = driver === ACP_REGISTRY_DRIVER_KIND;
   const showRegistrySearch =
-    !createdInstanceId &&
-    !addingChatGptAccount &&
-    wizardStep === 0 &&
-    !(isAcpRegistry && isManualAcpConfiguration);
+    !createdInstanceId && !addingChatGptAccount && wizardStep === 0 && acpRegistryAllowed;
   // Searches while Show more is closed, so the fold opens on results.
   const registry = useAcpRegistrySearch(environmentId, showRegistrySearch);
   const isPreparingRegistryAgent = registry.preparingId !== null;
@@ -261,23 +249,9 @@ export function AddProviderInstanceDialog({
   const previewLabel = label.trim() || gt`${{ provider: driverOption.label }} Workspace`;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
-  const isLocalAcp = isAcpRegistry && isManualAcpConfiguration && configDraft.source === "local";
-  const localCommandPath =
-    typeof configDraft.commandPath === "string" ? configDraft.commandPath.trim() : "";
-  const manualAgentId = typeof configDraft.agentId === "string" ? configDraft.agentId.trim() : "";
-  const acpSelectionError = isLocalAcp
-    ? localCommandPath.length > 0
-      ? null
-      : gt`Executable is required.`
-    : selectedAcp !== null || (isManualAcpConfiguration && manualAgentId.length > 0)
-      ? null
-      : gt`Select an ACP or configure one manually.`;
+  const acpSelectionError = selectedAcp ? null : gt`Choose an agent`;
   const wizardStepSummaries = isAcpRegistry
-    ? ([
-        isLocalAcp ? gt`Local ACP command` : (selectedAcp?.name ?? (manualAgentId || null)),
-        previewLabel,
-        null,
-      ] as const)
+    ? ([selectedAcp?.name ?? null, previewLabel, null] as const)
     : ([driverOption.label, previewLabel, null] as const);
   const setConfigDraft = (config: Record<string, unknown> | undefined) => {
     setConfigByDriver((existing) => {
@@ -292,7 +266,6 @@ export function AddProviderInstanceDialog({
   };
   const selectDriver = (value: string) => {
     setDriver(ProviderDriverKind.make(value));
-    setIsManualAcpConfiguration(false);
     setHasAttemptedSubmit(false);
   };
   const setIdentityDraft = (update: Partial<ProviderIdentityDraft>) => {
@@ -307,7 +280,7 @@ export function AddProviderInstanceDialog({
     if (navigation.kind === "blocked") {
       setHasAttemptedSubmit(true);
     }
-    if (isAcpRegistry && !isLocalAcp && navigation.kind === "navigate" && navigation.step === 2) {
+    if (isAcpRegistry && navigation.kind === "navigate" && navigation.step === 2) {
       void handleSave();
       return;
     }
@@ -317,15 +290,10 @@ export function AddProviderInstanceDialog({
   const navigateToStep = (requestedStep: number) => {
     applyWizardNavigation(
       isAcpRegistry
-        ? isLocalAcp
-          ? resolveWizardNavigation(wizardStep, requestedStep, LOCAL_ACP_WIZARD_STEPS.length, {
-              instanceIdError,
-              prerequisite: { step: 0, error: acpSelectionError },
-            })
-          : resolveAcpRegistryWizardNavigation(wizardStep, requestedStep, {
-              instanceIdError,
-              selectionError: acpSelectionError,
-            })
+        ? resolveAcpRegistryWizardNavigation(wizardStep, requestedStep, {
+            instanceIdError,
+            selectionError: acpSelectionError,
+          })
         : resolveWizardNavigation(wizardStep, requestedStep, ADD_PROVIDER_WIZARD_STEPS.length, {
             instanceIdError,
           }),
@@ -342,7 +310,6 @@ export function AddProviderInstanceDialog({
       existingIds,
     );
     setSelectedAcp(agent);
-    setIsManualAcpConfiguration(false);
     setIdentityByDriver((existing) =>
       updateProviderIdentityDraft(existing, ACP_REGISTRY_DRIVER_KIND, {
         label: nextLabel,
@@ -359,42 +326,6 @@ export function AddProviderInstanceDialog({
     }));
     setHasAttemptedSubmit(false);
     setWizardStep(1);
-  };
-
-  const handleManualAcpConfiguration = () => {
-    setDriver(ACP_REGISTRY_DRIVER_KIND);
-    setSelectedAcp(null);
-    setIsManualAcpConfiguration(true);
-    setConfigByDriver((existing) => {
-      const next = { ...existing };
-      delete next[ACP_REGISTRY_DRIVER_KIND];
-      return next;
-    });
-    setIdentityByDriver((existing) =>
-      updateProviderIdentityDraft(existing, ACP_REGISTRY_DRIVER_KIND, {
-        label: "",
-        instanceIdOverride: null,
-      }),
-    );
-    setHasAttemptedSubmit(false);
-  };
-
-  const handleLocalAcpConfiguration = () => {
-    setDriver(ACP_REGISTRY_DRIVER_KIND);
-    setSelectedAcp(null);
-    setIsManualAcpConfiguration(true);
-    setConfigByDriver((existing) => ({
-      ...existing,
-      [ACP_REGISTRY_DRIVER_KIND]: { source: "local", commandArgs: [] },
-    }));
-    setIdentityByDriver((existing) =>
-      updateProviderIdentityDraft(existing, ACP_REGISTRY_DRIVER_KIND, {
-        label: gt`Local ACP`,
-        instanceIdOverride: null,
-      }),
-    );
-    setLocalEnvironment([]);
-    setHasAttemptedSubmit(false);
   };
 
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
@@ -421,12 +352,11 @@ export function AddProviderInstanceDialog({
       ...(label.trim().length > 0 ? { displayName: label.trim() } : {}),
       ...(normalizedAccentColor ? { accentColor: normalizedAccentColor } : {}),
       ...(hasConfig ? { config } : {}),
-      ...(isLocalAcp && localEnvironment.length > 0 ? { environment: localEnvironment } : {}),
     };
     await createInstance(
       ProviderInstanceId.make(instanceId),
       nextInstance,
-      signIn || (isAcpRegistry && !isLocalAcp),
+      signIn || isAcpRegistry,
     );
   };
 
@@ -508,7 +438,7 @@ export function AddProviderInstanceDialog({
               currentStep={wizardStep}
               summaries={wizardStepSummaries}
               instanceIdError={instanceIdError}
-              steps={isLocalAcp ? LOCAL_ACP_WIZARD_STEPS : ACP_REGISTRY_WIZARD_STEPS}
+              steps={ACP_REGISTRY_WIZARD_STEPS}
               disabled={isSaving || isPreparingRegistryAgent || createdInstanceId !== null}
               identityStep={1}
               prerequisite={{ step: 0, error: acpSelectionError }}
@@ -662,64 +592,14 @@ export function AddProviderInstanceDialog({
                           <div aria-hidden className="flex-1 border-t border-border/70" />
                         </div>
                       )}
-                      {!acpRegistryAllowed ? null : isAcpRegistry && isManualAcpConfiguration ? (
-                        <div className="grid gap-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <h3 className="text-sm font-medium text-foreground">
-                                {isLocalAcp ? gt`Local ACP command` : gt`Enter manually`}
-                              </h3>
-                              <p className="mt-0.5 text-xs text-muted-foreground">
-                                {isLocalAcp
-                                  ? gt`Run an installed ACP executable on ${{ environment: environmentLabel }}.`
-                                  : gt`Enter an official registry ID and any local executable or auth override.`}
-                              </p>
-                            </div>
-                            <Button
-                              onClick={() => {
-                                setIsManualAcpConfiguration(false);
-                                setHasAttemptedSubmit(false);
-                              }}
-                              size="xs"
-                              variant="ghost"
-                            >
-                              <T>Search registry</T>
-                            </Button>
-                          </div>
-                          <SettingsGroup variant="plain">
-                            <ProviderSettingsForm
-                              definition={driverOption}
-                              value={configDraft}
-                              idPrefix="add-provider-acpRegistry-manual"
-                              onChange={setConfigDraft}
-                              environmentId={environmentId}
-                            />
-                            {isLocalAcp ? (
-                              <ProviderEnvironmentSection
-                                environment={localEnvironment}
-                                onChange={setLocalEnvironment}
-                                secretSources={secretSources}
-                                environmentId={environmentId}
-                              />
-                            ) : null}
-                          </SettingsGroup>
-                          {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
-                            <p role="alert" className="text-2xs text-destructive">
-                              {acpSelectionError}
-                            </p>
-                          ) : null}
-                        </div>
-                      ) : (
+                      {!acpRegistryAllowed ? null : (
                         <>
                           <AcpRegistrySearchStep
                             environmentId={environmentId}
-                            includeNativeAgents={!!sources}
                             disabled={isSaving}
                             registry={registry}
                             providerInstances={settings.providerInstances}
                             onPrepared={handleAcpPrepared}
-                            onManualConfiguration={handleManualAcpConfiguration}
-                            onLocalConfiguration={handleLocalAcpConfiguration}
                           />
                           {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
                             <p role="alert" className="mt-2 text-2xs text-destructive">
@@ -891,10 +771,8 @@ export function AddProviderInstanceDialog({
               >
                 {wizardStep === 0 ? gt`Cancel` : gt`Back`}
               </Button>
-              {wizardStep === 0 &&
-              sources &&
-              !isManualAcpConfiguration &&
-              driver !== "codex" ? null : wizardStep === 0 && driver === "codex" ? (
+              {wizardStep === 0 && sources && driver !== "codex" ? null : wizardStep === 0 &&
+                driver === "codex" ? (
                 <>
                   <Button
                     disabled={isSaving || isPreparingRegistryAgent}
@@ -933,7 +811,7 @@ export function AddProviderInstanceDialog({
                 >
                   {isSaving
                     ? gt`Adding...`
-                    : isAcpRegistry && !isLocalAcp
+                    : isAcpRegistry
                       ? gt`Continue to sign-in`
                       : gt`Add instance`}
                 </Button>

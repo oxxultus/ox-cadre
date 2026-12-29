@@ -25,6 +25,29 @@ fn keys(value: &Value, names: &[&str]) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn is_agy(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|s| s.to_str()),
+        Some("agy" | "agy.exe")
+    )
+}
+
+pub(crate) fn supported_instance(record: &Value) -> bool {
+    match record["driver"].as_str() {
+        Some("codex" | "claudeAgent") => true,
+        Some("acpRegistry") => {
+            let cfg = &record["config"];
+            match cfg["agentId"].as_str().filter(|id| !id.is_empty()) {
+                Some(id) => registry::supported(id),
+                None => cfg["commandPath"]
+                    .as_str()
+                    .is_some_and(|s| is_agy(Path::new(s))),
+            }
+        }
+        _ => false,
+    }
+}
+
 impl Instances {
     pub(super) fn new(
         managed: bool,
@@ -62,6 +85,9 @@ impl Instances {
                 entries.sort_by_key(|(id, _)| id.as_str() != "localCodex");
             }
             for (id, record) in entries {
+                if !supported_instance(record) {
+                    continue;
+                }
                 match instances.prepare(id, record) {
                     Ok(Some(agent)) if instances.len() < 16 => {
                         agent.lock()?.setup.publish(&agent);
@@ -134,6 +160,7 @@ impl Instances {
             record.get("enabled").is_none_or(Value::is_boolean),
             "Invalid provider switch"
         );
+        ensure!(supported_instance(record), "Unsupported provider");
         let defaults = json!({});
         let config = record.get("config").unwrap_or(&defaults);
         let driver = match required(record, "driver")? {
@@ -407,7 +434,18 @@ impl Instances {
                 _ => anyhow::bail!("Invalid provider operation"),
             }
         }
-        ensure!(map.len() + self.fixed.len() <= 16, "Too many providers");
+        // Old clients replace the entire visible map. Keep retired accounts private and inert.
+        for (id, record) in old.iter().filter(|(_, record)| !supported_instance(record)) {
+            ensure!(
+                map.get(id).is_none_or(|next| next == record),
+                "Reserved provider ID"
+            );
+            map.insert(id.clone(), record.clone());
+        }
+        ensure!(
+            map.values().filter(|r| supported_instance(r)).count() + self.fixed.len() <= 16,
+            "Too many providers"
+        );
         let mut seen = std::collections::HashSet::new();
         let mut prepared = Vec::new();
         for (id, record) in map.iter_mut() {
@@ -512,13 +550,33 @@ fn custom_programs_cannot_inherit_mac_logins_or_manage_cli_accounts() -> Result<
     )?;
     let executable = std::env::current_exe()?;
     let claude = json!({"driver":"claudeAgent","config":{"binaryPath":executable}});
+    let path = temp.path().join("agy");
+    std::os::unix::fs::symlink(&executable, &path)?;
     let google = json!({"driver":"acpRegistry","config":{
-        "source":"local","commandPath":executable,"commandArgs":["acp"]
+        "source":"local","commandPath":path,"commandArgs":["acp"]
     }});
     for (id, custom) in [("localClaude", claude), ("localGoogle", google)] {
         let instance = providers.prepare(id, &custom)?.expect("installed");
         assert!(instance.local_cli.is_none());
         assert!(!instance.uses_local_login());
+    }
+    for id in ["antigravity-acp", "claude-acp", "codex-acp"] {
+        assert!(supported_instance(
+            &json!({"driver":"acpRegistry","config":{"agentId":id}})
+        ));
+    }
+    for retired in [
+        json!({"driver":"acpRegistry","config":{"agentId":"kilo"}}),
+        json!({"driver":"acpRegistry","config":{"commandPath":"/bin/other"}}),
+        json!({"driver":"cursor"}),
+    ] {
+        assert!(providers.prepare("old", &retired).is_err());
+        let stored = json!({"old":retired});
+        providers.update(&stored, None, Some(json!({})), |saved| {
+            assert_eq!(saved, &stored);
+            Ok(())
+        })?;
+        assert!(providers.is_empty());
     }
     let google_account = json!({
         "operation":"create","instanceId":"localGoogle",

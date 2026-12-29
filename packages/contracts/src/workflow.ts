@@ -124,15 +124,6 @@ export const WorkflowQuestion = Schema.Struct({
 });
 export type WorkflowQuestion = typeof WorkflowQuestion.Type;
 
-/** Where a workflow takes requests. `path` holds the hook's secret. */
-export const WorkflowHook = Schema.Struct({
-  workflow: Schema.String,
-  name: Schema.String,
-  path: Schema.String,
-});
-export type WorkflowHook = typeof WorkflowHook.Type;
-
-/** What a client shows of workflows: recent runs, newest first, and the questions still open. */
 /** A workflow this server has registered, at its newest version, and what starts it. */
 export const WorkflowSummary = Schema.Struct({
   projectId: Schema.optional(Schema.String),
@@ -375,23 +366,6 @@ export const WorkflowRunsSubscribeInput = Schema.Struct({
 });
 
 export const WorkflowRunGetInput = Schema.Struct({ runId: Schema.String });
-
-/**
- * Runs whose subject is at the web address `subject`, or is the `issue` or `pullRequest` given:
- * a listing and an item's own view do not always write one item's address the same way.
- */
-export const WorkflowRunsAboutInput = Schema.Struct({
-  subject: Schema.String,
-  issue: Schema.optionalKey(IssueRef),
-  pullRequest: Schema.optionalKey(PullRequestRef),
-});
-export type WorkflowRunsAboutInput = typeof WorkflowRunsAboutInput.Type;
-/** Those runs, newest first and 500 at most, with the questions they have open. */
-export const WorkflowRunsAbout = Schema.Struct({
-  runs: Schema.Array(WorkflowRun),
-  questions: Schema.Array(WorkflowQuestion),
-});
-export type WorkflowRunsAbout = typeof WorkflowRunsAbout.Type;
 
 /**
  * Something a run touched: an issue, a pull request, or a kind added later. `kind` is open, so a

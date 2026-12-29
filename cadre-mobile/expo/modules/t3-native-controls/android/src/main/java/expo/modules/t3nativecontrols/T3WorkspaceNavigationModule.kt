@@ -435,7 +435,7 @@ class T3WorkspaceNavigationView(
     "threads" -> "Chats"
     "pullRequests" -> "Pulls"
     "issues" -> "Issues"
-    "workflows" -> "Workflows"
+    "agents" -> "Agents"
     "usage" -> "Usage"
     else -> "Settings"
   }
@@ -449,7 +449,7 @@ class T3WorkspaceNavigationView(
       "threads" -> R.drawable.t3_chats
       "pullRequests" -> R.drawable.t3_pull_requests
       "issues" -> R.drawable.t3_issues
-      "workflows" -> R.drawable.t3_workflows
+      "agents" -> R.drawable.t3_agents
       "usage" -> R.drawable.t3_usage
       else -> R.drawable.t3_settings
     }

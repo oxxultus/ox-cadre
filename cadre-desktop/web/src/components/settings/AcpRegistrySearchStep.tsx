@@ -29,7 +29,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { isConfiguredAcpRegistryAgent } from "./AddProviderInstanceDialog.logic";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { providerClients } from "./providerDriverMeta";
+import { isSupportedRegistryAgent } from "@t3tools/client-runtime/provider-clients";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 function errorMessage(error: unknown, m: M): string {
@@ -39,10 +39,6 @@ function errorMessage(error: unknown, m: M): string {
 }
 
 const ACP_REGISTRY_SEARCH_DEBOUNCE_MS = 300;
-const FIRST_CLASS_REGISTRY_AGENT_IDS = new Set(
-  providerClients.definitions.flatMap((definition) => definition.acpRegistryAgentIds ?? []),
-);
-
 function applyAcpRegistryPrepareResult(
   agent: AcpRegistrySearchAgent,
   prepared: AcpRegistryPrepareResult,
@@ -131,25 +127,19 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
 export type AcpRegistrySearch = ReturnType<typeof useAcpRegistrySearch>;
 
 interface AcpRegistrySearchStepProps {
-  readonly includeNativeAgents?: boolean;
   readonly disabled?: boolean;
   readonly environmentId: EnvironmentId;
   readonly registry: AcpRegistrySearch;
   readonly providerInstances: Readonly<Record<string, ProviderInstanceConfig>>;
   readonly onPrepared: (agent: AcpRegistrySearchAgent) => void;
-  readonly onManualConfiguration: () => void;
-  readonly onLocalConfiguration?: () => void;
 }
 
 export function AcpRegistrySearchStep({
-  includeNativeAgents = false,
   disabled = false,
   environmentId,
   registry,
   providerInstances,
   onPrepared,
-  onManualConfiguration,
-  onLocalConfiguration,
 }: AcpRegistrySearchStepProps) {
   const gt = useGT();
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
@@ -164,10 +154,7 @@ export function AcpRegistrySearchStep({
     void registry.prepare(agent, onPrepared);
   };
 
-  const results =
-    search.data?.agents.filter(
-      (agent) => includeNativeAgents || !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id),
-    ) ?? null;
+  const results = search.data?.agents.filter((agent) => isSupportedRegistryAgent(agent.id)) ?? null;
   const isInitialSearch = search.isPending && results === null;
   const isRefreshing = search.isPending && results !== null;
   const resultCount = results?.length ?? 0;
@@ -207,26 +194,6 @@ export function AcpRegistrySearchStep({
             value={query}
           />
         </InputGroup>
-        <Button
-          disabled={disabled || preparingId !== null}
-          onClick={onManualConfiguration}
-          size="sm"
-          type="button"
-          variant="ghost-muted"
-        >
-          <T>Enter manually</T>
-        </Button>
-        {onLocalConfiguration ? (
-          <Button
-            disabled={disabled || preparingId !== null}
-            onClick={onLocalConfiguration}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <T>Local ACP command</T>
-          </Button>
-        ) : null}
       </form>
 
       <div className="sr-only" role="status">

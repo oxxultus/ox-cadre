@@ -324,6 +324,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
+    projectSections,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
@@ -343,6 +344,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     projectScopes,
     threads: launchingThreads,
     filterScope: selectedProjectScope,
+    sections: projectSections,
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });

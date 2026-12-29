@@ -140,8 +140,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
-import { UsersRound, WorkflowIcon } from "lucide-react";
-import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
+import { UsersRound } from "lucide-react";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
 import { useProjectLocation } from "./ProjectLocation";
@@ -154,6 +153,7 @@ import {
   useEnvironmentProviders,
   useEnvironments,
   usePrimaryEnvironmentId,
+  useConnectedEnvironmentIds,
 } from "../state/environments";
 import {
   readVisibleThreadShells,
@@ -612,7 +612,7 @@ function OpenCommandPaletteDialog(props: {
           project.id === activeCopyThreadOrDraft.projectId,
       )
     : undefined;
-  const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
+  const agentsReachable = useConnectedEnvironmentIds().length > 0;
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -2099,7 +2099,7 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  if (workflowsReachable) {
+  if (agentsReachable) {
     actionItems.push({
       kind: "action",
       value: "action:agents",
@@ -2108,16 +2108,6 @@ function OpenCommandPaletteDialog(props: {
       icon: <UsersRound className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/agents" });
-      },
-    });
-    actionItems.push({
-      kind: "action",
-      value: "action:workflows",
-      searchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
-      title: gt`Open workflows`,
-      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({ to: "/workflows" });
       },
     });
   }

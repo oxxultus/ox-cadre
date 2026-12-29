@@ -1,7 +1,6 @@
 use super::*;
 
-// Agent tabs use manual workflow definitions so cancellation, permissions and agent
-// execution continue to go through the same engine as a user-started workflow.
+// These identifiers are also persisted by earlier clients.
 pub(super) fn kind(name: &str) -> Option<bool> {
     for (prefix, room) in [("cadre-agent-", false), ("cadre-room-", true)] {
         if name
@@ -93,7 +92,7 @@ pub(super) fn prepare(
         input["rounds"].is_null() || input["rounds"] == 1 || (room && input["rounds"] == 2),
         "Invalid round count"
     );
-    d.validate(true)?;
+    d.validate()?;
     if input["fresh"] == true {
         return Ok(json!([]));
     }
@@ -222,7 +221,7 @@ pub(super) fn route(
             n.after.truncate(if i < count { 0 } else { count });
         }
     }
-    d.validate(true)?;
+    d.validate()?;
     Ok(speakers)
 }
 

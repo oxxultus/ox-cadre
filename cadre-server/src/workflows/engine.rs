@@ -2,6 +2,7 @@ use super::*;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+#[cfg(test)]
 pub(super) fn create(db: &Connection, name: &str, input: &Value, delivery: &str) -> Result<String> {
     start_manual(db, name, input, delivery, false, false)
 }
@@ -13,6 +14,7 @@ pub(super) fn start_manual(
     web_access: bool,
     automatic_tools: bool,
 ) -> Result<String> {
+    let room = conversation::kind(name).context("Unknown agent or group chat")?;
     ensure!(
         delivery.len() <= 512 && input.to_string().len() <= 65536,
         "Invalid delivery or input"
@@ -33,120 +35,75 @@ pub(super) fn start_manual(
             [name],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .context("Unknown workflow")?;
+        .context("Unknown agent or group chat")?;
     let mut d: Flow = serde_json::from_str(&text)?;
-    d.validate(conversation::kind(name).is_some())?;
-    let profiles = conversation::kind(name)
-        .map(|room| access::bind(db, name, &mut d, input, room))
-        .transpose()?
-        .unwrap_or_default();
-    if !d.project_id.is_empty() || conversation::kind(name).is_none() {
+    d.validate()?;
+    let profiles = access::bind(db, name, &mut d, input, room)?;
+    if !d.project_id.is_empty() {
         d.target(db)?;
     }
     let active: i64 = db.query_row(
-        "SELECT count(*) FROM cadre_flow_runs WHERE status IN ('running','waiting','paused')",
+        "SELECT count(*) FROM cadre_agent_runs WHERE status IN ('running','waiting','paused')",
         [],
         |r| r.get(0),
     )?;
-    ensure!(active < 64, "Too many active workflows");
+    ensure!(active < 64, "Too many active conversations");
     let id = Uuid::new_v4().to_string();
     let now = now();
-    let mut run = json!({"runId":id,"workflow":name,"version":version,"title":d.title,"status":"running","detail":null,"result":null,"pauses":0,"retired":false,"resumesAt":null,"parentRunId":null,"parentStep":null,"startedAt":now,"updatedAt":now,"endedAt":null,"tags":[d.project_id]});
-    let mut refs = vec![];
-    for (field, kind) in [
-        ("pull_request", "pullRequest"),
-        ("issue", "issue"),
-        ("subject", "url"),
-    ] {
-        let value = &input[field];
-        if let Some(url) = value
-            .as_str()
-            .or_else(|| value["html_url"].as_str())
-            .filter(|v| v.starts_with("https://") && v.len() <= 2048)
-        {
-            let title = value["title"]
-                .as_str()
-                .unwrap_or(url)
-                .chars()
-                .take(200)
-                .collect::<String>();
-            let mut subject =
-                json!({"key":url,"kind":kind,"title":title,"address":{"url":url},"url":url});
-            run["subject"] = subject.clone();
-            subject["state"] = Value::Null;
-            subject["origin"] = json!("trigger");
-            subject["steps"] = json!([]);
-            refs.push(subject);
-            break;
-        }
-    }
-    let history = conversation::kind(name)
-        .map(|room| conversation::prepare(db, name, version, &d, input, room, &profiles))
-        .transpose()?;
-    let speakers = if history.is_some() {
-        conversation::route(
-            db,
-            &mut d,
-            input,
-            &profiles,
-            conversation::kind(name) == Some(true),
-        )?
-    } else {
-        Value::Null
-    };
-    let mut state = json!({"run":run,"definition":d,"input":input,"steps":[],"questions":[],"references":refs,"skipped":[]});
-    if let Some(history) = history {
+    let run = json!({"runId":id,"workflow":name,"version":version,"title":d.title,"status":"running","detail":null,"result":null,"pauses":0,"retired":false,"resumesAt":null,"parentRunId":null,"parentStep":null,"startedAt":now,"updatedAt":now,"endedAt":null,"tags":[d.project_id]});
+    let history = conversation::prepare(db, name, version, &d, input, room, &profiles)?;
+    let speakers = conversation::route(db, &mut d, input, &profiles, room)?;
+    let mut state = json!({"run":run,"definition":d,"input":input,"steps":[],"questions":[],"references":[],"skipped":[]});
+    ensure!(
+        input["chatTools"] != true,
+        "Use Connectors in agent settings"
+    );
+    if let Some(id) = input.get("webAppId") {
         ensure!(
-            input["chatTools"] != true,
-            "Use Connectors in agent settings"
+            web_access && input.get("miniApp").is_none(),
+            "Choose one available mini app"
         );
-        if let Some(id) = input.get("webAppId") {
-            ensure!(
-                web_access && input.get("miniApp").is_none(),
-                "Choose one available mini app"
-            );
-            web_apps::get(db, id.as_str().context("Invalid app ID")?)?;
-            state["webAppId"] = id.clone();
-        }
-        state["webAccess"] = json!(web_access);
-        let room = conversation::kind(name) == Some(true);
-        // Keep the persisted dispatch choice for interrupted runs, independent of group size.
-        state["roomChat"] = json!(input["projectTask"] != true);
-        if input["createWebApp"] == true {
-            ensure!(
-                web_access
-                    && state["roomChat"] == true
-                    && input.get("miniApp").is_none()
-                    && input.get("webAppId").is_none()
-                    && (!room || input.get("recipientId").is_some()),
-                "Start a new mini app from chat without attachments"
-            );
-            state["createWebApp"] = json!(true);
-        }
-        state["automaticTools"] = json!(
-            automatic_tools
-                && delivery.starts_with("manual:")
+        web_apps::get(db, id.as_str().context("Invalid app ID")?)?;
+        state["webAppId"] = id.clone();
+    }
+    state["webAccess"] = json!(web_access);
+
+    // Keep the persisted dispatch choice for interrupted runs, independent of group size.
+    state["roomChat"] = json!(input["projectTask"] != true);
+    if input["createWebApp"] == true {
+        ensure!(
+            web_access
                 && state["roomChat"] == true
-                && input["createWebApp"] != true
                 && input.get("miniApp").is_none()
                 && input.get("webAppId").is_none()
+                && (!room || input.get("recipientId").is_some()),
+            "Start a new mini app from chat without attachments"
         );
-        state["group"] = json!(room);
-        state["discussion"] = json!(
-            room && input["rounds"] == 2
-                && input["parallel"] != true
-                && profiles.as_array().is_some_and(|p| p.len() > 1)
-        );
-        state["speakers"] = speakers;
-        state["askAgent"] = json!(input.get("askAgentId").is_some());
-        state["profiles"] = profiles;
-        state["fresh"] = json!(input["fresh"] == true);
-        state["miniApp"] = access::attachment(db, &d, input)?;
-        state["agentMessage"] = input["message"].clone();
-        state["input"] = history;
-        if delivery.starts_with(&format!("manual:{name}:")) {
-            forward::prepare(db, &mut state)?;
-        }
+        state["createWebApp"] = json!(true);
+    }
+    state["automaticTools"] = json!(
+        automatic_tools
+            && delivery.starts_with("manual:")
+            && state["roomChat"] == true
+            && input["createWebApp"] != true
+            && input.get("miniApp").is_none()
+            && input.get("webAppId").is_none()
+    );
+    state["group"] = json!(room);
+    state["discussion"] = json!(
+        room && input["rounds"] == 2
+            && input["parallel"] != true
+            && profiles.as_array().is_some_and(|p| p.len() > 1)
+    );
+    state["speakers"] = speakers;
+    state["askAgent"] = json!(input.get("askAgentId").is_some());
+    state["profiles"] = profiles;
+    state["fresh"] = json!(input["fresh"] == true);
+    state["miniApp"] = access::attachment(db, &d, input)?;
+    state["agentMessage"] = input["message"].clone();
+    state["input"] = history;
+    if delivery.starts_with(&format!("manual:{name}:")) {
+        forward::prepare(db, &mut state)?;
     }
     db.execute("INSERT INTO cadre_flow_runs(id,name,status,started,summary,state,delivery) VALUES(?1,?2,'running',?3,?4,?5,?6)",params![id,name,now,run.to_string(),state.to_string(),delivery])?;
     Ok(id)
@@ -154,10 +111,12 @@ pub(super) fn start_manual(
 
 pub(super) fn load(db: &Connection, id: &str) -> Result<Value> {
     let data: String = db
-        .query_row("SELECT state FROM cadre_flow_runs WHERE id=?1", [id], |r| {
-            r.get(0)
-        })
-        .context("Workflow run not found")?;
+        .query_row(
+            "SELECT state FROM cadre_agent_runs WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .context("Message not found")?;
     Ok(serde_json::from_str(&data)?)
 }
 pub(super) fn save(db: &Connection, s: &mut Value) -> Result<()> {
@@ -515,7 +474,7 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
         return Ok(());
     }
     let mut d: Flow = serde_json::from_value(s["definition"].clone())?;
-    let ts = Utc::now().timestamp_millis();
+
     let web_run =
         (s["webAccess"] == true).then(|| s["run"]["runId"].as_str().unwrap_or_default().to_owned());
     let room_chat = s["roomChat"] == true;
@@ -530,9 +489,6 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
                 room_status(app, streams, step, web_run.as_deref().filter(|_| writer))?;
             }
             Some("agent") => agent_status(&*app.store.connection()?, step, web_run.as_deref())?,
-            Some("sleep") if step["due"].as_i64().is_some_and(|due| due <= ts) => {
-                complete(step, Value::Null)
-            }
             _ => {}
         }
     }
@@ -562,39 +518,7 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
             }) {
                 continue;
             }
-            if (!node.after.is_empty() && node.after.iter().all(|id| skipped(id)))
-                || node.when.as_ref().is_some_and(|w| {
-                    find(s, &w.step).is_none_or(|i| s["steps"][i]["result"]["choice"] != w.equals)
-                })
-            {
-                s["skipped"].as_array_mut().unwrap().push(json!(node.id));
-                advanced = true;
-                continue;
-            }
-            let mut step = json!({"id":node.id,"name":node.name,"kind":node.kind,"status":"running","attempts":attempts,"detail":null,"threadId":null,"environmentId":null,"result":null,"said":null,"startedAt":now(),"endedAt":null});
-            match node.kind.as_str() {
-                "ask" => {
-                    let thread = s["steps"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .rev()
-                        .find(|a| a["threadId"].is_string())
-                        .map(|r| json!({"threadId":r["threadId"],"environmentId":null}));
-                    let question = json!({"runId":s["run"]["runId"],"name":node.name,"request":{"title":node.prompt,"choices":node.choices},"askedAt":now(),"thread":thread});
-                    s["questions"].as_array_mut().unwrap().push(question);
-                }
-                "sleep" => {
-                    let due = Utc::now() + chrono::Duration::seconds(node.seconds as i64);
-                    step["detail"] = json!(crate::scheduled::time::iso(due));
-                    step["due"] = json!(due.timestamp_millis())
-                }
-                "step" => complete(
-                    &mut step,
-                    json!(rendered(s, node).chars().take(8192).collect::<String>()),
-                ),
-                _ => {}
-            }
+            let step = json!({"id":node.id,"name":node.name,"kind":node.kind,"status":"running","attempts":attempts,"detail":null,"threadId":null,"environmentId":null,"result":null,"said":null,"startedAt":now(),"endedAt":null});
             let rows = s["steps"].as_array_mut().unwrap();
             let idx = if let Some(i) = index {
                 rows[i] = step;
@@ -615,20 +539,14 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
         }
     }
     let rows = s["steps"].as_array().unwrap();
-    let alarm = rows
-        .iter()
-        .filter(|x| x["status"] == "running" && x["kind"] == "sleep")
-        .filter_map(|x| x["detail"].as_str())
-        .min()
-        .map(str::to_owned);
     let failed = rows.iter().find(|x| x["status"] == "failed").cloned();
     let running = rows
         .iter()
         .any(|x| x["status"] == "running" && x["kind"] == "agent");
-    let waiting = alarm.is_some() || !s["questions"].as_array().unwrap().is_empty();
+    let waiting = !s["questions"].as_array().unwrap().is_empty();
     let done = rows.len() + s["skipped"].as_array().unwrap().len() == d.steps.len();
     let result = rows.last().map(|a| a["result"].clone());
-    s["run"]["resumesAt"] = json!(alarm);
+    s["run"]["resumesAt"] = Value::Null;
     if running {
         s["run"]["status"] = json!("running");
     } else if waiting {
@@ -644,13 +562,7 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn action(
-    app: &App,
-    current: Uuid,
-    tag: &str,
-    input: &Value,
-    streams: &mut Streams,
-) -> Result<()> {
+pub(super) fn action(app: &App, tag: &str, input: &Value, streams: &mut Streams) -> Result<()> {
     let id = required(input, "runId")?;
     let mut s = load(&*app.store.connection()?, id)?;
     ensure!(s["run"]["endedAt"].is_null(), "Run already ended");
@@ -685,21 +597,7 @@ pub(super) fn action(
                     .map_err(|_| anyhow::anyhow!("Turn ended"))?;
                 return Ok(());
             }
-            let row = s["steps"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|r| r["name"] == name && r["status"] == "running")
-                .context("Question closed")?;
-            ensure!(
-                input["reason"].as_str().unwrap_or("").len() <= 4096,
-                "Reason too long"
-            );
-            complete(
-                row,
-                json!({"choice":choice,"reason":input["reason"],"answeredBy":{"sessionId":current}}),
-            );
-            s["run"]["status"] = json!("running");
+            bail!("Unsupported approval");
         }
         "workflows.resume" => {
             ensure!(s["run"]["status"] == "paused", "Run is not paused");
@@ -757,40 +655,11 @@ fn tick(app: App) -> Result<Duration> {
     let mut changed = false;
     let ids: Vec<String> = {
         let db = app.store.connection()?;
-        let tx = db.unchecked_transaction()?;
-        let now = Utc::now().timestamp_millis();
-        let due = tx
-            .prepare("SELECT name,due,source FROM cadre_flow_definitions WHERE due<=?1")?
-            .query_map([now], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        for (name, slot, source) in due {
-            let flow: Flow = serde_json::from_str(&source)?;
-            if create(&tx, &name, &Value::Null, &format!("time:{name}:{slot}")).is_ok() {
-                changed = true
-            }
-            tx.execute(
-                "UPDATE cadre_flow_definitions SET due=?1 WHERE name=?2",
-                params![flow.trigger.due(), name],
-            )?;
-        }
-        tx.commit()?;
-        db.prepare("SELECT id FROM cadre_flow_runs WHERE status='running' OR (status='waiting' AND json_extract(summary,'$.resumesAt') IS NOT NULL)")?.query_map([],|r|r.get(0))?.collect::<Result<_,_>>()?
+        db.prepare("SELECT id FROM cadre_agent_runs WHERE status='running'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?
     };
-    let mut delay = app
-        .store
-        .connection()?
-        .query_row("SELECT MIN(due) FROM cadre_flow_definitions", [], |r| {
-            r.get::<_, Option<i64>>(0)
-        })?
-        .map_or(60000, |due| {
-            (due - Utc::now().timestamp_millis()).clamp(10, 60000)
-        });
+    let mut delay = 60000;
     for id in ids {
         let mut state = load(&*app.store.connection()?, &id)?;
         let prev = state.clone();
@@ -806,21 +675,10 @@ fn tick(app: App) -> Result<Duration> {
         if state["run"]["status"] == "running" {
             delay = delay.min(1500);
         }
-        if let Some(alarm) = state["run"]["resumesAt"]
-            .as_str()
-            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
-        {
-            delay = delay.min((alarm.timestamp_millis() - Utc::now().timestamp_millis()).max(10));
-        }
     }
     let db = app.store.connection()?;
     if changed {
         streams.publish(&db)?;
-    }
-    if let Some(next) = db.query_row("SELECT min(due) FROM cadre_flow_definitions", [], |r| {
-        r.get::<_, Option<i64>>(0)
-    })? {
-        delay = delay.min((next - Utc::now().timestamp_millis()).max(10));
     }
     Ok(Duration::from_millis(delay as u64))
 }

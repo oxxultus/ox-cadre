@@ -104,7 +104,7 @@ describe("decodePreferences", () => {
       labsWarningAccepted: true,
       useLastProjectForNewThreads: false,
       lastThreadProject: { environmentId: "env-1", projectId: "proj-1" },
-      navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
+      navigationTabOrder: ["threads", "pullRequests", "usage"],
       hiddenNavigationTabs: ["usage"],
       threadSwipes: { full: "pin", secondary: "copy-thread" },
       threadRowLayout: {
@@ -117,6 +117,7 @@ describe("decodePreferences", () => {
       threadRowLayoutSetAt: "2026-11-30T10:00:00.000Z",
       connectionTracesEnabled: false,
       threadListWorkingShelfExpanded: true,
+      projectSections: [{ id: "1", name: "Work", projects: ["device-project"], collapsed: true }],
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],
       threadListToggledGroups: ["group-1", "settled:group-2"],
       threadListSnoozedShelfExpanded: true,
@@ -139,7 +140,6 @@ describe("decodePreferences", () => {
       streamingHapticsEnabled: true,
       resizeImageAttachments: false,
       openThreadsAtLastUserMessage: true,
-      workflowQuestionKind: "approval",
       agentTabOrders: { project: ["second", "first"] },
       usageLimitsShowUsed: true,
     } as const;

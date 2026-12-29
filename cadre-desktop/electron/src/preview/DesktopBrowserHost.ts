@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
+  createGuestDrag,
   type FrameDetachWatch,
   type PointerRoute,
   routeKeysToFrame,
@@ -142,6 +143,7 @@ interface AttachedTab {
   readonly debuggee: DesktopBrowserTabDebugger;
   relay: CdpRelayConnection | null;
   navigation: number;
+  readonly drag: ReturnType<typeof createGuestDrag>;
   screenshotTurn: object | null;
   /** Each keeps the guest painting while whoever queued it still waits, and focused while `held`. */
   readonly waitingScreenshots: Array<{
@@ -560,6 +562,7 @@ export const make = Effect.gen(function* () {
   };
 
   const dropRelay = (tab: AttachedTab) => {
+    tab.drag.reset();
     tab.relay = null;
     tab.downloadCompletions.clear();
     if (tab.screencasts.size > 0) {
@@ -691,6 +694,16 @@ export const make = Effect.gen(function* () {
             routeMouse,
             checkInput,
             routeKeys,
+            {
+              drag: tab.drag,
+              owner,
+              navigation,
+              check: () => {
+                checkInput();
+                if (tab.navigation !== navigation)
+                  throw new Error("The page changed during the drag.");
+              },
+            },
           ));
       if (method === "Network.clearBrowserCookies") await cookiesCleared?.();
       return result;
@@ -786,6 +799,7 @@ export const make = Effect.gen(function* () {
         },
         sessionDetached: (owner) => {
           detachedOwners.add(owner);
+          tab.drag.reset(owner);
           dropSessionHolds(tab, owner);
         },
         receivesScreencast: (owner) => tab.screencasts.has(owner),
@@ -875,6 +889,7 @@ export const make = Effect.gen(function* () {
     tabs.delete(id);
     const announced = tab.stopWaiting === null;
     tab.stopWaiting?.();
+    tab.drag.reset();
     tab.relay = null;
     tab.downloadCompletions.clear();
     tab.debuggee.debugger.off("message", tab.onMessage);
@@ -901,6 +916,7 @@ export const make = Effect.gen(function* () {
       debuggee,
       relay: null,
       navigation: 0,
+      drag: createGuestDrag(debuggee.debugger),
       screenshotTurn: null,
       waitingScreenshots: [],
       downloadDirectory: null,
@@ -924,6 +940,7 @@ export const make = Effect.gen(function* () {
       focusReleasing: false,
       screencasts: new Map(),
       onMessage: (_event, method, params, sessionId) => {
+        if (method === "Input.dragIntercepted" && tab.drag.intercept(params, sessionId)) return;
         if (method === "Page.downloadWillBegin") {
           const guid = (params as { guid?: unknown } | undefined)?.guid;
           tab.pendingDownloadGuid = typeof guid === "string" ? guid : null;
@@ -968,7 +985,10 @@ export const make = Effect.gen(function* () {
       },
       onNavigationStarted: (event) => {
         if (!event.isMainFrame) return;
-        if (!event.isSameDocument) tab.navigation++;
+        if (!event.isSameDocument) {
+          tab.drag.reset();
+          tab.navigation++;
+        }
         if (tab.leave === null) return;
         if (tab.leave.state === "blocked") {
           if (event.isSameDocument) return;
@@ -983,6 +1003,7 @@ export const make = Effect.gen(function* () {
         tab.capturing.clear();
         dropFocusHolds(tab);
         // A press taken after the navigation started still aimed at the document it replaced.
+        tab.drag.reset();
         tab.navigation++;
         if (tab.screenshotTurn !== null) nextScreenshot(tab);
       },

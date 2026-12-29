@@ -53,7 +53,6 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffectEvent, useState, type ReactNode } from "react";
 import { msg } from "gt-i18n";
 
-import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import {
   Text,
   View,
@@ -65,8 +64,6 @@ import {
   type TextInputRef,
 } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
-import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
-import type { DetailRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentProjects } from "../../state/threads.ts";
@@ -160,15 +157,7 @@ function Actions({ items }: { items: Action[] }) {
 }
 
 type Env = { environmentId: EnvironmentId; label?: string | null };
-export function AgentPanel({
-  open,
-  onToggle,
-  environments,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  environments: readonly Env[];
-}) {
+export function AgentPanel({ environments }: { environments: readonly Env[] }) {
   const m = useMessages();
   const [env, setEnv] = useState<EnvironmentId>();
   const current = environments.find((e) => e.environmentId === env) ?? environments[0];
@@ -176,21 +165,6 @@ export function AgentPanel({
     (p) => p.environmentId === current?.environmentId && !p.isScratch && !p.archivedAt,
   );
   const [last, keep] = useState<{ environmentId: EnvironmentId; tab: string }>();
-  if (!open)
-    return (
-      <Stack>
-        <Button label={m(msg("Agents"))} onPress={onToggle} />
-      </Stack>
-    );
-  const back = (
-    <Button
-      label={m(msg("Workflows"))}
-      icon="chevron.left"
-      tone="text"
-      compact
-      onPress={onToggle}
-    />
-  );
   return (
     <Stack>
       {environments.length > 1 ? (
@@ -213,11 +187,9 @@ export function AgentPanel({
           keep={(tab) => keep({ environmentId: current.environmentId, tab })}
           projectId={projects[0]?.id ?? null}
           projects={projects}
-          back={back}
         />
       ) : (
         <>
-          {back}
           <Label>{m(msg("Environment"))}</Label>
         </>
       )}
@@ -231,9 +203,7 @@ function Tabs({
   projects,
   initial,
   keep,
-  back,
 }: Target & {
-  back: ReactNode;
   initial: string;
   keep: (v: string) => void;
   projects: EditProps["projects"];
@@ -283,7 +253,6 @@ function Tabs({
   if (!source || !feed)
     return (
       <>
-        {back}
         <Label>
           {files._tag === "Failure" || live._tag === "Failure"
             ? m(msg("Could not load agents."))
@@ -441,7 +410,7 @@ function Tabs({
         <View
           layout={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
         >
-          <View layout={{ flex: 1 }}>{back}</View>
+          <View layout={{ flex: 1 }} />
           <Button
             tone="text"
             compact
@@ -650,12 +619,21 @@ function Tabs({
             : null}
           {current ? (
             canStop ? (
-              <Button
-                label={m(msg("Stop"))}
-                tone="danger"
-                disabled={busy}
-                onPress={() => void act("stop")}
-              />
+              <Row>
+                {current.status === "paused" ? (
+                  <Button
+                    disabled={busy}
+                    label={m(msg("Resume"))}
+                    onPress={() => void act("resume")}
+                  />
+                ) : null}
+                <Button
+                  label={m(msg("Stop"))}
+                  tone="danger"
+                  disabled={busy}
+                  onPress={() => void act("stop")}
+                />
+              </Row>
             ) : null
           ) : canSend && active.allowed ? (
             <>
@@ -855,8 +833,6 @@ function Reply({
 }) {
   const m = useMessages();
   const theme = useTheme();
-  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const splitRole = useSplitRole();
   const result = useAtomValue(
     serverEnvironment.workflowRun({ environmentId, input: { runId: run.runId } }),
   );
@@ -906,18 +882,12 @@ function Reply({
         ))}
       {run.agentTransfer ? <Label>{agentTransferNotice(m, run.agentTransfer)}</Label> : null}
       {run.detail && run.status === "completed" ? <Label>{run.detail}</Label> : null}
-      <Button
-        label={m(msg("Details"))}
-        tone="text"
-        compact
-        onPress={() =>
-          selectSplitDetail<DetailRoutes, "WorkflowRun">(navigation, splitRole, "WorkflowRun", {
-            environmentId,
-            runId: run.runId,
-            title: run.title,
-          })
-        }
-      />
+      {run.status === "paused" || run.status === "cancelled" ? (
+        <Label>
+          {(run.status === "paused" ? m(msg("Paused")) : m(msg("Cancelled"))) +
+            (run.detail ? " · " + run.detail : "")}
+        </Label>
+      ) : null}
     </Stack>
   );
 }

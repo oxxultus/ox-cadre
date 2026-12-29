@@ -80,6 +80,37 @@ pub(super) fn snapshot(response: &Value) -> Result<Value> {
 }
 
 impl Provider {
+    // Keep the final read of a burst, including a turn completed during an earlier probe.
+    pub(super) fn schedule_limits(self: &Arc<Self>) {
+        if !self.usage_allowed
+            || !(self.driver == Driver::Codex
+                || matches!(self.local_cli, Some(super::LocalCli::Antigravity)))
+        {
+            return;
+        }
+        let Ok(mut pool) = self.lock() else { return };
+        if pool.limits_pending {
+            return;
+        }
+        pool.limits_pending = true;
+        let soon = tokio::time::Instant::now() + Duration::from_secs(1);
+        let at = pool.next_limits_read.map_or(soon, |next| next.max(soon));
+        let provider = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(at).await;
+            let Some(provider) = provider.upgrade() else {
+                return;
+            };
+            if let Ok(mut pool) = provider.lock() {
+                pool.limits_pending = false;
+                pool.next_limits_read = Some(tokio::time::Instant::now() + Duration::from_secs(10));
+            } else {
+                return;
+            }
+            let _ = provider.refresh_limits().await;
+        });
+    }
+
     pub(super) async fn refresh_limits(&self) -> Result<()> {
         if !self.installed() || !self.usage_allowed {
             return Ok(());

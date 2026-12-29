@@ -143,16 +143,6 @@ export function ReopenClosedViewShortcut() {
     return planNextReopen(entries, (entry) => {
       const ref = entry.threadRef;
       const panel = selectThreadRightPanelState(panelsByThread, ref);
-      if (entry.kind === "panel-tab" && entry.surface.kind === "workflow-run") {
-        return {
-          environmentKnown: false,
-          catalogReady: true,
-          ownerExists: false,
-          sideChatExists: false,
-          shellLive: false,
-          panel,
-        };
-      }
       if (isGlobalPullRequests(ref) || isGlobalIssues(ref)) {
         return {
           environmentKnown: true,

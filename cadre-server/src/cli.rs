@@ -359,17 +359,12 @@ pub(super) async fn request() -> Result<()> {
         ["auth", "session", "issue"] => "session",
         ["auth", "pairing", "create"] | ["pair"] => "pair",
         ["doctor"] => "doctor",
-        ["workflow", "list"] => "workflow.list",
-        ["workflow", "start", _] => "workflow.start",
-        ["workflow", "show", _] => "workflow.show",
-        ["workflow", "resume", _] => "workflow.resume",
-        ["workflow", "cancel", _] => "workflow.cancel",
         ["project", "add", _] => "project.add",
         ["thread", "start", _, _] => "thread.start",
         ["thread", "send", _, _] => "thread.send",
         ["thread", "show", _] => "thread.show",
         _ => bail!(
-            "Expected pair, auth pairing create, auth session issue, project add, thread start/send/show, workflow list/start/show/cancel/resume or doctor"
+            "Expected pair, auth pairing create, auth session issue, project add, thread start/send/show or doctor"
         ),
     };
     let mut target = cmd.get(2).map(|x| x.to_string());

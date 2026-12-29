@@ -1,3 +1,4 @@
+import { isSupportedProvider } from "../providerClients.ts";
 import {
   type EnvironmentId,
   isProviderWorkspaceSnapshotPending,
@@ -573,9 +574,14 @@ export function makeServerConfigValueResolver() {
     const config = resolveServerConfigValue(projection, initialConfig);
     if (config === null) return null;
     const merged = withFetchedWorkspaceSnapshots(config, fetched);
-    if (merged === config) return config;
-    // Keep provider identities stable across config events; the projection already reuses the rest.
-    previousProviders = reuseUnchanged(previousProviders, merged.providers);
+    // Older remote servers can still advertise retired providers. Keep raw data for deltas.
+    const providers = merged.providers.filter((provider) => {
+      const account = merged.settings.providerInstances[provider.instanceId];
+      if (provider.driver === "acpRegistry" && !account) return true;
+      return isSupportedProvider({ driver: provider.driver, config: account?.config });
+    });
+    if (merged === config && providers.length === merged.providers.length) return config;
+    previousProviders = reuseUnchanged(previousProviders, providers);
     return { ...merged, providers: previousProviders };
   };
 }

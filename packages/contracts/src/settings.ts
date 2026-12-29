@@ -2133,6 +2133,13 @@ export const resolveReportedProviderEnabled = (
   projectId: ProjectId | null,
   provider: ReportedProvider,
 ): boolean => {
+  // A server can launch ACP agents from its CLI without a client-editable instance.
+  if (
+    provider.driver === "acpRegistry" &&
+    !Object.hasOwn(settings.providerInstances, provider.instanceId)
+  ) {
+    return provider.enabled && provider.installed && provider.availability !== "unavailable";
+  }
   if (!reportedLegacyGrokStillRuns(provider)) {
     return resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId);
   }

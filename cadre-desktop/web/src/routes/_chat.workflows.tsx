@@ -1,9 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { WorkflowsPage } from "../components/workflows/WorkflowsPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+
+// Older clients saved this location as the home of agent runs.
 export const Route = createFileRoute("/_chat/workflows")({
-  validateSearch: (raw: Record<string, unknown>): { env?: string; run?: string } => ({
-    ...(typeof raw.env === "string" ? { env: raw.env } : {}),
-    ...(typeof raw.run === "string" ? { run: raw.run } : {}),
-  }),
-  component: WorkflowsPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/agents", replace: true });
+  },
 });

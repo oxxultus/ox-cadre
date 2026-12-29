@@ -4080,11 +4080,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (target) openThreadLink(target);
       return;
     }
-    const workflowRun = parseWorkflowRunHref(href);
-    if (workflowRun) {
-      navigation.navigate("WorkflowRun", workflowRun);
-      return;
-    }
+    if (parseWorkflowRunHref(href)) return;
     const media = resolveMarkdownMediaPreview(href, {
       environmentId: props.environmentId,
       threadId: props.threadId,

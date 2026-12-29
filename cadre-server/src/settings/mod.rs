@@ -659,6 +659,12 @@ impl Settings {
 
     fn public(&self, state: &Snapshot) -> Value {
         let mut value = state.preferences.clone();
+        if let Some(instances) = value
+            .get_mut("providerInstances")
+            .and_then(Value::as_object_mut)
+        {
+            instances.retain(|_, record| crate::provider::supported_instance(record));
+        }
         generators::redact(&mut value);
         self.agent_servers
             .lock()

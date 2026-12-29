@@ -11,12 +11,6 @@ import {
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
 import { modelShortName } from "@t3tools/provider-core/modelShortName";
-import { cursorClient } from "@t3tools/provider-cursor/client";
-import { fxClient } from "@t3tools/provider-fx/client";
-import { kiroClient } from "@t3tools/provider-kiro/client";
-import { museClient } from "@t3tools/provider-muse/client";
-import { openCodeClient } from "@t3tools/provider-opencode/client";
-import { piClient } from "@t3tools/provider-pi/client";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
@@ -65,9 +59,6 @@ export const providerClients = makeProviderClientRegistry([
     acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
   },
-  cursorClient,
-  fxClient,
-  openCodeClient,
   {
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",
@@ -76,11 +67,30 @@ export const providerClients = makeProviderClientRegistry([
     settingsSchema: AntigravitySettings,
     nativeCommandsShadowSkills: true,
   },
-  kiroClient,
-  museClient,
-  piClient,
   acpRegistryClient,
 ]);
+
+const registryAgents = new Set(
+  providerClients.definitions.flatMap((definition) => definition.acpRegistryAgentIds ?? []),
+);
+
+export function isSupportedRegistryAgent(id: string) {
+  return registryAgents.has(id);
+}
+
+export function isSupportedProvider(instance: Pick<ProviderInstanceConfig, "driver" | "config">) {
+  if (instance.driver !== "acpRegistry") return providerClients.get(instance.driver) !== undefined;
+  const config = instance.config;
+  if (!config || typeof config !== "object") return false;
+  if ("agentId" in config && typeof config.agentId === "string" && config.agentId) {
+    return isSupportedRegistryAgent(config.agentId);
+  }
+  return (
+    "commandPath" in config &&
+    typeof config.commandPath === "string" &&
+    /(?:^|[\\/])agy(?:\.exe)?$/.test(config.commandPath)
+  );
+}
 
 export function getProviderClient(driver: string | null | undefined) {
   return isProviderDriverKind(driver) ? providerClients.get(driver) : undefined;

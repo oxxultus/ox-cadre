@@ -26,7 +26,7 @@ mod local_cli;
 use local_cli::LocalCli;
 pub(crate) mod mcp;
 pub(crate) mod registry;
-pub(crate) use instances::Instances;
+pub(crate) use instances::{Instances, supported_instance};
 mod delivery;
 mod selection;
 mod session;
@@ -111,6 +111,8 @@ struct PendingApproval {
 #[derive(Default)]
 struct Pool {
     setup: setup::State,
+    limits_pending: bool,
+    next_limits_read: Option<Instant>,
     steering: HashMap<String, mpsc::Sender<cadre_codex::SteerInput>>,
     workflow_stops: HashMap<String, mpsc::Sender<claude::StopRequest>>,
     idle: HashMap<String, Idle>,
@@ -384,6 +386,9 @@ pub(crate) async fn isolated_text(
         crate::diagnostics::usage::record_generation(app, &usage_id, usage)
     })
     .await?;
+    if purpose == "agent-room" {
+        agent.schedule_limits();
+    }
     Ok((selection, text))
 }
 

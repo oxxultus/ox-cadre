@@ -1,14 +1,12 @@
 import { useGT } from "gt-react";
-import { PlusIcon, SearchIcon, SquarePenIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarBrand, SidebarQuickLinks } from "./SidebarChrome";
 
 export interface SidebarThreadHeaderProps {
-  projectsExpanded: boolean;
-  onToggleProjects: () => void;
-  onAddProject: () => void;
+  projectsHeader: ReactNode;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
@@ -19,9 +17,7 @@ export interface SidebarThreadHeaderProps {
 }
 
 export function SidebarThreadHeader({
-  projectsExpanded,
-  onToggleProjects,
-  onAddProject,
+  projectsHeader,
   projectScope,
   onNewThread,
   newThreadDisabled,
@@ -77,26 +73,7 @@ export function SidebarThreadHeader({
         </span>
       </SharedTooltipTrigger>
       <SidebarQuickLinks />
-      <div className="group/projects mx-1 mt-4 flex items-center justify-between ps-2 text-xs font-medium text-muted-foreground">
-        <button
-          type="button"
-          aria-expanded={projectsExpanded}
-          onClick={onToggleProjects}
-          className="h-8 flex-1 cursor-pointer rounded-md text-start outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          {gt`Projects`}
-        </button>
-        <span className="opacity-0 group-hover/projects:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            aria-label={gt`Add project`}
-            onClick={onAddProject}
-          >
-            <PlusIcon />
-          </Button>
-        </span>
-      </div>
+      {projectsHeader}
     </div>
   );
 }

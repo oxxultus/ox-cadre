@@ -8,7 +8,6 @@ pub(crate) mod forward;
 mod history;
 mod members;
 pub(crate) use members::repair_rooms;
-mod hooks;
 mod web_apps;
 pub(crate) use web_apps::agent_action;
 
@@ -23,7 +22,6 @@ use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
 
 pub(crate) use engine::start;
-pub(crate) use hooks::hook;
 fn now() -> String {
     crate::scheduled::time::iso(Utc::now())
 }
@@ -55,7 +53,7 @@ impl Engine {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Streams>> {
         self.serial
             .lock()
-            .map_err(|_| anyhow::anyhow!("Workflow engine unavailable"))
+            .map_err(|_| anyhow::anyhow!("Agent service unavailable"))
     }
 }
 impl Streams {
@@ -142,13 +140,11 @@ fn script(path: &str) -> Result<Value, &'static str> {
 }
 
 fn denied(scope: &str) -> Value {
-    json!({"_tag":"EnvironmentAuthorizationError","requiredScope":scope,"message":"Workflow permission required"})
+    json!({"_tag":"EnvironmentAuthorizationError","requiredScope":scope,"message":"Agent permission required"})
 }
 fn permissions(access: Permissions, tag: &str) -> Result<(), Value> {
     match tag {
-        "workflows.saveDefinition" | "workflows.deleteDefinition" | "workflows.hook"
-            if !access.terminal_operate =>
-        {
+        "workflows.saveDefinition" | "workflows.deleteDefinition" if !access.terminal_operate => {
             Err(denied("terminal:operate"))
         }
         "workflows.answer" | "workflows.cancel" | "workflows.resume" | "workflows.start"
@@ -168,7 +164,7 @@ fn permissions(access: Permissions, tag: &str) -> Result<(), Value> {
 pub async fn call(
     app: App,
     access: Permissions,
-    current: Uuid,
+
     tag: String,
     input: Value,
 ) -> Result<ServiceReply, Value> {
@@ -206,14 +202,14 @@ pub async fn call(
             if !access.file_read {return Err(denied("filesystem:read"))}
             if input["input"]["append"]==true && !access.terminal_operate {return Err(denied("terminal:operate"))}
         }
-        invoke(&app,current,&tag,&input, access.file_read && access.terminal_operate, authorized)
+        invoke(&app,&tag,&input, access.file_read && access.terminal_operate, authorized)
             .map_err(|err|json!({"_tag":"WorkflowRequestError","message":err.to_string()}))
     }).await.map_err(|_|denied("orchestration:operate"))?
 }
 
 fn invoke(
     app: &App,
-    current: Uuid,
+
     tag: &str,
     input: &Value,
     web_access: bool,
@@ -241,7 +237,7 @@ fn invoke(
         tag,
         "workflows.resume" | "workflows.answer" | "workflows.cancel"
     ) {
-        engine::action(app, current, tag, input, &mut streams)?;
+        engine::action(app, tag, input, &mut streams)?;
         streams.changed(&*app.store.connection()?)?;
         return Ok((Value::Null, None));
     }
@@ -295,8 +291,6 @@ fn invoke(
         }
         "workflows.getDefinition" => definition::files(&db, true)?,
         "workflows.get" => history::get(&db, required(input, "runId")?)?,
-        "workflows.about" => history::about(&db, input)?,
-        "workflows.hook" => definition::hook_path(&db, input)?,
         "workflows.start" => {
             let name = required(input, "name")?;
             let req = required(input, "requestId")?;
@@ -323,114 +317,33 @@ fn invoke(
                 Err(e) => json!({"changed":false,"problems":[{"message":e.to_string()}]}),
             }
         }
-        _ => bail!("Unsupported workflow action"),
+        _ => bail!("Unsupported agent action"),
     };
     Ok((res, None))
-}
-
-// Only the current project's manual workflows are editable through a chat turn. Enabling
-// unattended triggers and answering human gates stay explicit client actions.
-pub(crate) fn for_chat(app: &App, project: &str, model: &Value, args: &Value) -> Result<Value> {
-    ensure!(
-        !project.is_empty() && app.store.can_edit(),
-        "Select a writable project"
-    );
-    let mut streams = app.workflows.lock()?;
-    let db = app.store.connection()?;
-    let out = chat_request(&db, project, model, args)?;
-    if matches!(args["action"].as_str(), Some("start" | "save")) {
-        streams.changed(&db)?;
-    }
-    Ok(out)
-}
-fn chat_request(db: &Connection, project: &str, model: &Value, args: &Value) -> Result<Value> {
-    let action = required(args, "action")?;
-    if action == "list" {
-        let mut list = definition::files(db, false)?;
-        list.as_array_mut()
-            .unwrap()
-            .retain(|f| f["projectId"] == project);
-        return Ok(list);
-    }
-    let name = required(args, "name")?;
-    if conversation::kind(name).is_some() {
-        ensure!(action == "start", "Manage agent profiles in Agents");
-        ensure!(
-            args["input"].get("miniApp").is_none()
-                && args["input"].get("projectId").is_none_or(|p| p == project),
-            "Use the current project"
-        );
-    }
-    let existing: Option<String> = db
-        .query_row(
-            "SELECT source FROM cadre_flow_definitions WHERE name=?1",
-            [name],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(source) = existing.as_deref() {
-        let flow: Flow = serde_json::from_str(source)?;
-        ensure!(flow.project_id == project, "Unknown workflow");
-        if action == "read" {
-            return Ok(serde_json::from_str(source)?);
-        }
-        ensure!(
-            matches!(flow.trigger, definition::Trigger::Manual),
-            "Automatic workflows are managed in the editor"
-        );
-    } else {
-        ensure!(action == "save", "Unknown workflow")
-    }
-    let out = match action {
-        "save" => {
-            let mut steps = args["steps"].clone();
-            for step in steps.as_array_mut().context("Missing steps")? {
-                if step["kind"] == "agent" && step["modelSelection"].is_null() {
-                    step["modelSelection"] = model.clone()
-                }
-            }
-            let flow: Flow = serde_json::from_value(
-                json!({"projectId":project,"title":args["title"],"steps":steps}),
-            )?;
-            let source = serde_json::to_string(&flow)?;
-            definition::change(db, &json!({"name":name,"source":source}), false)?;
-            json!({"saved":name})
-        }
-        "start" => {
-            let key = required(args, "requestId")?;
-            ensure!(definition::valid_id(key), "Invalid request ID");
-            json!({"runId":engine::create(db,name,&args["input"],&format!("chat:{project}:{name}:{key}"))?})
-        }
-        _ => bail!("Unsupported workflow operation"),
-    };
-
-    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn chat_workflows_keep_project_scope_and_manual_triggers() -> Result<()> {
+    fn retired_workflows_are_inert_and_do_not_hide_agent_replies() -> Result<()> {
         let root = tempfile::tempdir()?;
         let store = crate::store::Store::editable(&root.path().canonicalize()?)?;
         let db = store.connection()?;
-        db.execute_batch("INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
-            VALUES('p','project','/tmp','[]','2026-01-01','2026-01-01');")?;
-        let model = json!({"instanceId":"devReplay","model":"demo"});
-        let request = |project: &str, args: Value| chat_request(&db, project, &model, &args);
-        let save = json!({"name":"verify","action":"save","title":"Check","steps":[{"kind":"agent","id":"a","name":"review","prompt":"Review changes"}]});
-        request("p", save.clone())?;
-        let read = json!({"name":"verify","action":"read"});
-        let flow = request("p", read.clone())?;
-        assert_eq!(flow["steps"][0]["modelSelection"], model);
-        assert_eq!(flow["trigger"]["type"], "manual");
-        assert!(request("other", read).is_err());
-        assert!(request("other", save).is_err());
-        let start = json!({"action":"start","name":"verify","requestId":"repeat"});
-        assert!(request("other", start.clone()).is_err());
-        assert_eq!(request("p", start.clone())?, request("p", start)?);
-        assert!(request("p", json!({"action":"answer","name":"verify"})).is_err());
+        db.execute_batch("INSERT INTO cadre_flow_definitions(name,source,version,due) VALUES('old','{}',1,0);
+        INSERT INTO cadre_flow_runs(id,name,status,started,summary,state) VALUES('old','old','running','0','{}','{}');")?;
+        assert!(definition::change(&db, &json!({"name":"old","source":"{}"}), false).is_err());
+        assert!(engine::create(&db, "old", &Value::Null, "manual:old").is_err());
+        assert!(history::get(&db, "old").is_err());
+        assert_eq!(history::counts(&db)?["total"], 0);
+        let snapshot = history::snapshot(&db, None)?;
+        assert_eq!(snapshot["runs"], json!([]));
+        assert_eq!(snapshot["workflows"], json!([]));
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM cadre_flow_runs", [], |row| row
+                .get::<_, i64>(0))?,
+            1
+        );
         Ok(())
     }
     #[test]

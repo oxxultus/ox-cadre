@@ -1,3 +1,4 @@
+import { ProjectSectionSheet } from "./features/threads/ProjectSectionSheet";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -153,8 +154,6 @@ import { SettingsProjectOverviewRouteScreen } from "./features/settings/Settings
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { WebMiniAppScreen } from "./features/workflows/WebMiniAppScreen";
-import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
-import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
@@ -228,7 +227,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
-  WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg`Set up ${{ product: "Cadre Connect" }}`,
   Connections: msg("Environments"),
@@ -821,18 +819,13 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: WebMiniAppScreen,
       options: modalRoute({ header: "solid" }),
     }),
-    WorkflowRun: createNativeStackScreen({
-      screen: WorkflowRunRouteScreen,
-      linking: { path: "workflows/:environmentId/:runId" },
-      options: pageRoute(),
-    }),
-    WorkflowStep: createNativeStackScreen({
-      screen: WorkflowStepSheet,
-      options: sheetRoute({ detent: 0.6, androidMaxDetent: 0.95 }),
-    }),
     ThreadBackgroundWork: createNativeStackScreen({
       screen: ThreadBackgroundWorkSheet,
       options: sheetRoute({ detent: 0.82, androidMaxDetent: 0.95 }),
+    }),
+    ProjectSectionEdit: createNativeStackScreen({
+      screen: ProjectSectionSheet,
+      options: sheetRoute({ detent: 0.82, itemStyle: "editor" }),
     }),
     ThreadGroupEdit: createNativeStackScreen({
       screen: ThreadGroupEditSheet,

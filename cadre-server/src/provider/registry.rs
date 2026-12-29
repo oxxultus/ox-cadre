@@ -21,6 +21,10 @@ struct Agent {
     package: Value,
 }
 
+pub(super) fn supported(id: &str) -> bool {
+    matches!(id, "codex-acp" | "antigravity-acp" | "claude-acp")
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -41,7 +45,7 @@ fn valid_url(value: &Value) -> bool {
 
 fn decode(row: &Value, target: &str) -> Option<Agent> {
     let id = row["id"].as_str()?;
-    if !valid_id(id) {
+    if !supported(id) {
         return None;
     }
     for (key, max) in [("name", 160), ("version", 128), ("description", 1024)] {
@@ -258,7 +262,7 @@ pub(crate) async fn call(
             .flatten()
             .filter(|(key, row)| {
                 row["driver"] == "acpRegistry"
-                    && row["config"]["agentId"].is_string()
+                    && row["config"]["agentId"].as_str().is_some_and(supported)
                     && input
                         .get("instanceId")
                         .is_none_or(|v| v.as_str() == Some(key.as_str()))
@@ -308,6 +312,9 @@ pub(crate) async fn call(
         .as_str()
         .filter(|s| valid_id(s))
         .ok_or_else(|| fail("agent_not_found", "Invalid agent identifier."))?;
+    if tag != "server.uninstallAcpRegistryManagedBinary" && !supported(id) {
+        return Err(fail("agent_not_found", "Unsupported provider."));
+    }
     let _lock = registry.installs.lock().await;
     let in_use = app
         .providers

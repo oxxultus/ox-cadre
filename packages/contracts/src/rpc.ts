@@ -476,8 +476,6 @@ import {
   WorkflowRunDetail,
   WorkflowRunGetInput,
   WorkflowRunResumeInput,
-  WorkflowRunsAbout,
-  WorkflowRunsAboutInput,
   WorkflowCounts,
   WorkflowRunsUpdate,
   WorkflowRunsSubscribeInput,
@@ -714,11 +712,9 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
 
   workflowsStart: "workflows.start",
-  workflowsHook: "workflows.hook",
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
-  workflowsAbout: "workflows.about",
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
@@ -2657,20 +2653,9 @@ const WsWorkflowsStartRpc = Rpc.make(WS_METHODS.workflowsStart, {
   success: Schema.Struct({ runId: Schema.String }),
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
-const WsWorkflowsHookRpc = Rpc.make(WS_METHODS.workflowsHook, {
-  payload: Schema.Struct({ name: Schema.String, rotate: Schema.optionalKey(Schema.Boolean) }),
-  success: Schema.Struct({ path: Schema.String }),
-  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
-});
 const WsWorkflowsGetRpc = Rpc.make(WS_METHODS.workflowsGet, {
   payload: WorkflowRunGetInput,
   success: WorkflowRunDetail,
-  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
-});
-
-const WsWorkflowsAboutRpc = Rpc.make(WS_METHODS.workflowsAbout, {
-  payload: WorkflowRunsAboutInput,
-  success: WorkflowRunsAbout,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
@@ -2929,11 +2914,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsStartRpc,
-  WsWorkflowsHookRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,
-  WsWorkflowsAboutRpc,
   WsWorkflowsAnswerRpc,
   WsWorkflowsResumeRpc,
   WsWorkflowsCancelRpc,

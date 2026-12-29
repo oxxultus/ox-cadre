@@ -38,7 +38,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { AgentModelField } from "./WorkflowEditor";
+import { AgentModelField } from "./AgentModelField";
 import { Textarea } from "../ui/textarea";
 import { FlowSelect } from "./FlowSelect";
 

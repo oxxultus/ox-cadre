@@ -56,14 +56,7 @@ const TEST_ONLY_DEPS = {
     "@t3tools/mobile-nitro",
     "@t3tools/web",
   ],
-  "@t3tools/provider-pi": ["@t3tools/client-runtime"],
-  "@t3tools/scripts": [
-    "@t3tools/desktop",
-    "@t3tools/mobile",
-    "@t3tools/web",
-    "@cadre/server",
-    "@t3tools/provider-cursor",
-  ],
+  "@t3tools/scripts": ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web", "@cadre/server"],
 };
 const BUILD_ONLY_DEPS = { "@t3tools/desktop": ["@t3tools/web", "@cadre/server"] };
 

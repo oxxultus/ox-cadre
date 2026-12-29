@@ -37,8 +37,11 @@ export function SettingsNavigationRouteScreen() {
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
   const enabled = useEnabledNavigationTabs();
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const hidden = resolveHiddenNavigationTabs(
+  const savedHidden = resolveHiddenNavigationTabs(
     AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+  );
+  const hidden = savedHidden.filter(
+    (key) => key !== "pullRequests" || savedHidden.includes("issues"),
   );
   const customizable = navigationCustomizationAvailable();
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
@@ -58,7 +61,9 @@ export function SettingsNavigationRouteScreen() {
         <SettingsSection title={customizable ? gt`Tab order` : gt`Navigation entries`}>
           {order
             .filter(
-              (tab) => customizable || OPTIONAL_NAVIGATION_ENTRIES.some((entry) => entry === tab),
+              (tab) =>
+                tab !== "issues" &&
+                (customizable || OPTIONAL_NAVIGATION_ENTRIES.some((entry) => entry === tab)),
             )
             .map((tab, index) => (
               <View key={tab} className="flex-row items-center gap-3 px-4 py-3">

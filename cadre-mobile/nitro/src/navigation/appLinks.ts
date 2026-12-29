@@ -6,13 +6,12 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 
 /**
  * Where a link opens. cadre-mobile/expo's paths (Stack.tsx), mapped onto Nitro's tabs: threads and
- * workflow runs in Chats, pull requests and issues in PRs, settings pages in Settings.
+ * pull requests and issues in PRs, settings pages in Settings.
  */
 export type AppLink =
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
-  | { readonly kind: "workflows" }
-  | { readonly kind: "workflow-run"; readonly environmentId: string; readonly runId: string }
+  | { readonly kind: "agents" }
   | { readonly kind: "new-chat"; readonly promptSearch?: string }
   | {
       readonly kind: "thread";
@@ -113,7 +112,6 @@ export type SettingsLinkScreen =
         | "LicenseDetail"
         | "OverflowChats"
         | "OverflowPullRequests"
-        | "OverflowIssues"
         | "OverflowUsage"
       >;
     };
@@ -218,13 +216,8 @@ export function parseAppLink(href: string, hostedOrigin = HOSTED_APP_URL): AppLi
       const promptSearch = promptLinkSearchFromQuery(query);
       return promptSearch ? { kind: "new-chat", promptSearch } : { kind: "new-chat" };
     }
-    case "workflows": {
-      if (segments.length === 1) return { kind: "workflows" };
-      const environmentId = decode(segments[1]);
-      const runId = decode(segments[2]);
-      if (!environmentId || !runId || segments.length !== 3) return null;
-      return { kind: "workflow-run", environmentId, runId };
-    }
+    case "agents":
+      return segments.length === 1 ? { kind: "agents" } : null;
     case "threads": {
       const environmentId = decode(segments[1]);
       const threadId = decode(segments[2]);

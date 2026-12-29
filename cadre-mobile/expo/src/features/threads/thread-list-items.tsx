@@ -1,3 +1,5 @@
+import { isSectionFolderKey } from "@t3tools/client-runtime/state/home-project-scopes";
+import { ProjectSectionHeader } from "./ProjectSectionSheet";
 import { PROJECT_ICON_COLORS } from "@t3tools/shared/mobileTheme";
 import {
   threadColorOptions,
@@ -1100,6 +1102,16 @@ export function renderThreadListProjectFolderRow(input: {
       />
     );
   }
+  if (isSectionFolderKey(input.item.folderKey))
+    return (
+      <ProjectSectionHeader
+        folderKey={input.item.folderKey}
+        scopes={input.scopeByKey}
+        collapsed={input.item.collapsed}
+        onToggle={input.onToggle}
+        sidebarPane={input.pane === "sidebar"}
+      />
+    );
   const scope = input.scopeByKey.get(input.item.folderKey);
   if (scope === undefined) return null;
   const targetProject = input.resolveNewThreadProject(scope);

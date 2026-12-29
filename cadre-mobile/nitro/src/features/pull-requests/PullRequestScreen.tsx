@@ -24,7 +24,6 @@ import {
   type PullRequestArtifactSelection,
 } from "@t3tools/client-runtime/state/pull-requests";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { workflowRunsAboutPullRequest } from "@t3tools/client-runtime/workflows";
 import { pullRequestArtifactDocument } from "@t3tools/shared/pullRequestArtifact";
 import type {
   EnvironmentId,
@@ -142,7 +141,6 @@ import { PullRequestAgentCard } from "./PullRequestAgentCard.tsx";
 import { PullRequestFilesScreen } from "./PullRequestFilesScreen.tsx";
 import { ForgeChangeRequest, ForgeMarkdown } from "../forge/ForgeMarkdown.tsx";
 import { CardGroup, CardRow, DiffStats, PrimaryButton, SectionHeading } from "./PullRequestUI.tsx";
-import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout.tsx";
 import {
   type GuideNotice,
   GuideNoticeCard,
@@ -188,7 +186,6 @@ type Rows = {
   };
   description: { readonly pr: PullRequestDetail };
   artifacts: PullRequestArtifactPage;
-  workflowRuns: { readonly pr: PullRequestDetail };
   filesHeading: { readonly summary: string };
   file: { readonly file: ReviewRenderableFile; readonly viewed: boolean };
   filesMore: { readonly busy: boolean };
@@ -532,21 +529,6 @@ function AgentRow(props: Rows["agent"]) {
   return <PullRequestAgentCard params={overview.params} pr={props.pr} />;
 }
 
-/** apps/mobile's WorkflowRunsAbout under the description: the runs about this pull request. */
-function WorkflowRunsRow(props: Rows["workflowRuns"]) {
-  const overview = useContext(OverviewContext);
-  if (overview === null) return null;
-  const { params } = overview;
-  return (
-    <WorkflowRunsAbout
-      item={workflowRunsAboutPullRequest(params, props.pr.url)}
-      headingSize={17}
-      paddingHorizontal={16}
-      paddingBottom={20}
-    />
-  );
-}
-
 function GuideNoticeRow(props: Rows["guideNotice"]) {
   const { guideNoticeAction } = useScreenActions();
   return (
@@ -614,7 +596,6 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.fresh === right.data.fresh,
   description: (left, right) => left.data.pr === right.data.pr,
   artifacts: (left, right) => left.data === right.data,
-  workflowRuns: (left, right) => left.data.pr === right.data.pr,
   filesHeading: (left, right) => left.data.summary === right.data.summary,
   file: (left, right) =>
     left.data.file === right.data.file && left.data.viewed === right.data.viewed,
@@ -669,7 +650,6 @@ const renderers: ListRenderers<Rows> = {
   stack: ({ item }) => <PullRequestStackCard number={item.data.number} />,
   description: ({ item }) => <PullRequestDescription pr={item.data.pr} />,
   artifacts: ({ item }) => <Artifacts {...item.data} />,
-  workflowRuns: ({ item }) => <WorkflowRunsRow pr={item.data.pr} />,
   filesHeading: ({ item }) => <FilesHeading summary={item.data.summary} />,
   file: ({ item }) => <FileRow {...item.data} />,
   filesMore: ({ item }) => <FilesMore busy={item.data.busy} />,
@@ -1071,7 +1051,6 @@ export function PullRequestScreen() {
         { type: "labels", key: "labels", data: { pr } },
         { type: "agent", key: "agent", data: { pr } },
         { type: "description", key: "description", data: { pr } },
-        { type: "workflowRuns", key: "workflow-runs", data: { pr } },
       );
       appendChangedFiles(items, pr.changedFiles);
     } else if (section === "artifacts" && artifacts) {

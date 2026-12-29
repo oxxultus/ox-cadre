@@ -154,6 +154,12 @@ impl Options {
             ensure!(!additional.is_empty(), "Empty ACP configuration");
             entries.extend(additional);
         }
+        entries.retain(|entry| {
+            entry.driver != Driver::AcpRegistry
+                || instances::is_agy(&entry.command)
+                || (entry.instance_id == "devReplay"
+                    && matches!(entry.args.as_slice(), [script] if Path::new(script).ends_with("scripts/dev-replay-agent.ts")))
+        });
         ensure!(entries.len() <= 16, "Too many ACP instances");
         let mut seen = std::collections::HashSet::new();
         ensure!(

@@ -260,6 +260,10 @@ impl Store {
             );
             CREATE INDEX IF NOT EXISTS cadre_flow_active ON cadre_flow_runs(status);
             CREATE INDEX IF NOT EXISTS cadre_flow_recent ON cadre_flow_runs(started DESC);
+            CREATE VIEW IF NOT EXISTS cadre_agent_runs AS
+              SELECT rowid AS sequence,* FROM cadre_flow_runs
+              WHERE (name GLOB 'cadre-agent-*' OR name GLOB 'cadre-room-*')
+              AND json_type(state,'$.agentMessage')='text';
             CREATE TABLE IF NOT EXISTS cadre_web_apps (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, updated_at TEXT NOT NULL,
                 workflow_run TEXT NOT NULL, revision INTEGER NOT NULL, version INTEGER NOT NULL,

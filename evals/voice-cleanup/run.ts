@@ -1,7 +1,6 @@
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT, ProviderInstanceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,7 +11,6 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { startCadre } from "./rust.ts";
 import { cases } from "./cases.ts";
-import { makeOpenCodeTextGeneration, buildTranscriptionPostProcessingPrompt } from "./opencode.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -33,10 +31,10 @@ if (
   !fixtures.length ||
   !Number.isSafeInteger(samples) ||
   samples < 1 ||
-  (provider !== "codex" && provider !== "opencode")
+  provider !== "codex"
 ) {
   throw new Error(
-    "Use --out <directory> --model <configured model> [--provider codex|opencode] [--case <id>] [--samples <count>].",
+    "Use --out <directory> --model <configured model> [--provider codex] [--case <id>] [--samples <count>].",
   );
 }
 const Results = Schema.fromJsonString(
@@ -57,10 +55,7 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-voice-eval-" });
-    const backend =
-      provider === "opencode"
-        ? { service: yield* makeOpenCodeTextGeneration(cwd) }
-        : { clean: yield* startCadre(cwd, model) };
+    const clean = yield* startCadre(cwd, model);
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];
@@ -77,29 +72,18 @@ await Effect.runPromise(
       const generate: Effect.Effect<
         { readonly transcription: string },
         { readonly message: string }
-      > = backend.service
-        ? backend.service.generateTranscriptionPostProcessing({
-            cwd,
-            prompt: buildTranscriptionPostProcessingPrompt(
-              custom || DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-              fixture.transcript,
-              draft,
-              fixture.cue,
-            ),
-            modelSelection: { instanceId: ProviderInstanceId.make(provider), model },
-          })
-        : backend.clean({
-            transcript: fixture.transcript,
-            draft,
-            options: {
-              speechCorrectionWord: fixture.cue ?? "",
-              speechCustomWords: [],
-              speechPostProcessingPrompt: {
-                mode: custom ? "custom" : "default",
-                customInstructions: custom ?? "",
-              },
-            },
-          });
+      > = clean({
+        transcript: fixture.transcript,
+        draft,
+        options: {
+          speechCorrectionWord: fixture.cue ?? "",
+          speechCustomWords: [],
+          speechPostProcessingPrompt: {
+            mode: custom ? "custom" : "default",
+            customInstructions: custom ?? "",
+          },
+        },
+      });
       for (let sample = 1; sample <= samples; sample++) {
         const previous = baseline.find((row) => row.id === fixture.id && row.sample === sample);
         if (values.baseline && !previous)

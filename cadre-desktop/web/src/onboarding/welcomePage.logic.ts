@@ -5,7 +5,7 @@ import {
   type ProviderInstanceConfig,
   ProviderDriverKind,
   ProviderInstanceId,
-  resolveProjectProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -35,7 +35,7 @@ export function welcomeAgentState(
   settings: ComputerSettings | null | undefined,
 ) {
   if (!isProviderAvailable(provider)) return "attention";
-  if (settings && !resolveProjectProviderInstanceEnabled(settings, null, provider.instanceId)) {
+  if (settings && !resolveReportedProviderEnabled(settings, null, provider)) {
     return "disabled";
   }
   const state = getOnboardingProviderState(provider);

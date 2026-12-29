@@ -1,3 +1,14 @@
+import {
+  ProjectSections,
+  projectSectionFor,
+  sectionMembership,
+  sectionProjectKeys,
+  partitionProjects,
+  moveSectionProjects,
+  toggleProjectSection,
+  type ProjectSection,
+} from "@t3tools/client-runtime/state/project-sections";
+import { ProjectSectionEditor, ProjectSectionHeader } from "./sidebar/ProjectSection";
 import { LazyProjectSettings, showProjectSettings } from "./projectSettingsDialogStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -1388,14 +1399,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
+  const [projectsExpanded, setProjectsExpanded] = useLocalStorage(
+    PROJECTS_EXPANDED_KEY,
+    true,
+    Schema.Boolean,
+  );
+  const [projectSections, setProjectSections] = useLocalStorage<ProjectSections, ProjectSections>(
+    "cadre:sidebar:project-sections",
+    [],
+    ProjectSections,
+  );
+  const [editingSection, setEditingSection] = useState<ProjectSection | null | undefined>(
+    undefined,
+  );
+  const membership = sectionMembership(projectSections);
+  const moveProject = useStableCallback((group: SidebarProjectSnapshot, to: string | null) => {
+    setProjectSections((current) =>
+      moveSectionProjects(current, sectionProjectKeys(group.memberProjectRefs), to),
+    );
+    if (to === null) setProjectsExpanded(true);
+  });
   const [draggedProjectKey, setDraggedProjectKey] = useState<string | null>(null);
   const draggedProject =
     draggedProjectKey === null
       ? undefined
       : projectGroups.find((group) => group.projectKey === draggedProjectKey);
+  const dropOnSection = (to: string | null) => {
+    if (draggedProject) moveProject(draggedProject, to);
+    setDraggedProjectKey(null);
+  };
   const dropProject = useStableCallback((target: SidebarProjectSnapshot) => {
     setDraggedProjectKey(null);
     if (!draggedProject || draggedProject.projectKey === target.projectKey) return;
+    const targetSection = projectSectionFor(membership, target.memberProjectRefs);
+    if (projectSectionFor(membership, draggedProject.memberProjectRefs) !== targetSection) {
+      moveProject(draggedProject, targetSection?.id ?? null);
+      return;
+    }
     const from = projectGroups.findIndex((group) => group.projectKey === draggedProject.projectKey);
     const to = projectGroups.findIndex((group) => group.projectKey === target.projectKey);
     if (from < 0 || to < 0) return;
@@ -1441,6 +1481,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
+              ...projectSections
+                .filter((s) => s !== projectSectionFor(membership, group.memberProjectRefs))
+                .map((s) => ({ id: "section:" + s.id, label: gt`Move to ${{ group: s.name }}` })),
+              ...(projectSectionFor(membership, group.memberProjectRefs)
+                ? [{ id: "ungroup-project", label: gt`Remove from group` }]
+                : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
             ],
             position,
@@ -1448,7 +1494,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure") return;
+        if (clicked.value?.startsWith("section:")) {
+          moveProject(group, clicked.value.slice("section:".length));
+          return;
+        }
         switch (clicked.value) {
+          case "ungroup-project":
+            moveProject(group, null);
+            return;
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
@@ -1484,20 +1537,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftTerminalLabels,
     excludedEnvironmentIds,
   );
-  const [projectsExpanded, setProjectsExpanded] = useLocalStorage(
-    PROJECTS_EXPANDED_KEY,
-    true,
-    Schema.Boolean,
-  );
   const visibleGroups =
     scopedProjectGroups.length > 0
       ? scopedProjectGroups
       : [...scopeGroups, ...projectGroups.filter((project) => project.archived)];
   const generalGroup = visibleGroups.find((group) => group.isScratch);
-  const folderGroups = projectsExpanded ? visibleGroups.filter((group) => !group.isScratch) : [];
+  const projectBuckets = partitionProjects(
+    projectSections,
+    visibleGroups.filter((group) => !group.isScratch),
+    (group) => group.memberProjectRefs,
+  ).filter(
+    ({ section, projects }) =>
+      !section || projects.length > 0 || (!hasEnvironmentFilter && !scopedProjectGroups.length),
+  );
+  const folderGroups = projectBuckets.flatMap(({ section, projects }) =>
+    (section ? !section.collapsed : projectsExpanded) ? projects : [],
+  );
+  const hasCustomSections = projectBuckets.some((bucket) => bucket.section !== null);
   if (generalGroup) folderGroups.push(generalGroup);
   const draftSessions = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
   const generalDraftIds: DraftId[] = [];
+  const sectionDrafts = new Map<string | null, DraftId[]>();
   const projectDraftIds: DraftId[] = [];
   for (const id of draftIds) {
     const draft = draftSessions[id];
@@ -1508,7 +1568,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     )
       generalDraftIds.push(id);
-    else if (projectsExpanded) projectDraftIds.push(id);
+    else {
+      const section = draft
+        ? projectSectionFor(membership, [
+            { environmentId: draft.environmentId, projectId: draft.projectId },
+          ])
+        : null;
+      if (section ? section.collapsed : !projectsExpanded) continue;
+      const key = section?.id ?? null;
+      const list = sectionDrafts.get(key) ?? [];
+      list.push(id);
+      sectionDrafts.set(key, list);
+      projectDraftIds.push(id);
+    }
   }
 
   const {
@@ -2470,9 +2542,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
-  const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
+  const hasProjectFolders =
+    hasCustomSections || (projectFolders !== null && projectFolders.length > 0);
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
+    !hasCustomSections &&
     (projectsExpanded || !visibleGroups.some((group) => !group.isScratch)) &&
     draftIds.length === 0 &&
     (!hasProjectFolders || hasEnvironmentFilter || scopedProjectGroups.length > 0) &&
@@ -3747,6 +3821,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop>
+      {editingSection !== undefined && (
+        <ProjectSectionEditor
+          section={editingSection}
+          sections={projectSections}
+          projects={scopeGroups}
+          onChange={(next) => {
+            if (next.length < projectSections.length) setProjectsExpanded(true);
+            setProjectSections(next);
+          }}
+          onClose={() => setEditingSection(undefined)}
+        />
+      )}
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarBody
         ref={sidebarContentRef}
@@ -3763,12 +3849,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
-              projectsExpanded={projectsExpanded}
-              onToggleProjects={() => setProjectsExpanded(!projectsExpanded)}
-              onAddProject={() => {
-                setProjectsExpanded(true);
-                openAddProjectCommandPalette();
-              }}
+              projectsHeader={
+                <ProjectSectionHeader
+                  section={null}
+                  expanded={projectsExpanded}
+                  dragging={!!draggedProject}
+                  onDrop={() => dropOnSection(null)}
+                  onEdit={() => setEditingSection(null)}
+                  onToggle={() => setProjectsExpanded(!projectsExpanded)}
+                  onAddProject={() => {
+                    setProjectsExpanded(true);
+                    openAddProjectCommandPalette();
+                  }}
+                />
+              }
               projectScope={
                 <SidebarProjectScopeMenu
                   environments={environments}
@@ -4191,8 +4285,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       );
                     }
                   };
-                  if (projectDraftIds.length > 0)
-                    items.push(renderDrafts(projectDraftIds, "draft-sessions"));
+                  const ungroupedDrafts = sectionDrafts.get(null);
+                  if (ungroupedDrafts?.length)
+                    items.push(renderDrafts(ungroupedDrafts, "draft-sessions"));
                   for (const item of sidebarListItems) {
                     if (item.kind === "group") {
                       if (projectFolders !== null && item.section === "active") continue;
@@ -4208,7 +4303,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       continue;
                     }
                     if (projectFolders !== null && item.marker === "active-placeholder") {
-                      projectFolders.forEach(appendFolder);
+                      const byProject = new Map(projectFolders.map((f) => [f.group.projectKey, f]));
+                      for (const { section, projects } of projectBuckets) {
+                        if (section) {
+                          items.push(
+                            <ProjectSectionHeader
+                              key={"project-section:" + section.id}
+                              section={section}
+                              count={projects.length}
+                              expanded={!section.collapsed}
+                              dragging={!!draggedProject}
+                              onDrop={() => dropOnSection(section.id)}
+                              onToggle={() =>
+                                setProjectSections((current) =>
+                                  toggleProjectSection(current, section.id),
+                                )
+                              }
+                              onEdit={() => setEditingSection(section)}
+                            />,
+                          );
+                          const drafts = sectionDrafts.get(section.id);
+                          if (drafts?.length)
+                            items.push(renderDrafts(drafts, "project-drafts:" + section.id));
+                        }
+                        for (const project of projects) {
+                          const folder = byProject.get(project.projectKey);
+                          if (folder) appendFolder(folder);
+                        }
+                      }
+                      if (generalFolder) appendFolder(generalFolder);
                       continue;
                     }
                     switch (item.marker) {

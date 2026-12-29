@@ -1,3 +1,4 @@
+import { type ProjectSections } from "@t3tools/client-runtime/state/project-sections";
 import { useAtomValue } from "@effect/atom-react";
 import { toggleThreadGroupCollapse } from "@t3tools/client-runtime/state/thread-groups";
 import type { ThreadListGroupHeading } from "@t3tools/client-runtime/state/thread-list";
@@ -83,6 +84,9 @@ export function useThreadListShelfPreferences() {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
+    projectSections: loaded
+      ? (preferencesResult.value.projectSections ?? EMPTY_SECTIONS)
+      : EMPTY_SECTIONS,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
@@ -91,4 +95,22 @@ export function useThreadListShelfPreferences() {
     toggleWorkingShelf,
     toggleProjectFolder,
   } as const;
+}
+
+const EMPTY_SECTIONS: ProjectSections = [];
+export function useProjectSections() {
+  const result = useAtomValue(mobilePreferencesAtom);
+  const save = useAtomCommand(saveMobilePreferences);
+  const sections = AsyncResult.isSuccess(result)
+    ? (result.value.projectSections ?? EMPTY_SECTIONS)
+    : EMPTY_SECTIONS;
+  function update(change: (current: ProjectSections) => ProjectSections) {
+    if (!AsyncResult.isSuccess(result)) return;
+    void save({
+      transform: (current) => ({
+        projectSections: change(current.projectSections ?? EMPTY_SECTIONS),
+      }),
+    });
+  }
+  return { sections, update };
 }

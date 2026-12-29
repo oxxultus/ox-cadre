@@ -9,7 +9,7 @@ use std::{
     version,
     name = "cadre",
     about = "Cadre server. Use cadre connect --help for account commands.",
-    after_help = "Commands: serve, dev, doctor, pair, auth pairing create, auth session issue, project add, thread start/send/show, workflow list/start/show/cancel/resume, connect, migrate-dev-db. Use cadre <command> --help for options."
+    after_help = "Commands: serve, dev, doctor, pair, auth pairing create, auth session issue, project add, thread start/send/show, connect, migrate-dev-db. Use cadre <command> --help for options."
 )]
 struct Args {
     #[command(flatten)]
@@ -216,7 +216,7 @@ pub(super) async fn run() -> Result<()> {
     let mut launch = match first.as_deref().and_then(|s| s.to_str()) {
         Some("dev") => Some(cli::launch(true)?),
         Some("serve" | "start") => Some(cli::launch(false)?),
-        Some("auth" | "pair" | "doctor" | "thread" | "project" | "workflow") => {
+        Some("auth" | "pair" | "doctor" | "thread" | "project") => {
             return cli::request().await;
         }
         Some("__ssh-helper") => return cli::ssh_helper().await,

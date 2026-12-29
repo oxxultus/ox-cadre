@@ -503,6 +503,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
+    projectSections,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
@@ -522,6 +523,7 @@ export function HomeScreen(props: HomeScreenProps) {
     projectScopes,
     threads: props.threads,
     filterScope: scopedProjectGroup,
+    sections: projectSections,
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });

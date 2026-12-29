@@ -13,7 +13,6 @@ import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import { serverEnvironment } from "../../state/server";
-import { Card } from "./WorkflowStepCard";
 import { agentAppsAtom } from "./WebMiniAppScreen";
 
 function Label({ text }: { text: string }) {
@@ -128,7 +127,7 @@ export function MiniAppCard({
     formatCompactRelativeTime(app.updatedAt, m),
   ].join(" · ");
   return (
-    <Card>
+    <View className="gap-2 rounded-2xl border border-border bg-card p-4">
       <View className="flex-row items-center gap-3">
         <SymbolView name="square.grid.2x2" size={24} tintColorClassName="accent-primary-text" />
         <View className="flex-1 gap-1">
@@ -199,6 +198,6 @@ export function MiniAppCard({
         </>
       )}
       {error ? <Label text={error} /> : null}
-    </Card>
+    </View>
   );
 }

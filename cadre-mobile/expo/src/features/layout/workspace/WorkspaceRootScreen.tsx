@@ -89,7 +89,9 @@ function WorkspaceRootTitle(props: {
     >
       <WorkspaceConnectionTitle
         brand={
-          compact ? (
+          !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
+            <SharedSlotTitle tab={state.selectedTab} />
+          ) : compact ? (
             <AppText
               accessibilityLabel={gt`${{ product: "Cadre" }}, ${{ title: tabTitle }}`}
               className="font-t3-medium text-foreground"
@@ -97,8 +99,6 @@ function WorkspaceRootTitle(props: {
             >
               Cadre
             </AppText>
-          ) : !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
-            <SharedSlotTitle tab={state.selectedTab} />
           ) : (
             <CompactBrandTitle
               accessibilityLabel={gt`${{ product: "Cadre" }}, ${{ title: tabTitle }}`}

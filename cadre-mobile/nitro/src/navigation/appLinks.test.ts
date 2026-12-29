@@ -192,14 +192,10 @@ describe("parseAppLink", () => {
     });
   });
 
-  it("opens a workflow run scoped to its environment", () => {
-    expect(parseAppLink("cadre-nitro://workflows/env/run")).toEqual({
-      kind: "workflow-run",
-      environmentId: "env",
-      runId: "run",
-    });
+  it("opens agents without exposing retired run links", () => {
+    expect(parseAppLink("cadre-nitro://agents")).toEqual({ kind: "agents" });
+    expect(parseAppLink("cadre-nitro://workflows/env/run")).toBeNull();
   });
-
   it("ignores unknown hosts, launcher URLs, and invalid paths", () => {
     expect(parseAppLink("https://example.com/threads/env/thread")).toBeNull();
     expect(parseAppLink("cadre://expo-development-client/?url=http://localhost:8081")).toBeNull();

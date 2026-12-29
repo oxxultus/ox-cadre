@@ -1,5 +1,4 @@
 import { EnvironmentId, ProviderDriverKind, type AcpRegistrySearchAgent } from "@t3tools/contracts";
-import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -16,15 +15,15 @@ const settingsHooks = vi.hoisted(() => ({
   useMutation: vi.fn(),
 }));
 const preparedAgent = vi.hoisted((): AcpRegistrySearchAgent => ({
-  id: "kilo",
-  name: "Kilo Code",
+  id: "claude-acp",
+  name: "Claude Agent",
   version: "4.2.0",
-  description: "Kilo ACP agent",
-  authors: ["Kilo"],
+  description: "Claude ACP agent",
+  authors: ["Anthropic"],
   license: "Apache-2.0",
   website: null,
   repository: null,
-  icon: "https://cdn.agentclientprotocol.com/registry/v1/latest/kilo.svg",
+  icon: "https://cdn.agentclientprotocol.com/registry/v1/latest/claude-acp.svg",
   distribution: "binary",
   integrity: "sha256",
 }));
@@ -94,20 +93,10 @@ vi.mock(import("../ui/toast"), async (original) => {
 });
 vi.mock(import("./AcpRegistrySearchStep"), async (original) => ({
   ...(await original()),
-  AcpRegistrySearchStep: ((props: {
-    onPrepared: (agent: AcpRegistrySearchAgent) => void;
-    onManualConfiguration: () => void;
-    onLocalConfiguration: () => void;
-  }) => (
+  AcpRegistrySearchStep: ((props: { onPrepared: (agent: AcpRegistrySearchAgent) => void }) => (
     <div>
       <button type="button" onClick={() => props.onPrepared(preparedAgent)}>
-        Use Kilo Code
-      </button>
-      <button type="button" onClick={props.onManualConfiguration}>
-        Enter registry agent
-      </button>
-      <button type="button" onClick={props.onLocalConfiguration}>
-        Use local command
+        Use Claude Agent
       </button>
     </div>
   )) as never,
@@ -156,15 +145,6 @@ function button(label: string) {
   return found!;
 }
 const click = (label: string) => act(async () => button(label).click());
-const input = (selector: string) => {
-  const found = document.querySelector<HTMLInputElement>(selector);
-  expect(found, selector).not.toBeNull();
-  return found!;
-};
-async function type(selector: string, value: string) {
-  await userEvent.fill(input(selector), value);
-  await act(async () => input(selector).blur());
-}
 const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
@@ -200,7 +180,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     setup();
     actions.localAccounts = true;
     await using _screen = await render(dialog());
-    expect(document.body.textContent).toContain("Use Kilo Code");
+    expect(document.body.textContent).toContain("Use Claude Agent");
     expect(document.body.textContent).not.toContain("Sign in to Codex");
     await click("Connect");
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
@@ -243,21 +223,21 @@ describe("AddProviderInstanceDialog environment routing", () => {
     settingsHooks.mutate.mockReturnValueOnce(mutation.promise);
     await using _screen = await render(dialog());
     await click("Show more");
-    await click("Use Kilo Code");
+    await click("Use Claude Agent");
 
     expect(document.body.textContent).toContain("v4.2.0 · binary");
     await click("Continue to sign-in");
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
       operation: "create",
-      instanceId: "acpRegistry_kilo_code",
+      instanceId: "acpRegistry_claude_agent",
       instance: {
         driver: ProviderDriverKind.make("acpRegistry"),
         enabled: true,
-        displayName: "Kilo Code",
+        displayName: "Claude Agent",
         config: {
-          agentId: "kilo",
+          agentId: "claude-acp",
           distribution: "auto",
-          registryIconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/kilo.svg",
+          registryIconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/claude-acp.svg",
         },
       },
     });
@@ -265,56 +245,26 @@ describe("AddProviderInstanceDialog environment routing", () => {
 
     await act(async () => mutation.resolve({ _tag: "Success", value: {} }));
     expect(actions.onOpenChange).not.toHaveBeenCalled();
-    expect(signInStep()?.textContent).toContain("remote-device/acpRegistry_kilo_code");
+    expect(signInStep()?.textContent).toContain("remote-device/acpRegistry_claude_agent");
     expect(settingsHooks.mutate).toHaveBeenCalledTimes(1);
     await click("Finish sign-in");
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("creates a local command in the selected environment without a sign-in step", async () => {
+  it("does not expose other providers or arbitrary ACP commands", async () => {
     setup();
     await using _screen = await render(dialog());
     await click("Show more");
-    await click("Use local command");
-    await click("Next");
-    expect(document.body.textContent).toContain("Executable is required.");
-    expect(settingsHooks.mutate).not.toHaveBeenCalled();
-
-    await type("#add-provider-acpRegistry-manual-commandPath", "dsh");
-    const commandArgs = ["--profile", "acp", " literal $(value) ; ", ""];
-    for (const [index, argument] of commandArgs.entries()) {
-      await click("Add argument");
-      if (argument) await type(`input[aria-label="Argument ${index + 1}"]`, argument);
+    for (const name of [
+      "Cursor",
+      "Kiro",
+      "Muse Code",
+      "OpenCode",
+      "Grok Build",
+      "Local ACP command",
+      "Enter manually",
+    ]) {
+      expect(document.body.textContent).not.toContain(name);
     }
-    await click("Add variable");
-    await type('input[aria-label="Environment variable name 1"]', "DSH_PROFILE");
-    await act(async () =>
-      document
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Mark environment variable DSH_PROFILE as sensitive"]',
-        )!
-        .click(),
-    );
-    await type('input[aria-label="Environment variable value 1"]', "work");
-    await click("Next");
-    await type("#add-provider-label", "Deepseek Harness");
-    await click("Add instance");
-
-    expect(settingsHooks.useMutation).toHaveBeenCalledWith(remoteEnvironmentId);
-    expect(settingsHooks.mutate).toHaveBeenCalledWith({
-      operation: "create",
-      instanceId: "acpRegistry_deepseek_harness",
-      instance: {
-        driver: "acpRegistry",
-        enabled: true,
-        displayName: "Deepseek Harness",
-        config: { source: "local", commandPath: "dsh", commandArgs },
-        environment: [
-          expect.objectContaining({ name: "DSH_PROFILE", value: "work", sensitive: false }),
-        ],
-      },
-    });
-    expect(actions.onOpenChange).toHaveBeenCalledWith(false);
-    expect(signInStep()).toBeNull();
   });
 });

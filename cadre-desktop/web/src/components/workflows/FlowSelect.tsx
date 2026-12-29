@@ -1,4 +1,3 @@
-import styles from "./workflows.module.css";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 export function FlowSelect({
   value,
@@ -12,7 +11,7 @@ export function FlowSelect({
   label: string;
 }) {
   return (
-    <div className={styles.flowSelect}>
+    <div className="min-w-0 max-w-full">
       <Select
         value={value}
         onValueChange={(v) => {

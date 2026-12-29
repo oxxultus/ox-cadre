@@ -18,13 +18,10 @@ import gearFillIcon from "./ui/icons/pierre/gear-fill.svg";
 import gearIcon from "./ui/icons/pierre/gear.svg";
 import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
 import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
-import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
-import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import { AgentActivityCoordinator } from "./features/notifications/AgentActivityCoordinator.tsx";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
-import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
@@ -111,26 +108,7 @@ function PullRequestsTab() {
       <TabStack.Screen
         name="PullRequestList"
         component={ForgeListScreen}
-        options={{ title: m(msg("Pull requests")) }}
-      />
-      {detailScreens(m)}
-    </TabStack.Navigator>
-  );
-}
-
-function IssuesTab() {
-  const m = useMessages();
-  return (
-    <TabStack.Navigator
-      tabName="IssuesTab"
-      initialRouteName="IssueList"
-      screenOptions={routePresentation}
-      placeholder={<SplitEmptyDetail kind="issues" />}
-    >
-      <TabStack.Screen
-        name="IssueList"
-        component={IssuesScreen}
-        options={{ title: m(msg({ context: "screen title, list of issues" })`Issues`) }}
+        options={{ title: m(msg("Issues & PRs")) }}
       />
       {detailScreens(m)}
     </TabStack.Navigator>
@@ -158,7 +136,6 @@ function UsageTab() {
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
   pullRequests: "PullRequests",
-  issues: "IssuesTab",
   usage: "UsageTab",
 };
 
@@ -321,25 +298,6 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: pierrePullRequestFillIcon,
-                    }),
-                  }}
-                />
-              );
-            case "issues":
-              return (
-                <Tabs.Screen
-                  key="IssuesTab"
-                  name="IssuesTab"
-                  component={IssuesTab}
-                  options={{
-                    title: m(NAVIGATION_TAB_LABELS.issues),
-                    tabBarIcon: Platform.select({
-                      ios: { sfSymbol: "smallcircle.filled.circle" },
-                      android: squircleDotIcon,
-                    }),
-                    tabBarSelectedIcon: Platform.select({
-                      ios: undefined,
-                      android: squircleDotFillIcon,
                     }),
                   }}
                 />

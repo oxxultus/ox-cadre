@@ -1,3 +1,7 @@
+import {
+  isProjectSections,
+  type ProjectSections,
+} from "@t3tools/client-runtime/state/project-sections";
 import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
 import { ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -196,8 +200,6 @@ export interface Preferences {
   readonly workingShelfEnabled?: boolean;
   /** Set once the Labs page's experimental-features notice is dismissed. */
   readonly labsWarningAccepted?: boolean;
-  /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
-  readonly workflowQuestionKind?: string;
   readonly agentTabOrders?: Readonly<Record<string, readonly string[]>>;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
@@ -208,6 +210,7 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
+  readonly projectSections?: ProjectSections;
   readonly threadListCollapsedProjectFolders?: readonly string[];
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
@@ -321,6 +324,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
+    projectSections?: ProjectSections;
     threadListCollapsedProjectFolders?: readonly string[];
     threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
@@ -553,6 +557,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   const uniqueKeys = (keys: readonly unknown[]) => [
     ...new Set(keys.filter((key): key is string => typeof key === "string" && key.length > 0)),
   ];
+  if (isProjectSections(parsed.projectSections))
+    preferences.projectSections = parsed.projectSections;
   if (Array.isArray(parsed.threadListCollapsedProjectFolders)) {
     preferences.threadListCollapsedProjectFolders = uniqueKeys(
       parsed.threadListCollapsedProjectFolders,

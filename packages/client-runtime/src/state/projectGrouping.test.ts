@@ -1,4 +1,18 @@
 import {
+  buildHomeProjectScopes,
+  toProjectFolderGroups,
+  UNASSIGNED_SECTION,
+} from "./homeProjectScopes.ts";
+import {
+  isProjectSections,
+  isSectionNameAvailable,
+  moveSectionProjects,
+  partitionProjects,
+  saveProjectSection,
+  sectionProjectKeys,
+  toggleProjectSection,
+} from "./projectSections.ts";
+import {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -455,5 +469,44 @@ describe("project pins and archives", () => {
     const partial = group({ ...local, pinnedAt: at, archivedAt: at }, other);
     expect(partial).toMatchObject({ pinned: true, archived: false });
     expect(group({ ...local, archivedAt: at }, { ...other, archivedAt: at }).archived).toBe(true);
+  });
+});
+
+describe("sidebar project sections", () => {
+  it("assigns projects across environments once, persists collapse and keeps projects when a section is deleted", () => {
+    const scopes = buildHomeProjectScopes({
+      projects: [
+        makeProject("same", "/one"),
+        makeProject("same", "/two", { environmentId: EnvironmentId.make("remote") }),
+        makeProject("solo", "/three"),
+      ],
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const refs = (scope: (typeof scopes)[number]) => scope.projectRefs;
+    const keys = scopes.flatMap((s) => sectionProjectKeys(refs(s)));
+    expect(new Set(keys).size).toBe(3);
+    const personal = saveProjectSection([], null, " 개인 ", new Set(keys.slice(0, 2)));
+    expect(isSectionNameAvailable(personal, null, "개인")).toBe(false);
+    const sections = saveProjectSection(personal, null, "Work", new Set([keys[1]!]));
+    expect(partitionProjects(sections, scopes, refs).map((g) => g.projects)).toEqual([
+      [scopes[2]],
+      [scopes[0]],
+      [scopes[1]],
+    ]);
+    const hidden = toggleProjectSection(sections, sections[0]!.id);
+    const restored: unknown = JSON.parse(JSON.stringify(hidden));
+    if (!isProjectSections(restored)) throw new Error("Invalid saved sections");
+    const moved = moveSectionProjects(restored, [keys[2]!], restored[0]!.id);
+    const folders = toProjectFolderGroups(scopes, false, moved);
+    expect(folders.map((f) => f.key)).toEqual([
+      UNASSIGNED_SECTION,
+      "project-section:1",
+      "project-section:2",
+      scopes[1]!.key,
+    ]);
+    expect(toProjectFolderGroups(scopes, true, moved)).toEqual(toProjectFolderGroups(scopes, true));
+    const remaining = moveSectionProjects(moved.slice(1), [keys[1]!], null);
+    expect(partitionProjects(remaining, scopes, refs).map((g) => g.projects)).toEqual([scopes, []]);
   });
 });

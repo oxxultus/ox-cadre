@@ -4,7 +4,7 @@ export const NAVIGATION_TAB_ORDER = [
   "threads",
   "pullRequests",
   "issues",
-  "workflows",
+  "agents",
   "usage",
 ] as const;
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
@@ -49,9 +49,13 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>
   threads: msg({ context: "navigation tab, list of chat threads" })`Threads`,
   pullRequests: msg({ context: "navigation tab, pull requests" })`Pulls`,
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
-  workflows: msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
+  agents: msg("Agents"),
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
+
+function currentTab(value: unknown) {
+  return value === "workflows" ? "agents" : value;
+}
 
 function isNavigationTab(value: unknown): value is NavigationTab {
   return NAVIGATION_TAB_ORDER.some((tab) => tab === value);
@@ -60,7 +64,7 @@ function isNavigationTab(value: unknown): value is NavigationTab {
 /** Complete older preferences without losing their order or retaining removed sections. */
 export function resolveNavigationTabOrder(saved?: readonly unknown[]): readonly NavigationTab[] {
   if (!saved?.length) return NAVIGATION_TAB_ORDER;
-  return [...new Set([...saved.filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];
+  return [...new Set([...saved.map(currentTab).filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];
 }
 
 export function moveNavigationTab(
@@ -77,7 +81,7 @@ export function moveNavigationTab(
 }
 
 export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
-  return [...new Set(saved?.filter(isNavigationTab) ?? [])];
+  return [...new Set(saved?.map(currentTab).filter(isNavigationTab) ?? [])];
 }
 
 export function toggleNavigationTabVisibility(
@@ -85,6 +89,12 @@ export function toggleNavigationTabVisibility(
   tab: NavigationTab,
 ) {
   const hidden = resolveHiddenNavigationTabs(saved);
+  if (isSharedSlotTab(tab)) {
+    const rest = hidden.filter((value) => !isSharedSlotTab(value));
+    return hidden.includes("pullRequests") && hidden.includes("issues")
+      ? rest
+      : ([...rest, "pullRequests", "issues"] as const);
+  }
   return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
 }
 

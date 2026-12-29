@@ -1,6 +1,6 @@
 use super::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -18,33 +18,6 @@ pub(super) struct Flow {
 pub(super) enum Trigger {
     #[default]
     Manual,
-    Interval {
-        minutes: u32,
-    },
-    Webhook,
-    Issues,
-    PullRequest,
-}
-impl Trigger {
-    pub fn is_hook(&self) -> bool {
-        matches!(self, Self::Webhook | Self::Issues | Self::PullRequest)
-    }
-    pub fn due(&self) -> Option<i64> {
-        if let Self::Interval { minutes } = self {
-            Some(Utc::now().timestamp_millis() + i64::from(*minutes) * 60000)
-        } else {
-            None
-        }
-    }
-    pub fn descriptions(&self) -> Vec<String> {
-        vec![match self {
-            Self::Manual => return vec![],
-            Self::Interval { minutes } => format!("every {minutes}m"),
-            Self::Issues => "GitHub issues".into(),
-            Self::PullRequest => "GitHub pull_request".into(),
-            Self::Webhook => "webhook".into(),
-        }]
-    }
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -84,17 +57,13 @@ fn check_text(s: &str, limit: usize) -> bool {
     !s.trim().is_empty() && s.len() <= limit && !s.contains('\0')
 }
 impl Flow {
-    pub fn validate(&self, conversation: bool) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=32).contains(&self.steps.len())
                 && check_text(&self.title, 200)
-                && (conversation && self.project_id.is_empty()
-                    || check_text(&self.project_id, 160)),
+                && (self.project_id.is_empty() || check_text(&self.project_id, 160)),
             "Provide a title, project and 1–32 steps"
         );
-        if let Trigger::Interval { minutes } = self.trigger {
-            ensure!((1..=525600).contains(&minutes), "Invalid interval")
-        }
         let mut ids = HashSet::new();
         let mut names = HashSet::new();
         for n in &self.steps {
@@ -113,42 +82,22 @@ impl Flow {
                     && n.prompt.len() <= 16384,
                 "Invalid dependencies, prompt or retries"
             );
-            match n.kind.as_str() {
-                "ask" => ensure!(
-                    check_text(&n.prompt, 4096)
-                        && (2..=8).contains(&n.choices.len())
-                        && n.choices
-                            .iter()
-                            .all(|s| check_text(s, 128) && s.trim() == s)
-                        && n.choices.iter().collect::<HashSet<_>>().len() == n.choices.len(),
-                    "Provide a question and 2–8 different choices"
-                ),
-                "agent" => {
-                    ensure!(
-                        (conversation && n.prompt.is_empty()) || check_text(&n.prompt, 16384),
-                        "Agent instructions required"
-                    );
-                    let m = n.model_selection.as_ref().context("Choose a model")?;
-                    required(m, "model")?;
-                    required(m, "instanceId")?;
-                    crate::command::model_options(m)?;
-                }
-                "sleep" => ensure!((1..=2592000).contains(&n.seconds), "Invalid wait duration"),
-                "step" => ensure!(check_text(&n.prompt, 16384), "Provide a result template"),
-                _ => bail!("Unsupported step type"),
-            }
-        }
-        let all: HashMap<_, _> = self.steps.iter().map(|s| (&s.id, s)).collect();
-        for n in &self.steps {
-            if let Some(w) = &n.when {
-                ensure!(
-                    n.after.contains(&w.step)
-                        && all
-                            .get(&w.step)
-                            .is_some_and(|p| p.kind == "ask" && p.choices.contains(&w.equals)),
-                    "Condition must use a choice of a connected question"
-                );
-            }
+            ensure!(
+                n.kind == "agent"
+                    && n.when.is_none()
+                    && n.retries == 0
+                    && n.seconds == 0
+                    && n.choices.is_empty(),
+                "Only agent messages are supported"
+            );
+            ensure!(
+                n.prompt.is_empty() || check_text(&n.prompt, 16384),
+                "Invalid agent instructions"
+            );
+            let model = n.model_selection.as_ref().context("Choose a model")?;
+            required(model, "model")?;
+            required(model, "instanceId")?;
+            crate::command::model_options(model)?;
         }
         let mut done = HashSet::new();
         while done.len() < self.steps.len() {
@@ -181,11 +130,14 @@ pub(super) fn files(db: &Connection, source: bool) -> Result<Value> {
     let mut list = vec![];
     while let Some(r) = rows.next()? {
         let name: String = r.get(0)?;
+        if conversation::kind(&name).is_none() {
+            continue;
+        }
         let text: String = r.get(1)?;
         let version: i64 = r.get(2)?;
         let d: Flow = serde_json::from_str(&text)?;
         list.push(if source {json!({"name":name,"source":text,"workflows":[format!("{name}@{version}")],"problems":[]})}
- else {json!({"name":name,"version":version,"triggers":d.trigger.descriptions(),"title":d.title,"projectId":d.project_id})});
+ else {json!({"name":name,"version":version,"triggers":[],"title":d.title,"projectId":d.project_id})});
     }
     if !source {
         return Ok(json!(list));
@@ -197,7 +149,11 @@ pub(super) fn files(db: &Connection, source: bool) -> Result<Value> {
 pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec<Value>> {
     let mut interrupted = vec![];
     let name = required(input, "name")?;
-    ensure!(valid_id(name), "Invalid workflow ID");
+    ensure!(
+        conversation::kind(name).is_some()
+            || (!delete && name == "cadre-mini-app" && input.get("miniApp").is_some()),
+        "Only agents and group chats are supported"
+    );
     let tx = db.unchecked_transaction()?;
     let version = revision(&tx)? + 1;
     if let Some(expected) = input.get("expectedVersion") {
@@ -238,7 +194,7 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec
         );
         ensure!(
             tx.execute("DELETE FROM cadre_flow_definitions WHERE name=?1", [name])? == 1,
-            "Workflow not found"
+            "Agent not found"
         );
         if conversation::kind(name) == Some(false) {
             members::remove_missing(&tx, version, &mut interrupted)?;
@@ -247,14 +203,14 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec
         let source = input["source"].as_str().context("Missing definition")?;
         ensure!(source.len() <= 65536, "Definition exceeds 64 KiB");
         let d: Flow = serde_json::from_str(source)?;
-        d.validate(conversation::kind(name).is_some())?;
+        d.validate()?;
         if let Some(access) = &d.access {
             ensure!(
                 conversation::kind(name) == Some(false),
                 "Only agent profiles can have access settings"
             );
             access.validate(&tx)?;
-        } else if !d.project_id.is_empty() || conversation::kind(name).is_none() {
+        } else if !d.project_id.is_empty() {
             d.target(&tx)?;
         }
         if conversation::kind(name) == Some(true) {
@@ -271,33 +227,15 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec
                 "Use the agent name for its profile"
             );
         }
-        let total:i64=tx.query_row("SELECT COALESCE(sum(length(CAST(source AS BLOB))),0) FROM cadre_flow_definitions WHERE name!=?1",[name],|r|r.get(0))?;
+        let total:i64=tx.query_row("SELECT COALESCE(sum(length(CAST(source AS BLOB))),0) FROM cadre_flow_definitions WHERE name!=?1 AND (name GLOB 'cadre-agent-*' OR name GLOB 'cadre-room-*')",[name],|r|r.get(0))?;
         ensure!(
             total + source.len() as i64 <= 1024 * 1024,
-            "Workflow library is full"
+            "Agent library is full"
         );
-        let hook = d
-            .trigger
-            .is_hook()
-            .then(|| format!("wf-{}", Uuid::new_v4().simple()));
-        let secret = hook.as_ref().map(|_| Uuid::new_v4().simple().to_string());
-        tx.execute("INSERT INTO cadre_flow_definitions(name,source,version,due,hook,token) VALUES(?1,?2,?3,?4,?5,?6)
- ON CONFLICT(name) DO UPDATE SET source=excluded.source,version=excluded.version,due=excluded.due,
- hook=CASE WHEN excluded.hook IS NOT NULL THEN COALESCE(hook,excluded.hook) END,
- token=CASE WHEN excluded.token IS NOT NULL THEN COALESCE(token,excluded.token) END",params![name,source,version,d.trigger.due(),hook,secret])?;
+        tx.execute("INSERT INTO cadre_flow_definitions(name,source,version) VALUES(?1,?2,?3)
+ ON CONFLICT(name) DO UPDATE SET source=excluded.source,version=excluded.version,due=NULL,hook=NULL,token=NULL",params![name,source,version])?;
     }
     tx.execute("UPDATE cadre_flow_revision SET version=?1", [version])?;
     tx.commit()?;
     Ok(interrupted)
-}
-pub(super) fn hook_path(db: &Connection, input: &Value) -> Result<Value> {
-    let name = required(input, "name")?;
-    if input["rotate"] == true {
-        db.execute(
-            "UPDATE cadre_flow_definitions SET token=?1 WHERE name=?2 AND hook IS NOT NULL",
-            params![Uuid::new_v4().simple().to_string(), name],
-        )?;
-    }
-    let path:String=db.query_row("SELECT '/api/hooks/' || hook || '/' || token FROM cadre_flow_definitions WHERE name=?1 AND hook IS NOT NULL",[name],|r|r.get(0)).context("Not a webhook")?;
-    Ok(json!({"path":path}))
 }

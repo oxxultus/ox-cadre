@@ -1461,7 +1461,8 @@ export function ProviderInstanceCard({
             {runtime ?? runtimeFields}
           </FoldedSettingsSection>
         </div>
-      ) : !driverOption || deriveProviderSettingsFields(driverOption, undefined, m).length > 0 ? (
+      ) : instance.driver !== "acpRegistry" &&
+        (!driverOption || deriveProviderSettingsFields(driverOption, undefined, m).length > 0) ? (
         <SettingsSection
           title={gt`Runtime`}
           inert={readOnly}

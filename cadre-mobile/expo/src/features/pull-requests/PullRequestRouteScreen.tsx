@@ -74,7 +74,6 @@ import {
 } from "@t3tools/client-runtime/pull-request-review-drafts";
 import { pullRequestReferenceHostTarget } from "@t3tools/client-runtime/change-request-links";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { workflowRunsAboutPullRequest } from "@t3tools/client-runtime/workflows";
 import {
   EnvironmentId,
   ProjectId,
@@ -167,7 +166,6 @@ import {
   sourceControlClients,
 } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 
 function usePullRequestActivityRows(
   params: PullRequestParams,
@@ -411,17 +409,6 @@ function PullRequestOverview(props: {
           footer={<PullRequestReactions params={props.params} />}
         />
       </Animated.View>
-      <WorkflowRunsAbout
-        item={workflowRunsAboutPullRequest(
-          {
-            projectId: ProjectId.make(props.params.projectId),
-            repository: props.params.repository,
-            number: props.params.number,
-            host: props.params.host,
-          },
-          pr.url,
-        )}
-      />
     </View>
   );
 }

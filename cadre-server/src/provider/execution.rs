@@ -96,6 +96,9 @@ impl Worker {
             };
             let _ = begin.send(());
             let _ = worker.await;
+            if let Some(provider) = find(&app, &job.instance) {
+                provider.schedule_limits();
+            }
             if let Some(base) = baseline {
                 crate::git::checkpoint::after(app.clone(), job.clone(), base).await;
             }

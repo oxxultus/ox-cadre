@@ -290,6 +290,29 @@ describe("resolveReportedProviderEnabled", () => {
     auth: { status: "authenticated" },
   };
 
+  it("uses the server ACP state only when there is no explicit setting", () => {
+    const acp = {
+      ...live,
+      driver: "acpRegistry",
+      instanceId: ProviderInstanceId.make("labACP"),
+      auth: { status: "unknown" },
+    };
+    expect(resolveReportedProviderEnabled(settings, null, acp)).toBe(true);
+    expect(resolveReportedProviderEnabled(settings, null, { ...acp, enabled: false })).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(
+        {
+          ...settings,
+          providerInstances: {
+            [acp.instanceId]: { driver: ProviderDriverKind.make("acpRegistry"), enabled: false },
+          },
+        },
+        null,
+        acp,
+      ),
+    ).toBe(false);
+  });
+
   it("keeps a legacy Grok an older server still runs selectable", () => {
     expect(resolveReportedProviderEnabled(settings, null, live)).toBe(true);
     expect(

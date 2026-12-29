@@ -1,3 +1,4 @@
+import { partitionProjects, sectionProjectKeys, type ProjectSections } from "./projectSections.ts";
 import type {
   EnvironmentId,
   ProjectId,
@@ -237,16 +238,53 @@ export function buildBoringProjectFolderScopes(input: {
   return [...pickableProjectGroups(sorted), ...sorted.filter((scope) => scope.archived)];
 }
 
-/** Convert boring-mode folder scopes into `buildThreadListItems` folder groups. */
+const SECTION_PREFIX = "project-section:";
+export const UNASSIGNED_SECTION = SECTION_PREFIX;
+export function isSectionFolderKey(key: string) {
+  return key.startsWith(SECTION_PREFIX);
+}
+export function sectionFromFolder(sections: ProjectSections, key: string) {
+  return sections.find((s) => SECTION_PREFIX + s.id === key);
+}
+
+export function projectSectionEditorParams(
+  scopes: ReadonlyMap<string, HomeProjectScope>,
+  id: string | null,
+) {
+  return {
+    id,
+    choices: [...scopes.values()]
+      .filter((scope) => !scope.representative.isScratch && !scope.archived)
+      .map((scope) => ({
+        key: scope.key,
+        title: scope.title,
+        projects: sectionProjectKeys(scope.projectRefs),
+      })),
+  };
+}
+export type ProjectSectionEditorParams = ReturnType<typeof projectSectionEditorParams>;
+
 export function toProjectFolderGroups(
   scopes: ReadonlyArray<HomeProjectScope>,
   filterActive: boolean,
+  sections?: ProjectSections,
+  defaultCollapsed = false,
 ) {
-  return scopes.map((scope) => ({
+  const folder = (scope: HomeProjectScope) => ({
     key: scope.key,
     memberProjectRefs: scope.projectRefs,
     keepEmpty: filterActive || (!scope.archived && !scope.representative.isScratch),
-  }));
+  });
+  if (filterActive || !sections) return scopes.map(folder);
+  const normal = scopes.filter((scope) => !scope.representative.isScratch);
+  if (!normal.length && !sections.length) return scopes.map(folder);
+  const groups = partitionProjects(sections, normal, (scope) => scope.projectRefs).flatMap(
+    ({ section, projects }) => [
+      { key: SECTION_PREFIX + (section?.id ?? ""), memberProjectRefs: [], keepEmpty: true },
+      ...((section?.collapsed ?? defaultCollapsed) ? [] : projects.map(folder)),
+    ],
+  );
+  return [...groups, ...scopes.filter((scope) => scope.representative.isScratch).map(folder)];
 }
 
 /** Target project for a folder's `+` button, preferring the open thread's checkout when eligible. */

@@ -15,7 +15,6 @@ import { serverEnvironment } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { Card } from "./WorkflowStepCard.tsx";
 import { agentAppsAtom } from "./WebMiniAppScreen.tsx";
 
 function Label({ text }: { text: string }) {
@@ -138,7 +137,10 @@ export function MiniAppCard({
     formatCompactRelativeTime(app.updatedAt, m),
   ].join(" · ");
   return (
-    <Card>
+    <View
+      layout={{ gap: 8, padding: 16, borderWidth: 1 }}
+      style={{ background: theme.card, borderColor: theme.border, cornerRadius: 16 }}
+    >
       <View layout={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Icon name="square.grid.2x2" color={theme.primaryText} size={24} />
         <View layout={{ flex: 1, gap: 4 }}>
@@ -208,6 +210,6 @@ export function MiniAppCard({
         </>
       )}
       {error ? <Label text={error} /> : null}
-    </Card>
+    </View>
   );
 }

@@ -1,5 +1,3 @@
-import { msg } from "gt-i18n";
-import { m } from "../i18n/messages.ts";
 import { selectForgeList } from "../features/forge/forgeList.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -419,29 +417,19 @@ export function openAppLink(link: AppLink): void {
         );
       }
       return;
-    case "workflows":
-      selectForgeList("workflows");
-      container.navigate("Tabs", {
-        screen: hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
-      });
+    case "agents":
+      selectForgeList("agents");
+      if (hasTab("PullRequests")) {
+        container.navigate("Tabs", { screen: "PullRequests" });
+      } else {
+        showDetailInTab(
+          "SettingsTab",
+          { name: "OverflowPullRequests" },
+          [],
+          (route) => route.name === "OverflowPullRequests",
+        );
+      }
       return;
-    case "workflow-run": {
-      const params = {
-        environmentId: EnvironmentId.make(link.environmentId),
-        runId: link.runId,
-        title: m(msg("Workflow")),
-      };
-      showDetailInTab(
-        hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
-        { name: "WorkflowRun", params },
-        [],
-        (route) =>
-          route.name === "WorkflowRun" &&
-          routeParams(route).environmentId === link.environmentId &&
-          routeParams(route).runId === link.runId,
-      );
-      return;
-    }
     case "new-chat":
       beginNewChat();
       if (link.promptSearch) {
@@ -539,6 +527,7 @@ export function openAppLink(link: AppLink): void {
       return;
     }
     case "pull-request": {
+      selectForgeList("pulls");
       const params = {
         environmentId: EnvironmentId.make(link.environmentId),
         projectId: ProjectId.make(link.projectId),
@@ -560,6 +549,7 @@ export function openAppLink(link: AppLink): void {
       return;
     }
     case "issue": {
+      selectForgeList("issues");
       const params = {
         environmentId: EnvironmentId.make(link.environmentId),
         projectId: ProjectId.make(link.projectId),
@@ -569,11 +559,7 @@ export function openAppLink(link: AppLink): void {
         issueKey: link.issueKey,
         title: `#${link.issueKey}`,
       };
-      const targetTab: keyof TabRoutes = hasTab("IssuesTab")
-        ? "IssuesTab"
-        : hasTab("PullRequests")
-          ? "PullRequests"
-          : "SettingsTab";
+      const targetTab: keyof TabRoutes = hasTab("PullRequests") ? "PullRequests" : "SettingsTab";
       showDetailInTab(
         targetTab,
         { name: "Issue", params },

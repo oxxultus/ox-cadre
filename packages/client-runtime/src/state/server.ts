@@ -23,7 +23,6 @@ import {
   USAGE_CONTRACT_VERSION,
   UsageSummary,
   type UsageSummaryInput,
-  type WorkflowRunsAboutInput,
   type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -69,9 +68,6 @@ import {
   saveGroupLeader,
   removeGroupMember,
   agentReplyPlan,
-  allWorkflowRunNodes,
-  groupWorkflowRuns,
-  type WorkflowRunNode,
   workflowRunRefreshKey,
 } from "../workflows.ts";
 import {
@@ -300,12 +296,6 @@ const IDLE_SERVER_UPDATE_STATE: ServerUpdateState = { status: "idle" };
 const EMPTY_SERVER_UPDATE_STATE_ATOM = Atom.make<ServerUpdateState>(IDLE_SERVER_UPDATE_STATE).pipe(
   Atom.withLabel("environment-data:server:update-state:empty"),
 );
-/** A run about an item, with the environment that ran it. */
-export interface WorkflowRunAboutRow {
-  readonly environmentId: EnvironmentId;
-  readonly node: WorkflowRunNode;
-}
-
 export const serverUpdateStateAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make<ServerUpdateState>(IDLE_SERVER_UPDATE_STATE).pipe(
     // An update keeps running after the screen showing it closes.
@@ -1228,6 +1218,9 @@ export function createServerEnvironmentAtoms<R, E>(
       const instances = settings?.providerInstances ?? {};
       return JSON.stringify([
         get(usagePricesAtom(environmentId)),
+        get(configValueAtom(environmentId))?.providers.map(
+          (provider) => provider.usageLimits?.checkedAt,
+        ),
         Object.keys(aliases)
           .sort()
           .map((model) => [model, aliases[model]]),
@@ -1415,16 +1408,6 @@ export function createServerEnvironmentAtoms<R, E>(
     const live = workflowsLive({ environmentId, input: {} });
     return (get: Atom.AtomContext) => Option.getOrUndefined(AsyncResult.value(get(live)));
   };
-  // Keyed by a JSON array of environment ids, like the compaction notice, to read them as one.
-  const workflowsLiveAcross = Atom.family((environmentIdsKey: string) => {
-    const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
-      environmentId,
-      atom: workflowsLive({ environmentId, input: {} }),
-    }));
-    return Atom.make((get) =>
-      sources.map(({ environmentId, atom }) => ({ environmentId, result: get(atom) })),
-    ).pipe(Atom.withLabel(`environment-data:server:workflows:live-across:${environmentIdsKey}`));
-  });
   // One change of a run or file at a time per target, so a double click does not act twice.
   const workflowRunConcurrency = {
     mode: "singleFlight" as const,
@@ -1470,34 +1453,6 @@ export function createServerEnvironmentAtoms<R, E>(
       );
     }),
   });
-
-  // Read when an item's view opens: the live list holds only the newest runs of every subject.
-  const workflowRunsAbout = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "environment-data:server:workflows:about",
-    tag: WS_METHODS.workflowsAbout,
-  });
-  // Runs are keyed by the item, not a project, so any machine's automations may have touched it.
-  const workflowRunsAboutEverywhere = Atom.family(
-    ({
-      environmentIds,
-      input,
-    }: {
-      readonly environmentIds: ReadonlyArray<EnvironmentId>;
-      readonly input: WorkflowRunsAboutInput;
-    }) =>
-      Atom.make((get): ReadonlyArray<WorkflowRunAboutRow> =>
-        environmentIds.flatMap((environmentId) => {
-          const about = AsyncResult.getOrElse(
-            get(workflowRunsAbout({ environmentId, input })),
-            () => null,
-          );
-          if (about === null) return [];
-          return allWorkflowRunNodes(groupWorkflowRuns([], about.runs, about.questions)).map(
-            (node) => ({ environmentId, node }),
-          );
-        }),
-      ).pipe(Atom.withLabel("environment-data:server:workflows:about-everywhere")),
-  );
 
   return {
     configValueAtom,
@@ -1716,7 +1671,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.scheduledTasksGetWebhookDelivery,
     }),
     workflowsLive,
-    workflowsLiveAcross,
     workflowRun: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:workflows:run",
       tag: WS_METHODS.workflowsGet,
@@ -1726,8 +1680,6 @@ export function createServerEnvironmentAtoms<R, E>(
       },
       isFinal: (detail) => detail.run.endedAt !== null,
     }),
-    workflowRunsAbout,
-    workflowRunsAboutEverywhere,
     // Read again whenever the server loads the files or finds them wrong, which `revision` says.
     webApps: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:workflows:web-apps",
@@ -2151,10 +2103,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:workflows:start",
       tag: WS_METHODS.workflowsStart,
     }),
-    workflowHook: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:hook",
-      tag: WS_METHODS.workflowsHook,
-    }),
     answerWorkflowQuestion: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:answer",
       tag: WS_METHODS.workflowsAnswer,
@@ -2296,10 +2244,14 @@ export async function runAgentPanelAction(
   registry: AtomRegistry.AtomRegistry,
   server: Pick<
     ReturnType<typeof createServerEnvironmentAtoms>,
-    "saveWorkflowDefinition" | "deleteWorkflowDefinition" | "startWorkflow" | "cancelWorkflowRun"
+    | "saveWorkflowDefinition"
+    | "deleteWorkflowDefinition"
+    | "startWorkflow"
+    | "cancelWorkflowRun"
+    | "resumeWorkflowRun"
   >,
   environmentId: EnvironmentId,
-  action: "delete" | "stop" | "send" | "save" | { leader: string } | { remove: string },
+  action: "delete" | "stop" | "resume" | "send" | "save" | { leader: string } | { remove: string },
   { save, active, current, tabs }: ReturnType<typeof agentPanelState>,
   draft: AgentDraftState,
   requestId: string,
@@ -2344,11 +2296,15 @@ export async function runAgentPanelAction(
       ? { sent: true }
       : { error: atomCommandFailureMessage(result, m) };
   }
-  if (action === "stop" && current) {
-    const result = await runAtomCommand(registry, server.cancelWorkflowRun, {
-      environmentId,
-      input: { runId: current.runId },
-    });
+  if ((action === "stop" || action === "resume") && current) {
+    const result = await runAtomCommand(
+      registry,
+      action === "resume" ? server.resumeWorkflowRun : server.cancelWorkflowRun,
+      {
+        environmentId,
+        input: { runId: current.runId },
+      },
+    );
     return result._tag === "Success" ? {} : { error: atomCommandFailureMessage(result, m) };
   }
   if (action === "delete" && !current && draft.confirm) {
