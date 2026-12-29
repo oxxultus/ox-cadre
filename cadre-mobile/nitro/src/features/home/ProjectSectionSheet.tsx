@@ -63,7 +63,7 @@ export function ProjectSectionHeader({
         flexDirection: "row",
         alignItems: "center",
         paddingLeft: section ? 32 : 20,
-        paddingRight: 10,
+        paddingRight: 4,
       }}
     >
       <Pressable

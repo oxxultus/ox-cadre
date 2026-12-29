@@ -618,7 +618,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
     <View
       className={cn(
         "flex-row items-center",
-        sidebarPane ? "mt-2 pl-3 pr-1" : "min-h-[52px] pl-5 pr-3",
+        sidebarPane ? "mt-2 ps-3 pe-1" : "min-h-[52px] ps-5 pe-1",
       )}
     >
       <Pressable
@@ -683,7 +683,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
       <Pressable
         accessibilityElementsHidden
         importantForAccessibility="no"
-        className="h-10 w-7 items-center justify-center"
+        className="size-11 items-center justify-center"
         disabled={props.disabled}
         onPress={() => props.onToggle(scope.key)}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}

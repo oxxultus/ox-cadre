@@ -111,7 +111,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-px list-none first:mt-0"
+      className="group/project-folder relative mt-px me-2 ms-[calc(--spacing(2)-var(--project-indent,--spacing(0)))] list-none first:mt-0"
     >
       <button
         type="button"
@@ -155,14 +155,20 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-9 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-3 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70 group-hover/project-folder:pe-14 group-has-[[data-sidebar-action-for]:focus]/project-folder:pe-14 pointer-coarse:pe-14"
+        className={cn(
+          "flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg text-start outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&[draggable=true]]:cursor-grab",
+          "data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
+          "ps-(--sidebar-row-content-inset) pe-3 sm:pe-2.5",
+          "[--actions-inset:--spacing(18)] sm:[--actions-inset:--spacing(16)]",
+          "group-hover/project-folder:pe-(--actions-inset) group-has-[[data-sidebar-action-for]:focus]/project-folder:pe-(--actions-inset) pointer-coarse:pe-(--actions-inset)",
+        )}
       >
         <ProjectFavicon
           project={group}
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           fallbackIcon={FolderIcon}
           monogramTitle=""
-          className="pointer-events-none size-4 shrink-0"
+          className="pointer-events-none ms-(--project-indent) size-4 shrink-0"
           defer
         />
         <SharedTooltipTrigger
@@ -188,21 +194,22 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           <PinIcon
             aria-label={gt`Pinned`}
             role="img"
-            className="size-3 shrink-0 text-sidebar-muted-foreground"
+            className="h-3 w-4 shrink-0 text-sidebar-muted-foreground"
           />
         ) : null}
         {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+          <span className="flex w-4 shrink-0 justify-center">
+            <span className={cn("size-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[dot])} />
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
         {collapsed && hiddenThreads.length > 0 && (
-          <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:hidden group-has-[[data-sidebar-action-for]:focus]/project-folder:hidden pointer-coarse:hidden">
+          <span className="-mx-1 min-w-6 shrink-0 text-center text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:hidden group-has-[[data-sidebar-action-for]:focus]/project-folder:hidden pointer-coarse:hidden">
             {hiddenThreads.length}
           </span>
         )}
       </button>
-      <span className="absolute inset-y-0 right-1 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+      <span className="absolute inset-y-0 end-1.5 flex items-center gap-1.5 opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
         <SharedTooltipTrigger
           render={
             <Button

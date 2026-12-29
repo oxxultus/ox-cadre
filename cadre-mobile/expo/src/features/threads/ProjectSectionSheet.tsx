@@ -46,22 +46,26 @@ export function ProjectSectionHeader({
   const tint = sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
   return (
     <View
-      className={
-        section ? "flex-row items-center ps-7 pe-2" : "mt-2 flex-row items-center ps-4 pe-2"
-      }
+      className={section ? "flex-row items-center ps-4 pe-1" : "mt-2 flex-row items-center px-1"}
     >
       <Pressable
-        className="min-h-11 flex-1 flex-row items-center gap-2"
+        className="min-h-11 flex-1 flex-row items-center"
         accessibilityRole="button"
         accessibilityState={{ expanded: !closed }}
         onPress={toggle}
       >
-        <SymbolView
-          name={closed ? "chevron.right" : "chevron.down"}
-          size={12}
-          tintColorClassName={tint}
-        />
-        {section && <SymbolView name="square.grid.2x2" size={15} tintColorClassName={tint} />}
+        <View className="w-11 items-center">
+          <SymbolView
+            name={closed ? "chevron.right" : "chevron.down"}
+            size={12}
+            tintColorClassName={tint}
+          />
+        </View>
+        {section && (
+          <View className="pe-2">
+            <SymbolView name="square.grid.2x2" size={15} tintColorClassName={tint} />
+          </View>
+        )}
         <AppText
           className={
             section

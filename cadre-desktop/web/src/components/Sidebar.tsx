@@ -4314,7 +4314,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           items.push(
                             <li
                               key={"project-section-rows:" + section.id}
-                              className="ms-9 list-none"
+                              className="ms-(--project-indent) list-none [--project-indent:--spacing(9)]"
                             >
                               <ul role="presentation" className="flex flex-col gap-px">
                                 {rows}

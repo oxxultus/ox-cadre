@@ -392,7 +392,7 @@ export function ProjectFolderHeader(props: {
         alignItems: "center",
         marginTop: 8,
         paddingLeft: sidebarPane ? SIDEBAR_EDGE_INSET : 20,
-        paddingRight: sidebarPane ? 10 : 12,
+        paddingRight: 4,
       }}
     >
       <Pressable
@@ -447,7 +447,7 @@ export function ProjectFolderHeader(props: {
       )}
       <Pressable
         onPress={props.onToggle}
-        layout={{ width: 28, height: 40, alignItems: "center", justifyContent: "center" }}
+        layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
       >
         <Icon
           name={props.collapsed ? "chevron.right" : "chevron.down"}

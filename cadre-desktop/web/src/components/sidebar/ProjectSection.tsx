@@ -53,10 +53,10 @@ export function ProjectSectionHeader(props: {
     <div
       data-project-section={props.section?.id ?? "projects"}
       className={cn(
-        "group/projects flex items-center gap-0.5 rounded-lg pe-1 ps-2 text-xs text-muted-foreground",
+        "group/projects flex items-center gap-0.5 rounded-lg pe-1 text-xs text-muted-foreground",
         props.section
-          ? "ms-4 me-2 font-medium hover:bg-sidebar-row-hover"
-          : "mx-1 mt-3 font-semibold",
+          ? "mx-2 ps-5 font-medium hover:bg-sidebar-row-hover"
+          : "mx-1 mt-3 ps-3.5 font-semibold sm:ps-3",
         over && "bg-sidebar-row-hover ring-1 ring-inset ring-foreground/25",
       )}
       onDragOver={(event) => {
