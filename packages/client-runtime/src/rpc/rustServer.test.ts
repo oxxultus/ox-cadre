@@ -2505,7 +2505,7 @@ function verifyGit(
     expect(yield* prepare(local)).toMatchObject({ worktreePath: null, isOnPullRequestHead: true });
     expect(git("rev-parse", "HEAD")).toBe(untouched);
     git("switch", "topic");
-    yield* verifyFiles(client, cwd, home, projectId, httpBaseUrl);
+    yield* verifyFiles(client, cwd, home, projectId, threadId, httpBaseUrl);
     const launch = client["orchestration.launchThread"];
     const requestWorktree = {
       threadId: ThreadId.make("wt-chat"),
@@ -2844,6 +2844,7 @@ function verifyFiles(
   cwd: string,
   home: string,
   projectId: ProjectId,
+  threadId: ThreadId,
   httpBaseUrl: string,
 ) {
   return Effect.gen(function* () {
@@ -2957,6 +2958,36 @@ function verifyFiles(
     expect(NodeFS.readFileSync(file, "utf8")).toBe("\ufeff" + large);
     const outside = NodePath.join(home, "outside");
     NodeFS.writeFileSync(outside, "keep");
+    const report = NodePath.join(home, "검증 결과.md");
+    NodeFS.writeFileSync(report, contents);
+    const external = { cwd, relativePath: report };
+    expect(yield* read(external)).toMatchObject({ contents, relativePath: report, readOnly: true });
+    expect(yield* Effect.isFailure(write({ ...external, contents: "unsafe" }))).toBe(true);
+    expect(yield* (yield* http.get(httpBaseUrl + (yield* mint(report)).relativeUrl)).text).toBe(
+      contents,
+    );
+    const media = (path: string) =>
+      client["assets.createUrl"]({ resource: { _tag: "media-file", threadId, path } });
+    const png = NodePath.join(home, "다른 프로젝트.png");
+    NodeFS.writeFileSync(png, pixelPng.dataUrl.slice(pixelPng.dataUrl.indexOf(",") + 1), "base64");
+    const mediaUrl = httpBaseUrl + (yield* media(png)).relativeUrl;
+    const picture = yield* http.get(mediaUrl);
+    expect(picture.headers["content-type"]).toBe("image/png");
+    expect((yield* picture.arrayBuffer).byteLength).toBe(pixelPng.sizeBytes);
+    NodeFS.renameSync(report, png);
+    expect((yield* http.get(mediaUrl)).status).toBe(404);
+    const privateFile = NodePath.join(home, ".cadre", "data", "internal.txt");
+    NodeFS.writeFileSync(privateFile, "private");
+    expect(yield* Effect.isFailure(read({ cwd, relativePath: privateFile }))).toBe(true);
+    expect(yield* Effect.isFailure(media(privateFile))).toBe(true);
+    expect(yield* Effect.isFailure(mint(privateFile))).toBe(true);
+    expect(
+      yield* Effect.isFailure(
+        client["assets.createUrl"]({
+          resource: { _tag: "workspace-file", threadId, path: png },
+        }),
+      ),
+    ).toBe(true);
     NodeFS.symlinkSync(home, NodePath.join(cwd, "outside-dir"));
     NodeFS.symlinkSync(outside, NodePath.join(cwd, "link"));
     for (const path of ["../outside", "outside-dir/outside", "link", ".git/config"]) {

@@ -88,17 +88,25 @@ pub(super) fn search_text(root: &Path, path: &Path) -> Result<String> {
     Ok(contents(file, MAX_READ)?.0)
 }
 
-pub(super) fn read(root: &Path, path: &Path, input: &Value) -> Result<Value> {
-    let file = match open(root, path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound && input["allowMissing"] == true => {
-            return Ok(
-                json!({"relativePath":path,"contents":"","byteLength":0,"truncated":false,"exists":false}),
-            );
+pub(super) fn read(app: &App, root: &Path, raw: &str, input: &Value) -> Result<Value> {
+    let file = preview_path(app, root, raw, true).and_then(|(base, path)| Ok(open(&base, &path)?));
+    let (text, size, truncated, exists) = match file {
+        Err(e)
+            if input["allowMissing"] == true
+                && e.downcast_ref::<io::Error>()
+                    .is_some_and(|err| err.kind() == io::ErrorKind::NotFound) =>
+        {
+            (String::new(), 0, false, false)
         }
-        result => result?,
+        result => {
+            let (text, size, truncated, _) = contents(result?, MAX_READ)?;
+            (text, size, truncated, true)
+        }
     };
-    let (text, size, truncated, _) = contents(file, MAX_READ)?;
-    let result = json!({"relativePath":path,"contents":text,"byteLength":size,"truncated":truncated,"exists":true});
+    let mut result = json!({"relativePath":raw,"contents":text,"byteLength":size,"truncated":truncated,"exists":exists});
+    if Path::new(raw).is_absolute() {
+        result["readOnly"] = json!(true);
+    }
     ensure!(
         result.to_string().len() < 4 * 1024 * 1024 - 4096,
         "Encoded response too large"

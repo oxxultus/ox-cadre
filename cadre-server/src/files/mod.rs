@@ -152,10 +152,11 @@ async fn execute(app: &App, tag: &str, input: &Value) -> Result<Value> {
         };
         match tag {
             "projects.writeFile" | "projects.readFile" => {
-                let path = relative(input["relativePath"].as_str().context("No path")?)?;
+                let raw = input["relativePath"].as_str().context("No path")?;
                 if tag == "projects.readFile" {
-                    text::read(&root, path, &input)
+                    text::read(&app, &root, raw, &input)
                 } else {
+                    let path = relative(raw)?;
                     let _save = app
                         .saves
                         .lock()
@@ -167,6 +168,80 @@ async fn execute(app: &App, tag: &str, input: &Value) -> Result<Value> {
         }
     })
     .await?
+}
+
+// Resolve absolute links once. Keep the canonical location for the lifetime of a
+// signed URL, then open each component without following replacement symlinks.
+pub(crate) fn preview_path(
+    app: &App,
+    root: &Path,
+    raw: &str,
+    host: bool,
+) -> Result<(PathBuf, PathBuf)> {
+    use std::path::Component;
+    let requested = Path::new(raw);
+    if !requested.is_absolute() {
+        return Ok((root.to_owned(), relative(raw)?.to_owned()));
+    }
+    ensure!(
+        raw.len() <= 4096
+            && !raw.contains('\0')
+            && !requested
+                .components()
+                .any(|p| matches!(p, Component::ParentDir)
+                    || p.as_os_str().eq_ignore_ascii_case(".git")),
+        "workspace_path_outside_root"
+    );
+    #[cfg(windows)]
+    ensure!(
+        matches!(requested.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)|std::path::Prefix::VerbatimDisk(_))),
+        "Expected local drive"
+    );
+    let resolved = requested.canonicalize()?;
+    let base = if resolved.starts_with(root) {
+        root
+    } else {
+        ensure!(host, "workspace_path_outside_root");
+        let private = Path::new(required(&app.config, "cwd")?);
+        if resolved.starts_with(private) {
+            // A managed project may be a sibling under Cadre home. Never expose
+            // the server's database, provider homes or another thread's scratch.
+            let projects = private.join("projects");
+            ensure!(
+                resolved.starts_with(&projects)
+                    && app.store.projects()?["projects"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|p| p["archivedAt"].is_null()
+                            && p["workspaceRoot"].as_str().is_some_and(|s| {
+                                let path = Path::new(s);
+                                path.parent() == Some(projects.as_path())
+                                    && resolved.starts_with(path)
+                            }))),
+                "workspace_path_outside_root"
+            );
+        }
+        #[cfg(unix)]
+        ensure!(
+            !["/dev", "/proc", "/sys"]
+                .iter()
+                .any(|p| resolved.starts_with(p)),
+            "path_not_file"
+        );
+        resolved
+            .ancestors()
+            .last()
+            .context("Missing filesystem root")?
+    };
+    let path = resolved
+        .strip_prefix(base)?
+        .to_str()
+        .context("Invalid path")?;
+    #[cfg(windows)]
+    let normalized = path.replace('\\', "/");
+    #[cfg(windows)]
+    let path = normalized.as_str();
+    ensure!(resolved.is_file(), "path_not_file");
+    Ok((base.to_owned(), relative(path)?.to_owned()))
 }
 
 pub(crate) fn open_asset(root: &Path, path: &Path) -> Result<fs::File> {

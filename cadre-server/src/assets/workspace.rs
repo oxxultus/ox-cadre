@@ -82,16 +82,15 @@ pub(super) async fn issue(app: &App, owner: Uuid, resource: &Value) -> Result<Va
         }).await??
     };
     let (root, _) = git::registered(app, &cwd).await?;
-    let input = Path::new(required(resource, "path")?);
-    let path = if input.is_absolute() {
-        input.strip_prefix(&root)?
-    } else {
-        input
-    };
-    let path = path.to_owned();
+    let path = required(resource, "path")?.to_owned();
+    let host = matches!(
+        resource["_tag"].as_str(),
+        Some("media-file" | "draft-workspace-file")
+    );
     let inline = resource["disposition"] != "attachment";
     let server = app.clone();
     tokio::task::spawn_blocking(move || {
+        let (root, path) = files::preview_path(&server, &root, &path, host)?;
         let (_, revision) = Workspace::inspect(&root, &path)?;
         let source = root.join(&path);
         let workspace = Workspace {
