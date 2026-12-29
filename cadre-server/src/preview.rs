@@ -5,6 +5,7 @@ mod pipe;
 pub(crate) use pipe::launch_windows;
 #[cfg(any(unix, windows))]
 pub(crate) mod automation;
+pub(crate) mod desktop;
 #[cfg(any(unix, windows))]
 mod session;
 pub(crate) mod stream;
@@ -28,10 +29,12 @@ struct State {
     tabs: Vec<Value>,
     browsers: std::collections::HashMap<String, stream::Handle>,
     revision: u64,
+    native: std::collections::HashMap<String, desktop::Page>,
 }
 
 pub struct Registry {
     host: stream::Host,
+    desktop: Option<desktop::Commands>,
     state: Mutex<State>,
     epoch: Uuid,
     pub events: broadcast::Sender<Arc<Value>>,
@@ -41,6 +44,7 @@ impl Registry {
     pub fn new(preferences: Option<std::path::PathBuf>) -> Self {
         Self {
             host: stream::Host::detect(preferences),
+            desktop: None,
             state: Mutex::default(),
             epoch: Uuid::new_v4(),
             events: broadcast::channel(256).0,
@@ -222,7 +226,7 @@ fn navigation(v: &Value) -> Result<Value> {
 
 impl Registry {
     pub fn available(&self) -> bool {
-        self.host.binary.is_some()
+        self.desktop.is_some() || self.host.binary.is_some()
     }
     fn emit(&self, state: &mut State, tab: &Value, mut event: Value) {
         state.revision += 1;
@@ -247,6 +251,7 @@ impl Registry {
                 let tab = state.tabs.remove(at);
                 if let Some(id) = tab["tabId"].as_str() {
                     state.browsers.remove(id);
+                    state.native.remove(id);
                 }
                 self.emit(state, &tab, json!({"type":"closed"}));
             } else {
@@ -340,12 +345,17 @@ impl Registry {
                 }
                 if let Some(runtime) = input.get("runtime") {
                     tab["runtime"] = runtime.clone();
-                    // The Rust host owns Chromium. Electron must join the same stream as remote viewers.
-                    if runtime == "server" {
+                    if runtime == "server" && self.desktop.is_none() {
                         tab["headless"] = json!(true);
                     }
                 }
                 appearance(&mut tab, &input).map_err(|_| invalid())?;
+                if tab["runtime"] == "server" && self.desktop.is_some() {
+                    state.native.insert(
+                        tab["tabId"].as_str().unwrap().to_owned(),
+                        desktop::Page::default(),
+                    );
+                }
                 state.tabs.push(tab.clone());
                 self.emit(&mut state, &tab, json!({"type":"opened"}));
                 tab
@@ -383,8 +393,11 @@ impl Registry {
                         }
                     }
                     "preview.reportStatus" => {
-                        if tab["runtime"] == "server" {
+                        if tab["headless"] == true {
                             return Err(invalid());
+                        }
+                        if tab["loginMode"] == true {
+                            return Ok((Value::Null, None));
                         }
                         let nav = navigation(&input["navStatus"]).map_err(|_| invalid())?;
                         for key in ["canGoBack", "canGoForward"] {

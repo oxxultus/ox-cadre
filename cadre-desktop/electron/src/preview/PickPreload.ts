@@ -42,6 +42,7 @@ import {
   CANCEL_PICK_CHANNEL,
   ELEMENT_PICKED_CHANNEL,
   HUMAN_INPUT_CHANNEL,
+  LOGIN_FOCUS_CHANNEL,
   POINTER_DOWN_HOST_CHANNEL,
   PAGE_UNHANDLED_SHORTCUT_CHANNEL,
   RECORDING_CURSOR_CHANNEL,
@@ -212,8 +213,24 @@ const reportHumanPointerInput = (event: PointerEvent): void => {
   });
 };
 
+function isCredentialField(event: Event) {
+  const field = event.composedPath()[0];
+  return (
+    field instanceof HTMLInputElement &&
+    (field.type === "password" || field.autocomplete.split(/\s+/).includes("one-time-code"))
+  );
+}
+
+window.addEventListener(
+  "focusin",
+  (event) => {
+    if (event.isTrusted && isCredentialField(event)) ipcRenderer.send(LOGIN_FOCUS_CHANNEL);
+  },
+  true,
+);
+
 const reportHumanKeyInput = (event: KeyboardEvent): void => {
-  if (!event.isTrusted) return;
+  if (!event.isTrusted || isCredentialField(event)) return;
   ipcRenderer.send(HUMAN_INPUT_CHANNEL, {
     kind: "key",
     key: event.key,

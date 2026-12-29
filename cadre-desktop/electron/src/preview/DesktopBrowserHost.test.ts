@@ -353,6 +353,26 @@ describe("DesktopBrowserHost", () => {
       }),
   );
 
+  it.effect("blocks the tab relay during sign-in and resumes on the same guest", () =>
+    Effect.gen(function* () {
+      const host = yield* makeDrawnHost;
+      const guest = makeDebuggee();
+      host.attach(key, guest.tab);
+      host.setLoginMode(key, true);
+      yield* command(host, 9, "DOM.enable");
+      yield* settle;
+      expect(guest.sent).toEqual([]);
+      expect(yield* takeEvents(host, 2)).toEqual([
+        { type: "loginMode", ...key, active: true },
+        { type: "attached", ...key },
+      ]);
+      host.setLoginMode(key, false);
+      yield* command(host, 10, "DOM.enable");
+      yield* settle;
+      expect(guest.sent).toEqual([10]);
+    }),
+  );
+
   it.effect("drops replies from a relay the server released", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;

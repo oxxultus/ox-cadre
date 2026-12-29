@@ -532,6 +532,9 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         desktopBootstrapToken: input.bootstrapToken,
         desktopBootstrapSecret: input.bootstrapSecret,
         desktopReadinessSecret: input.readiness.secret,
+        ...(environment.bundledRustServer && environment.platform === "darwin"
+          ? { desktopBrowserFd: 3, desktopBrowserControlFd: 4 }
+          : {}),
         tailscaleServeEnabled: false,
         tailscaleServePort: backendExposure.tailscaleServePort,
       },

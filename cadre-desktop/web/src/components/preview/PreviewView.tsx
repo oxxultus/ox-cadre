@@ -112,6 +112,7 @@ import {
   type SavedBrowserRecording,
   useActiveBrowserRecordingTabIds,
 } from "~/browser/browserRecording";
+import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import {
@@ -972,6 +973,15 @@ export function PreviewView({
     };
   }, [visible, view]);
 
+  const loginMode = snapshot?.loginMode === true;
+  const toggleLoginMode =
+    nativeServerTab && runtimeTabId && previewBridge?.setLoginMode
+      ? () => {
+          void previewBridge?.setLoginMode?.(runtimeTabId, !loginMode).catch(() => {
+            toastManager.add({ type: "error", title: gt`Could not change tab sharing` });
+          });
+        }
+      : undefined;
   const desktopSlotShown = Boolean(
     runtimeTabId && snapshot && !isServerTab && !showEmptyState && previewBridge,
   );
@@ -1014,7 +1024,24 @@ export function PreviewView({
           keybindings={keybindings}
         />
       ) : null}
+      {loginMode ? (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+        >
+          <span>
+            <T>Agent access and remote viewing paused for sign-in</T>
+          </span>
+          {toggleLoginMode ? (
+            <Button size="xs" variant="outline" onClick={toggleLoginMode}>
+              <T>Resume sharing</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <PreviewChromeRow
+        loginMode={loginMode}
+        onToggleLoginMode={toggleLoginMode}
         url={url}
         loading={loading || serverStreamPending}
         canGoBack={canGoBack && !serverInputDisabled}
@@ -1115,27 +1142,29 @@ export function PreviewView({
               )}
               style={{ top: viewport._tag !== "fill" ? BROWSER_DEVICE_TOOLBAR_HEIGHT : 0 }}
             >
-              <ServerBrowserSurface
-                key={runtimeTabId}
-                ref={serverSurfaceRef}
-                environmentId={threadRef.environmentId}
-                threadId={threadRef.threadId}
-                tabId={snapshot.tabId}
-                pdfUrl={
-                  navStatus._tag === "Success"
-                    ? previewPdfAssetUrl(url, environmentHttpBaseUrl)
-                    : null
-                }
-                visible={visible}
-                onFirstFrame={() => setServerStreamSettledTabId(runtimeTabId)}
-                onNoFrames={() => setServerStreamSettledTabId(runtimeTabId)}
-                onControl={(control) =>
-                  setServerControlledTabId(control?.controller === "you" ? runtimeTabId : null)
-                }
-                onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "panel")}
-                // Stays connected under the empty state so a URL picked there reaches the page.
-                className="absolute inset-0 h-full w-full"
-              />
+              {!loginMode ? (
+                <ServerBrowserSurface
+                  key={runtimeTabId}
+                  ref={serverSurfaceRef}
+                  environmentId={threadRef.environmentId}
+                  threadId={threadRef.threadId}
+                  tabId={snapshot.tabId}
+                  pdfUrl={
+                    navStatus._tag === "Success"
+                      ? previewPdfAssetUrl(url, environmentHttpBaseUrl)
+                      : null
+                  }
+                  visible={visible}
+                  onFirstFrame={() => setServerStreamSettledTabId(runtimeTabId)}
+                  onNoFrames={() => setServerStreamSettledTabId(runtimeTabId)}
+                  onControl={(control) =>
+                    setServerControlledTabId(control?.controller === "you" ? runtimeTabId : null)
+                  }
+                  onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "panel")}
+                  // Stays connected under the empty state so a URL picked there reaches the page.
+                  className="absolute inset-0 h-full w-full"
+                />
+              ) : null}
             </div>
           </>
         ) : runtimeTabId && snapshot && !showEmptyState ? (

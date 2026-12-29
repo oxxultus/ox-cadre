@@ -66,6 +66,7 @@ function layerEnvironment(
   baseDir: string,
   options?: {
     readonly appPath?: string;
+    readonly bundledRustServer?: string;
     readonly dirname?: string;
     readonly isPackaged?: boolean;
     readonly devServerUrl?: string;
@@ -86,6 +87,7 @@ function layerEnvironment(
     appVersion: options?.appVersion ?? "1.2.3",
     appPath: options?.appPath ?? "/repo",
     isPackaged: options?.isPackaged ?? true,
+    ...(options?.bundledRustServer ? { bundledRustServer: options.bundledRustServer } : {}),
     resourcesPath: options?.resourcesPath ?? "/missing/resources",
     runningUnderArm64Translation: false,
   }).pipe(
@@ -119,6 +121,7 @@ const withHarness = <A, E, R>(
   >,
   prepared = true,
   exposure = layerServerExposure,
+  bundledRustServer?: string,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -133,7 +136,9 @@ const withHarness = <A, E, R>(
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
-          Layer.provideMerge(layerEnvironment(baseDir)),
+          Layer.provideMerge(
+            layerEnvironment(baseDir, bundledRustServer ? { bundledRustServer } : {}),
+          ),
         ),
       ),
     );
@@ -304,17 +309,22 @@ describe("DesktopBackendConfiguration", () => {
         const first = yield* configuration.resolvePrimary;
         const second = yield* configuration.resolvePrimary;
 
-        assert.equal(first.executablePath, process.execPath);
-        assert.deepEqual(first.args.slice(0, 3), [
-          "--require",
-          environment.compileCachePath,
-          environment.backendEntryPath,
-        ]);
+        assert.equal(first.executablePath, "/install/resources/cadre-server");
         assert.equal(first.entryPath, environment.backendEntryPath);
         assert.equal(first.cwd, environment.backendCwd);
         assert.equal(first.captureOutput, true);
-        assert.equal(first.env.ELECTRON_RUN_AS_NODE, "1");
-        assert.equal(first.env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING, "1");
+        assert.isUndefined(first.env.ELECTRON_RUN_AS_NODE);
+        assert.equal(first.bootstrapDelivery, "parent-stdin");
+        assert.deepEqual(first.args.slice(0, 4), [
+          "--bootstrap-stdin",
+          "--exit-on-stdin-close",
+          "--home-dir",
+          environment.baseDir,
+        ]);
+        assert.equal(first.bootstrap.desktopBrowserFd, 3);
+        assert.equal(first.bootstrap.desktopBrowserControlFd, 4);
+        assert.include(first.args, "--desktop-network");
+        assert.include(first.args, "--desktop-serve-port");
         assert.isUndefined(first.env.T3CODE_PORT);
         assert.isUndefined(first.env.T3CODE_MODE);
         assert.isUndefined(first.env.T3CODE_DESKTOP_LAN_HOST);
@@ -322,9 +332,9 @@ describe("DesktopBackendConfiguration", () => {
         assert.equal(first.bootstrap.mode, "desktop");
         assert.equal(first.bootstrap.noBrowser, true);
         assert.equal(first.bootstrap.port, 4888);
-        assert.equal(first.bootstrap.host, "0.0.0.0");
+        assert.equal(first.bootstrap.host, "127.0.0.1");
         assert.equal(first.bootstrap.t3Home, environment.baseDir);
-        assert.equal(first.bootstrap.tailscaleServeEnabled, true);
+        assert.equal(first.bootstrap.tailscaleServeEnabled, false);
         assert.equal(first.bootstrap.tailscaleServePort, 8443);
         assert.match(first.bootstrap.desktopBootstrapSecret ?? "", /^[0-9a-f]{64}$/i);
         assert.equal(
@@ -343,6 +353,9 @@ describe("DesktopBackendConfiguration", () => {
           first.bootstrap.desktopBootstrapToken,
         );
       }),
+      true,
+      layerServerExposure,
+      "/install/resources/cadre-server",
     ),
   );
 

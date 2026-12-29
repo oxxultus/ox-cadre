@@ -6,7 +6,7 @@ use super::{
 use crate::Server;
 use axum::{body::Bytes, extract::ws::Message};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use std::{collections::HashMap, path::PathBuf, sync::Weak, time::Duration};
+use std::{collections::HashMap, sync::Weak, time::Duration};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
@@ -60,6 +60,7 @@ struct Tab {
     downloads: HashMap<String, (String, u64)>,
     current: Option<Bytes>,
     recording: Option<recording::Recording>,
+    metrics: Option<u64>,
     history: u64,
     moved: i64,
     probe: Option<(u64, Uuid, Value)>,
@@ -92,16 +93,23 @@ impl Subscriber {
 }
 pub(super) async fn run(
     app: Weak<Server>,
-    binary: PathBuf,
+    source: super::pipe::Source,
     tab: Value,
     mut rx: mpsc::Receiver<Action>,
     closed: tokio::sync::oneshot::Receiver<()>,
 ) {
-    let Ok(browser) = Browser::new(&binary).await else {
+    tokio::pin!(closed);
+    let opened = tokio::select! {
+        _=&mut closed=>return,
+        res=tokio::time::timeout(Duration::from_secs(15),Browser::connect(source))=>res,
+    };
+    let Ok(Ok(browser)) = opened else {
         rx.close();
         while let Some(action) = rx.recv().await {
             if let Action::Join(viewer) = action {
-                viewer.post(&json!({"type":"unavailable","reason":"Cannot launch Chromium."}))
+                viewer.post(
+                    &json!({"type":"unavailable","reason":"Cannot connect to the browser tab."}),
+                )
             }
         }
         return;
@@ -127,6 +135,7 @@ pub(super) async fn run(
         downloads: HashMap::new(),
         current: None,
         recording: None,
+        metrics: None,
         history: 0,
         moved: 0,
         probe: None,
@@ -150,9 +159,22 @@ impl Tab {
         rx: &mut mpsc::Receiver<Action>,
         initial: Option<&str>,
     ) -> Result<()> {
-        self.resize(1280, 800).await?;
-        if let Some(url) = initial {
-            self.navigate(url).await?
+        // The webview already navigated. A second navigation would discard form state.
+        if self.browser.desktop().is_none() {
+            self.resize(1280, 800).await?;
+            if let Some(url) = initial {
+                self.navigate(url).await?
+            }
+        } else {
+            let metrics = self
+                .browser
+                .request("Page.getLayoutMetrics", json!({}))
+                .await?;
+            self.set_layout(&metrics);
+            self.history = self
+                .browser
+                .send("Page.getNavigationHistory", json!({}))
+                .await?;
         }
         let mut idle = Instant::now();
         loop {
@@ -177,7 +199,12 @@ impl Tab {
                 _=tokio::time::sleep_until(idle+Duration::from_secs(120)),if self.viewers.is_empty()=>return Ok(()),
                 item=rx.recv()=>{
                     let Some(item)=item else{return Ok(())};
-                    self.receive(item).await?;
+                    if let Action::Agent{name,args,reply}=item {
+                        if !reply.is_closed(){
+                            let result=tokio::time::timeout(Duration::from_secs(35), self.automate(&name,&args,rx)).await.map_err(anyhow::Error::from).and_then(|r|r);
+                            let _=reply.send(result);
+                        }
+                    } else { self.receive(item).await?; }
                     if self.viewers.is_empty(){idle=Instant::now()}
                 }
                 event=self.browser.next()=>self.handle(event?).await?
@@ -297,7 +324,12 @@ impl Tab {
         } else {
             h.clamp(240, 2160)
         };
-        self.browser.send("Emulation.setDeviceMetricsOverride",json!({"width":self.width,"height":self.height,"deviceScaleFactor":self.scale(),"mobile":self.viewport["_tag"]=="preset"})).await?;
+        if let Some(link) = self.browser.desktop() {
+            link.size(self.width, self.height);
+            self.read_layout().await?;
+        } else {
+            self.browser.send("Emulation.setDeviceMetricsOverride",json!({"width":self.width,"height":self.height,"deviceScaleFactor":self.scale(),"mobile":self.viewport["_tag"]=="preset"})).await?;
+        }
         self.broadcast(&json!({"type":"viewport","width":self.width,"height":self.height}));
         self.motion = Motion::default();
         self.cast().await?;
@@ -306,15 +338,8 @@ impl Tab {
     }
     async fn receive(&mut self, event: Action) -> Result<()> {
         match event {
-            Action::Agent { name, args, reply } => {
-                if !reply.is_closed() {
-                    let result =
-                        tokio::time::timeout(Duration::from_secs(35), self.automate(&name, &args))
-                            .await
-                            .map_err(anyhow::Error::from)
-                            .and_then(|r| r);
-                    let _ = reply.send(result);
-                }
+            Action::Agent { reply, .. } => {
+                let _ = reply.send(Err(anyhow::anyhow!("Browser already waiting for a page")));
             }
             Action::Join(mut v) => {
                 let id = v.id;
@@ -578,6 +603,9 @@ impl Tab {
         let Some(tab) = state.tabs.iter_mut().find(|t| t["tabId"] == self.id) else {
             return;
         };
+        if tab["loginMode"] == true {
+            return;
+        }
         let event = if let Some((status, back, next)) = nav {
             if tab["navStatus"] == status && tab["canGoBack"] == back && tab["canGoForward"] == next
             {
@@ -595,10 +623,37 @@ impl Tab {
         let copy = tab.clone();
         app.preview.emit(&mut state, &copy, json!({"type":event}));
     }
+    fn set_layout(&mut self, result: &Value) {
+        let size = &result["cssLayoutViewport"];
+        if let (Some(w), Some(h)) = (size["clientWidth"].as_u64(), size["clientHeight"].as_u64())
+            && (1..=32768).contains(&w)
+            && (1..=32768).contains(&h)
+        {
+            (self.width, self.height) = (w as u32, h as u32);
+            self.broadcast(&json!({"type":"viewport","width":w,"height":h}));
+        }
+    }
+    async fn read_layout(&mut self) -> Result<()> {
+        if self.browser.desktop().is_some() && self.metrics.is_none() {
+            self.metrics = Some(
+                self.browser
+                    .send("Page.getLayoutMetrics", json!({}))
+                    .await?,
+            );
+        }
+        Ok(())
+    }
     async fn handle(&mut self, event: Value) -> Result<()> {
+        if self.metrics.is_some_and(|id| event["id"] == id) {
+            self.metrics = None;
+            self.set_layout(&event["result"]);
+            self.cast().await?;
+            return Ok(());
+        }
         self.capture(&event).await?;
         let p = &event["params"];
         match event["method"].as_str() {
+            Some("Page.frameResized") => self.read_layout().await?,
             Some("Runtime.bindingCalled") if p["name"] == "reportSelect" => {
                 if let Some(owner) = self.owner
                     && let Some(context) = p["executionContextId"].as_i64()
@@ -659,6 +714,7 @@ impl Tab {
                 "Page.loadEventFired" | "Page.navigatedWithinDocument" | "Page.frameNavigated",
             ) => {
                 if event["method"] == "Page.loadEventFired" {
+                    self.read_layout().await?;
                     self.arm_refresh();
                 }
                 if self.moved == 0 {
@@ -796,7 +852,12 @@ impl Tab {
         );
         Ok(result.clone())
     }
-    async fn automate(&mut self, name: &str, args: &Value) -> Result<Value> {
+    async fn automate(
+        &mut self,
+        name: &str,
+        args: &Value,
+        rx: &mut mpsc::Receiver<Action>,
+    ) -> Result<Value> {
         use crate::command::required;
         let timeout =
             Duration::from_millis(args["timeoutMs"].as_u64().unwrap_or(10000).clamp(1, 30000));
@@ -936,7 +997,16 @@ impl Tab {
                 return Ok(result);
             }
             ensure!(tokio::time::Instant::now() < deadline, "Condition not met");
-            tokio::time::sleep(Duration::from_millis(75)).await;
+            // A sign-in wait must not hold up the viewer whose input satisfies it.
+            let next = Instant::now() + Duration::from_millis(75);
+            loop {
+                tokio::select! {
+                    biased;
+                    _=tokio::time::sleep_until(next)=>break,
+                    item=rx.recv()=>self.receive(item.context("Tab closed")?).await?,
+                    event=self.browser.next()=>self.handle(event?).await?,
+                }
+            }
         }
     }
 }

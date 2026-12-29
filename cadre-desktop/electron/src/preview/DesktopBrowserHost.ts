@@ -223,6 +223,7 @@ export class DesktopBrowserHost extends Context.Service<
     readonly detach: (key: DesktopBrowserTabKey) => void;
     readonly loadFailed: (key: DesktopBrowserTabKey, failure: PreviewAutomationLoadError) => void;
     readonly isShown: (key: DesktopBrowserTabKey) => boolean;
+    readonly setLoginMode: (key: DesktopBrowserTabKey, active: boolean) => void;
     readonly setShown: (key: DesktopBrowserTabKey, shown: boolean | undefined) => void;
     readonly setRecording: (key: DesktopBrowserTabKey, recording: boolean) => void;
     /** Whether the client draws the guest at full detail while it is captured. */
@@ -275,6 +276,7 @@ export const make = Effect.gen(function* () {
   const agentTurns = new Set<string>();
   // Kept apart from attachment: the renderer can show a webview before its debugger attaches,
   // and the server forgets these on detach, for example while DevTools holds the debugger.
+  const privateTabs = new Set<string>();
   const shownTabs = new Map<string, boolean>();
   const recordingTabs = new Set<string>();
   const isShown = (key: DesktopBrowserTabKey) => shownTabs.get(keyOf(key)) === true;
@@ -284,6 +286,9 @@ export const make = Effect.gen(function* () {
   const announcement = (key: DesktopBrowserTabKey): ReadonlyArray<DesktopBrowserEventType> => {
     const shown = shownTabs.get(keyOf(key));
     return [
+      ...(privateTabs.has(keyOf(key))
+        ? [{ type: "loginMode" as const, ...key, active: true }]
+        : []),
       { type: "attached", ...key },
       ...(shown === undefined ? [] : [{ type: "shown" as const, ...key, shown }]),
       ...(recordingTabs.has(keyOf(key))
@@ -557,6 +562,9 @@ export const make = Effect.gen(function* () {
   const dropRelay = (tab: AttachedTab) => {
     tab.relay = null;
     tab.downloadCompletions.clear();
+    if (tab.screencasts.size > 0) {
+      void tab.debuggee.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+    }
     tab.screencasts.clear();
     tab.agentUsed = false;
     setViewerSize(tab, null);
@@ -636,6 +644,8 @@ export const make = Effect.gen(function* () {
       // changes. Its release still belongs to the delivered press, so only presses check the page.
       const press = params["type"] === "mousePressed" || params["type"] === "touchStart";
       const checkInput = () => {
+        if (privateTabs.has(keyOf(tab.key)) || tab.relay !== relay)
+          throw new Error("Tab sharing paused");
         if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
         if (
           method.startsWith("Input.") &&
@@ -1028,6 +1038,7 @@ export const make = Effect.gen(function* () {
   const setShown = (key: DesktopBrowserTabKey, shown: boolean | undefined) => {
     const id = keyOf(key);
     if (shown === undefined) {
+      privateTabs.delete(id);
       shownTabs.delete(id);
       return;
     }
@@ -1070,6 +1081,7 @@ export const make = Effect.gen(function* () {
       }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
+      if (privateTabs.has(keyOf(tab.key))) return;
       if (command.value.type === "pointer") {
         const { threadId, tabId, phase, x, y } = command.value;
         runFork(PubSub.publish(pointers, { key: { threadId, tabId }, phase, x, y }));
@@ -1137,6 +1149,18 @@ export const make = Effect.gen(function* () {
     detach,
     loadFailed,
     isShown,
+    setLoginMode: (key, active) => {
+      const id = keyOf(key);
+      if (privateTabs.has(id) === active) return;
+      if (active) {
+        privateTabs.add(id);
+        const tab = tabs.get(id);
+        if (tab) dropRelay(tab);
+      } else {
+        privateTabs.delete(id);
+      }
+      emit({ type: "loginMode", ...key, active });
+    },
     setShown,
     setRecording,
     setCaptureDrawn,

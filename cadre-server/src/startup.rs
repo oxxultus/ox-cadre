@@ -128,6 +128,10 @@ struct Bootstrap {
     desktop_bootstrap_token: String,
     desktop_bootstrap_secret: Option<String>,
     desktop_readiness_secret: Option<String>,
+    #[cfg(target_os = "macos")]
+    desktop_browser_fd: Option<i32>,
+    #[cfg(target_os = "macos")]
+    desktop_browser_control_fd: Option<i32>,
 }
 
 pub(super) fn parse_public_origin(value: &str) -> Result<String, String> {
@@ -148,6 +152,10 @@ fn bootstrap(pair: bool) -> Result<Bootstrap> {
             desktop_bootstrap_token: auth::random_token(),
             desktop_bootstrap_secret: None,
             desktop_readiness_secret: None,
+            #[cfg(target_os = "macos")]
+            desktop_browser_fd: None,
+            #[cfg(target_os = "macos")]
+            desktop_browser_control_fd: None,
         });
     }
     let mut bytes = Vec::new();
@@ -239,6 +247,15 @@ pub(super) async fn run() -> Result<()> {
         return Ok(());
     }
     let input = bootstrap(args.pair)?;
+    #[cfg(target_os = "macos")]
+    let desktop_browser = if args.exit_on_stdin_close
+        && args.editable
+        && (input.desktop_browser_fd, input.desktop_browser_control_fd) == (Some(3), Some(4))
+    {
+        Some(preview::desktop::Pipes::inherit()?)
+    } else {
+        None
+    };
     let updates = args.desktop_updates.then(updates::Desktop::new);
     let cli_routes = launch.as_mut().and_then(|l| l.routes.take());
     let remote = args.desktop_network || args.desktop_serve_port.is_some();
@@ -306,6 +323,8 @@ pub(super) async fn run() -> Result<()> {
         args.bootstrap_stdin
             .then(|| home.join("config/client-settings.json")),
     );
+    #[cfg(target_os = "macos")]
+    let preview = preview.with_desktop(desktop_browser.as_ref());
     let caps = &mut config["environment"]["capabilities"];
     caps["providerInstallSources"] = providers.install_sources();
     // Workspace skills are returned by refreshProviders, never broadcast in the global config.
@@ -503,6 +522,10 @@ pub(super) async fn run() -> Result<()> {
         sockets: Arc::new(Semaphore::new(32)),
         readers: Arc::new(Semaphore::new(4)),
     });
+    #[cfg(target_os = "macos")]
+    if let Some(pipes) = desktop_browser {
+        pipes.run(Arc::downgrade(&app))?;
+    }
     if args.editable && (args.public_origin.is_some() || args.bootstrap_stdin) {
         auth::dpop::restore(&app, &dir, args.bootstrap_stdin)?;
     }

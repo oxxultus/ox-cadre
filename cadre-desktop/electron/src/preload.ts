@@ -472,6 +472,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       }),
     stopFindInPage: (tabId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_STOP_FIND_IN_PAGE_CHANNEL, { tabId }),
+    setLoginMode: (tabId, active) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_LOGIN_MODE_CHANNEL, { tabId, active }),
     setShown: (tabId, shown) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_SHOWN_CHANNEL, { tabId, shown }),
     setCaptureDrawn: (tabId, drawn) =>

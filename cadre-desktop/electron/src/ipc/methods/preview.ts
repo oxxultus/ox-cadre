@@ -13,6 +13,7 @@ import {
   DesktopPreviewRegisterWebviewInputSchema,
   DesktopPreviewScreenshotArtifactSchema,
   DesktopPreviewSetAudioMutedInputSchema,
+  DesktopPreviewLoginModeInputSchema,
   DesktopPreviewSetShownInputSchema,
   DesktopPreviewSetCaptureDrawnInputSchema,
   DesktopPreviewSetColorSchemeInputSchema,
@@ -235,6 +236,15 @@ const setAudioMuted = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.preview.setAudioMuted")(function* ({ tabId, audioMuted }) {
     const manager = yield* PreviewManager.PreviewManager;
     yield* manager.setAudioMuted(tabId, audioMuted);
+  }),
+});
+const setLoginMode = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_LOGIN_MODE_CHANNEL,
+  payload: DesktopPreviewLoginModeInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.setLoginMode")(function* ({ tabId, active }) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.setLoginMode(tabId, active);
   }),
 });
 const setShown = DesktopIpc.makeIpcMethod({
@@ -576,6 +586,7 @@ export const methods = [
   setColorScheme,
   setZoomFactor,
   setAudioMuted,
+  setLoginMode,
   setShown,
   setCaptureDrawn,
   openDevTools,

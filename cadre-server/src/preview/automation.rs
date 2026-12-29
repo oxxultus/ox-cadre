@@ -208,6 +208,10 @@ pub(crate) async fn call(
         );
     }
     let tab = selected.context("Missing browser tab")?;
+    ensure!(
+        tab["loginMode"] != true,
+        "The user is signing in. Wait for them to resume sharing this tab."
+    );
     let id = required(tab, "tabId")?;
     if name == "t3_preview_close" {
         required(args, "tabId")?;

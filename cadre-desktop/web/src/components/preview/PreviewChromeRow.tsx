@@ -6,6 +6,8 @@ import {
   ExternalLink,
   MousePointerClick,
   PictureInPicture2,
+  ShieldCheck,
+  Shield,
 } from "lucide-react";
 import {
   type FormEvent,
@@ -37,6 +39,8 @@ interface Props {
   onRefresh: () => void;
   onStopLoading: () => void;
   onSubmit: (url: string) => void;
+  loginMode?: boolean;
+  onToggleLoginMode?: (() => void) | undefined;
   onOpenInBrowser?: (() => void) | undefined;
   onCapture?: ((record: boolean) => void) | undefined;
   captureDisabled?: boolean | undefined;
@@ -67,6 +71,8 @@ export function PreviewChromeRow({
   onRefresh,
   onStopLoading,
   onSubmit,
+  loginMode = false,
+  onToggleLoginMode,
   onOpenInBrowser,
   onCapture,
   captureDisabled,
@@ -225,6 +231,27 @@ export function PreviewChromeRow({
           ) : null}
         </InputGroup>
 
+        {onToggleLoginMode ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant={loginMode ? "secondary" : "ghost"}
+                aria-pressed={loginMode}
+                aria-label={loginMode ? gt`Resume sharing` : gt`Sign in privately`}
+                onClick={onToggleLoginMode}
+              />
+            }
+            label={
+              loginMode
+                ? gt`Resume sharing`
+                : gt`Pause agent access and remote viewing on this tab while you sign in`
+            }
+          >
+            {loginMode ? <ShieldCheck /> : <Shield />}
+          </SharedTooltipTrigger>
+        ) : null}
         {onPickElement ? (
           <SharedTooltipTrigger
             render={

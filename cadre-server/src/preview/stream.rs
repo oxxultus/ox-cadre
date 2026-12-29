@@ -100,7 +100,7 @@ pub(crate) async fn open(
     if preview.host.system_links() {
         return Json(json!({"target":"system"})).into_response();
     }
-    let runtime = if preview.host.binary.is_some() {
+    let runtime = if preview.available() {
         "server"
     } else {
         "desktop"
@@ -178,6 +178,9 @@ pub(super) fn actor(app: &App, target: &Target, create: bool) -> Result<Sender, 
                 && t["runtime"] == "server"
         })
         .ok_or(StatusCode::NOT_FOUND)?;
+    if tab["loginMode"] == true {
+        return Err(StatusCode::FORBIDDEN);
+    }
     if let Some(actor) = state
         .browsers
         .get(&target.tab_id)
@@ -201,15 +204,28 @@ pub(super) fn actor(app: &App, target: &Target, create: bool) -> Result<Sender, 
         let (close, closed) = oneshot::channel();
         let owner = Arc::downgrade(app);
         let tab = tab.clone();
-        let binary = app
-            .preview
-            .host
-            .binary
-            .clone()
-            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+        let source = if let Some(desktop) = &app.preview.desktop {
+            let page = state
+                .native
+                .get_mut(&target.tab_id)
+                .ok_or(StatusCode::NOT_FOUND)?;
+            super::pipe::Source::Desktop(page.connect(
+                desktop.clone(),
+                &target.thread_id,
+                &target.tab_id,
+            ))
+        } else {
+            super::pipe::Source::Chrome(
+                app.preview
+                    .host
+                    .binary
+                    .clone()
+                    .ok_or(StatusCode::SERVICE_UNAVAILABLE)?,
+            )
+        };
         tokio::spawn(async move {
             let _slot = slot;
-            super::session::run(owner, binary, tab, rx, closed).await;
+            super::session::run(owner, source, tab, rx, closed).await;
         });
         state.browsers.insert(
             target.tab_id.clone(),

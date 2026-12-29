@@ -46,9 +46,8 @@ export function usePreviewBridge(input: {
   threadRef: ScopedThreadRef;
   tabId: string;
   runtimeTabId: string;
-  serverDriven?: boolean;
 }): void {
-  const { threadRef, tabId, runtimeTabId, serverDriven = false } = input;
+  const { threadRef, tabId, runtimeTabId } = input;
   const clearBrowserPointer = useBrowserPointerStore((state) => state.clear);
   const reportStatus = useAtomCommand(previewEnvironment.reportStatus, "preview status report");
   const { environmentId, threadId } = threadRef;
@@ -79,7 +78,7 @@ export function usePreviewBridge(input: {
         lastReportedKind: lastReportedKind.current,
         lastReportedTitle: lastReportedTitle.current,
       });
-      if (!reported || serverDriven) return;
+      if (!reported) return;
       lastReportedUrl.current = reported.lastReportedUrl;
       lastReportedKind.current = reported.lastReportedKind;
       lastReportedTitle.current = reported.lastReportedTitle;

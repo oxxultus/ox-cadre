@@ -5,30 +5,38 @@ const LIMIT: usize = 50 * 1024 * 1024;
 const CHUNK: usize = 512 * 1024;
 
 pub(super) struct Recording {
-    target: String,
-    session: String,
+    encoder: Encoder,
     started_at: String,
     in_flight: Option<u64>,
     last_frame: tokio::time::Instant,
 }
 
+enum Encoder {
+    Sibling { target: String, session: String },
+    // The desktop relay is confined to its tab. Run the encoder in an empty, isolated page.
+    Isolated(Box<Browser>),
+}
+
 impl Recording {
-    async fn evaluate(&self, tab: &mut Tab, expression: &str) -> Result<Value> {
-        let seq = tab
-            .browser
-            .send_to(
-                &self.session,
-                "Runtime.evaluate",
-                json!({
-                    "expression":expression,"awaitPromise":true,"returnByValue":true,"timeout":10000
-                }),
-            )
-            .await?;
-        let result = tokio::time::timeout(Duration::from_secs(10), tab.response(seq)).await??;
+    async fn evaluate(&mut self, tab: &mut Tab, expression: &str) -> Result<Value> {
+        let params = json!({"expression":expression,"awaitPromise":true,"returnByValue":true,"timeout":10000});
+        let timeout = Duration::from_secs(10);
+        let result = match &mut self.encoder {
+            Encoder::Isolated(engine) => {
+                tokio::time::timeout(timeout, engine.request("Runtime.evaluate", params)).await??
+            }
+            Encoder::Sibling { session, .. } => {
+                let seq = tab
+                    .browser
+                    .send_to(session, "Runtime.evaluate", params)
+                    .await?;
+                tokio::time::timeout(timeout, tab.response(seq)).await??
+            }
+        };
         ensure!(result.get("exceptionDetails").is_none(), "Capture failed");
         Ok(result["result"]["value"].clone())
     }
-    async fn export(&self, tab: &mut Tab, args: &Value) -> Result<Value> {
+    async fn export(&mut self, tab: &mut Tab, args: &Value) -> Result<Value> {
         let screenshot = tab
             .rpc(
                 "Page.captureScreenshot",
@@ -71,23 +79,39 @@ impl Recording {
 impl Tab {
     pub(super) async fn record(&mut self) -> Result<Value> {
         if self.recording.is_none() {
-            let created = self
-                .rpc(
-                    "Target.createTarget",
-                    json!({"url":"about:blank","background":true}),
-                )
-                .await?;
-            let target = required(&created, "targetId")?.to_owned();
-            let start = async {
-                let attached = self
+            let target = if self.browser.desktop().is_some() {
+                None
+            } else {
+                let created = self
                     .rpc(
-                        "Target.attachToTarget",
-                        json!({"targetId":target,"flatten":true}),
+                        "Target.createTarget",
+                        json!({"url":"about:blank","background":true}),
                     )
                     .await?;
-                let recorder = Recording {
-                    target: target.clone(),
-                    session: required(&attached, "sessionId")?.to_owned(),
+                Some(required(&created, "targetId")?.to_owned())
+            };
+            let start = async {
+                let encoder = if let Some(id) = &target {
+                    let attached = self
+                        .rpc(
+                            "Target.attachToTarget",
+                            json!({"targetId":id,"flatten":true}),
+                        )
+                        .await?;
+                    Encoder::Sibling {
+                        target: id.clone(),
+                        session: required(&attached, "sessionId")?.to_owned(),
+                    }
+                } else {
+                    let binary = self
+                        .app
+                        .upgrade()
+                        .and_then(|app| app.preview.host.binary.clone())
+                        .context("Recording requires Chrome or Chromium")?;
+                    Encoder::Isolated(Box::new(Browser::new(&binary).await?))
+                };
+                let mut recorder = Recording {
+                    encoder,
                     started_at: Utc::now().to_rfc3339(),
                     in_flight: None,
                     last_frame: tokio::time::Instant::now(),
@@ -113,9 +137,11 @@ impl Tab {
             .await;
             if let Err(error) = start {
                 self.recording = None;
-                self.browser
-                    .send("Target.closeTarget", json!({"targetId":target}))
-                    .await?;
+                if let Some(id) = target {
+                    self.browser
+                        .send("Target.closeTarget", json!({"targetId":id}))
+                        .await?;
+                }
                 return Err(error);
             }
         }
@@ -123,12 +149,17 @@ impl Tab {
         Ok(json!({"recording":true,"startedAt":recorder.started_at,"maxSizeBytes":LIMIT}))
     }
     pub(super) async fn finish_recording(&mut self, args: &Value) -> Result<Value> {
-        let recorder = self.recording.take().context("No recording")?;
+        let mut recorder = self.recording.take().context("No recording")?;
         self.cast().await?;
         let result = recorder.export(self, args).await;
-        self.browser
-            .send("Target.closeTarget", json!({"targetId":recorder.target}))
-            .await?;
+        match recorder.encoder {
+            Encoder::Sibling { target, .. } => {
+                self.browser
+                    .send("Target.closeTarget", json!({"targetId":target}))
+                    .await?;
+            }
+            Encoder::Isolated(mut engine) => engine.close().await,
+        }
         result
     }
     pub(super) async fn capture(&mut self, event: &Value) -> Result<()> {
@@ -142,10 +173,23 @@ impl Tab {
         } else if event["method"] == "Page.screencastFrame"
             && recorder.last_frame.elapsed() >= Duration::from_millis(33)
         {
-            // A slow encoder drops frames instead of blocking input or accumulating JPEGs.
-            recorder.in_flight=Some(self.browser.send_to(&recorder.session,"Runtime.evaluate",json!({
-                "expression":format!("draw({})",event["params"]["data"]),"awaitPromise":true
-            })).await?);
+            let params = json!({"expression":format!("draw({})",event["params"]["data"]),"awaitPromise":true});
+            match &mut recorder.encoder {
+                Encoder::Sibling { session, .. } => {
+                    recorder.in_flight = Some(
+                        self.browser
+                            .send_to(session, "Runtime.evaluate", params)
+                            .await?,
+                    )
+                }
+                Encoder::Isolated(engine) => {
+                    tokio::time::timeout(
+                        Duration::from_secs(2),
+                        engine.request("Runtime.evaluate", params),
+                    )
+                    .await??;
+                }
+            }
             recorder.last_frame = tokio::time::Instant::now();
         }
         Ok(())

@@ -558,6 +558,8 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
         type: "output",
       };
     }
+  }
+  if (options.bootstrapDelivery !== "stdin") {
     if (
       options.bootstrap.desktopBrowserFd !== undefined &&
       options.desktopBrowserStream !== undefined
@@ -590,7 +592,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     killSignal: "SIGTERM",
     forceKillAfter: DEFAULT_BACKEND_TERMINATE_GRACE,
     // wsl.exe drops extra file descriptors; deliver its bootstrap via stdin.
-    ...(options.bootstrapDelivery === "fd3" ? { additionalFds } : {}),
+    ...(Object.keys(additionalFds).length > 0 ? { additionalFds } : {}),
   });
 
   const handle = yield* spawner.spawn(command).pipe(

@@ -21,11 +21,21 @@ type Writer = UnixStream;
 #[cfg(windows)]
 type Writer = tokio::process::ChildStdin;
 
+pub(super) enum Source {
+    Chrome(PathBuf),
+    Desktop(super::desktop::Connection),
+}
+enum Transport {
+    Chrome {
+        child: Child,
+        writer: Writer,
+        reader: tokio::task::JoinHandle<()>,
+    },
+    Desktop(super::desktop::Writer),
+}
 pub(super) struct Browser {
-    child: Child,
-    writer: Writer,
+    transport: Transport,
     events: mpsc::Receiver<Value>,
-    reader: tokio::task::JoinHandle<()>,
     session: String,
     sequence: u64,
     pub folder: tempfile::TempDir,
@@ -124,16 +134,59 @@ impl Browser {
             }
         });
         let mut browser = Self {
-            child: process,
-            writer,
+            transport: Transport::Chrome {
+                child: process,
+                writer,
+                reader,
+            },
             events,
-            reader,
             session: String::new(),
             sequence: 0,
             folder,
         };
         tokio::time::timeout(Duration::from_secs(15), browser.initialize()).await??;
         Ok(browser)
+    }
+    pub async fn connect(source: Source) -> Result<Self> {
+        let mut link = match source {
+            Source::Chrome(binary) => return Self::new(&binary).await,
+            Source::Desktop(link) => link,
+        };
+        link.ready.wait_for(|attached| *attached).await?;
+        let mut browser = Self {
+            transport: Transport::Desktop(link.writer),
+            events: link.events,
+            session: String::new(),
+            sequence: 0,
+            folder: tempfile::Builder::new().prefix("cadre-guest-").tempdir()?,
+        };
+        browser
+            .request(
+                "Target.setAutoAttach",
+                json!({"autoAttach":true,"flatten":true,"waitForDebuggerOnStart":false}),
+            )
+            .await?;
+        loop {
+            let packet = browser.next().await?;
+            if packet["method"] == "Target.attachedToTarget"
+                && packet["params"]["targetInfo"]["type"] == "page"
+            {
+                browser.session = packet["params"]["sessionId"]
+                    .as_str()
+                    .context("No page session")?
+                    .to_owned();
+                break;
+            }
+        }
+        browser.request("Page.enable", json!({})).await?;
+        Ok(browser)
+    }
+    pub fn desktop(&self) -> Option<&super::desktop::Writer> {
+        if let Transport::Desktop(link) = &self.transport {
+            Some(link)
+        } else {
+            None
+        }
     }
     async fn initialize(&mut self) -> Result<()> {
         let pages = self.request("Target.getTargets", json!({})).await?;
@@ -199,9 +252,16 @@ impl Browser {
         if !session.is_empty() {
             packet["sessionId"] = json!(session);
         }
+        let writer = match &mut self.transport {
+            Transport::Desktop(link) => {
+                tokio::time::timeout(Duration::from_secs(5), link.send(&packet)).await??;
+                return Ok(self.sequence);
+            }
+            Transport::Chrome { writer, .. } => writer,
+        };
         let mut bytes = serde_json::to_vec(&packet)?;
         bytes.push(0);
-        tokio::time::timeout(Duration::from_secs(5), self.writer.write_all(&bytes)).await??;
+        tokio::time::timeout(Duration::from_secs(5), writer.write_all(&bytes)).await??;
         Ok(self.sequence)
     }
     pub(super) async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -221,19 +281,27 @@ impl Browser {
         self.events.recv().await.context("Browser closed")
     }
     pub async fn close(&mut self) {
+        if self.desktop().is_some() {
+            return;
+        }
         let _ = self.send("Browser.close", json!({})).await;
-        if tokio::time::timeout(Duration::from_secs(2), self.child.wait())
+        let Transport::Chrome { child, .. } = &mut self.transport else {
+            return;
+        };
+        if tokio::time::timeout(Duration::from_secs(2), child.wait())
             .await
             .is_err()
         {
-            let _ = self.child.kill().await;
+            let _ = child.kill().await;
         }
     }
 }
 
 impl Drop for Browser {
     fn drop(&mut self) {
-        self.reader.abort();
+        if let Transport::Chrome { reader, .. } = &self.transport {
+            reader.abort()
+        }
     }
 }
 
