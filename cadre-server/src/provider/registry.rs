@@ -4,7 +4,7 @@ use super::*;
 use crate::{auth, net};
 pub(super) use install::prepared;
 use std::collections::BTreeMap;
-pub(crate) use updates::check_updates;
+pub(crate) use updates::{check_updates, recheck_antigravity};
 
 const INDEX: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const MB: usize = 1024 * 1024;
@@ -252,8 +252,7 @@ pub(crate) async fn call(
                     .get("localGoogle")
                     .is_some_and(|p| p.local_cli == Some(LocalCli::Antigravity))
         {
-            return updates::update_local(app, input).await
-                .map_err(|_|failure("Could not update this CLI. Check the installation and stop active sessions before retrying."));
+            return updates::update_local(app, input).await.map_err(failure);
         }
         let records = app.settings.instances();
         let mut targets = records

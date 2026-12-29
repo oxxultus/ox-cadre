@@ -544,6 +544,7 @@ pub(super) async fn run() -> Result<()> {
             while let Some(app) = server.upgrade() {
                 if app.settings.provider_update_checks() {
                     let _ = provider::registry::check_updates(&app).await;
+                    provider::registry::recheck_antigravity(&app);
                 }
                 drop(app);
                 tokio::time::sleep(std::time::Duration::from_secs(12 * 60 * 60)).await;
