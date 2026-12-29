@@ -51,6 +51,7 @@ import {
 } from "./orchestrationV2Projection.ts";
 
 const NO_FORK = Atom.make(null);
+const NO_SECRET_REQUEST = Atom.make(null);
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
   [],
 );
@@ -819,6 +820,20 @@ export function createEnvironmentThreadDetailAtoms<E>(
     );
   });
 
+  const pendingSecretRequestAtomFamily = Atom.family((key: string) => {
+    const { threadId } = parseThreadKey(key);
+    return Atom.make((get) => {
+      const item = get(quietVisibleTurnItemsAtomFamily(key)).findLast(
+        (row) =>
+          row.visibility === "local" &&
+          row.item.type === "secret_request" &&
+          row.item.threadId === threadId &&
+          row.item.secretStatus === "pending",
+      )?.item;
+      return item?.type === "secret_request" ? item : null;
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-pending-secret-request:${key}`));
+  });
+
   const latestForkTargetAtomFamily = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     return Atom.make((get) => {
@@ -1033,6 +1048,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
       checkpointSummariesAtomFamily(threadKey(ref)),
     stateAtom: (ref: ScopedThreadRef) => threadStateValueAtomFamily(threadKey(ref)),
     threadAtom: (ref: ScopedThreadRef) => threadAtomFamily(threadKey(ref)),
+    pendingSecretRequestAtom: (ref: ScopedThreadRef | null) =>
+      ref === null ? NO_SECRET_REQUEST : pendingSecretRequestAtomFamily(threadKey(ref)),
     latestForkTargetAtom: (ref: ScopedThreadRef | null) =>
       ref === null ? NO_FORK : latestForkTargetAtomFamily(threadKey(ref)),
     quietThreadAtom: (ref: ScopedThreadRef) => quietThreadAtomFamily(threadKey(ref)),

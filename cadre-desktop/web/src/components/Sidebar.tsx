@@ -1546,12 +1546,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectSections,
     visibleGroups.filter((group) => !group.isScratch),
     (group) => group.memberProjectRefs,
+    !projectsExpanded,
   ).filter(
     ({ section, projects }) =>
       !section || projects.length > 0 || (!hasEnvironmentFilter && !scopedProjectGroups.length),
   );
   const folderGroups = projectBuckets.flatMap(({ section, projects }) =>
-    (section ? !section.collapsed : projectsExpanded) ? projects : [],
+    section?.collapsed ? [] : projects,
   );
   const hasCustomSections = projectBuckets.some((bucket) => bucket.section !== null);
   if (generalGroup) folderGroups.push(generalGroup);
@@ -1574,7 +1575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             { environmentId: draft.environmentId, projectId: draft.projectId },
           ])
         : null;
-      if (section ? section.collapsed : !projectsExpanded) continue;
+      if (!projectsExpanded || section?.collapsed) continue;
       const key = section?.id ?? null;
       const list = sectionDrafts.get(key) ?? [];
       list.push(id);
@@ -2547,7 +2548,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     !hasCustomSections &&
-    (projectsExpanded || !visibleGroups.some((group) => !group.isScratch)) &&
+    (projectsExpanded ||
+      (projectSections.length === 0 && !visibleGroups.some((group) => !group.isScratch))) &&
     draftIds.length === 0 &&
     (!hasProjectFolders || hasEnvironmentFilter || scopedProjectGroups.length > 0) &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
@@ -3827,7 +3829,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           sections={projectSections}
           projects={scopeGroups}
           onChange={(next) => {
-            if (next.length < projectSections.length) setProjectsExpanded(true);
+            if (next.length !== projectSections.length) setProjectsExpanded(true);
             setProjectSections(next);
           }}
           onClose={() => setEditingSection(undefined)}
@@ -4226,10 +4228,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       onFileDropDraft={handleFileDrop}
                     />
                   );
-                  const appendFolder = (folder: NonNullable<typeof projectFolders>[number]) => {
+                  const appendFolder = (
+                    folder: NonNullable<typeof projectFolders>[number],
+                    rows: ReactNode[],
+                  ) => {
                     const folderRow = sidebarFolderRowId(folder.group.projectKey);
                     const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
-                    items.push(
+                    rows.push(
                       <SidebarProjectFolderHeader
                         key={`project-folder:${folder.group.projectKey}`}
                         group={folder.group}
@@ -4244,18 +4249,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       />,
                     );
                     if (folder.group.isScratch && visibleGeneralDrafts.length > 0) {
-                      items.push(renderDrafts(visibleGeneralDrafts, "general-drafts", folderRow));
+                      rows.push(renderDrafts(visibleGeneralDrafts, "general-drafts", folderRow));
                     }
                     for (const thread of folder.threads) {
                       const key = threadShellKey(thread);
                       const outline = outlines.get(key);
-                      if (outline && outline.members[0] === thread)
-                        items.push(renderGroup(outline));
+                      if (outline && outline.members[0] === thread) rows.push(renderGroup(outline));
                       if (!outline?.collapsed || key === routeRowThreadKey)
-                        items.push(renderThreadRow(thread, "active", folderRow));
+                        rows.push(renderThreadRow(thread, "active", folderRow));
                     }
                     if (showMore || folder.canShowLess) {
-                      items.push(
+                      rows.push(
                         <li
                           key={`project-folder-more:${folder.group.projectKey}`}
                           className="list-none"
@@ -4305,6 +4309,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     if (projectFolders !== null && item.marker === "active-placeholder") {
                       const byProject = new Map(projectFolders.map((f) => [f.group.projectKey, f]));
                       for (const { section, projects } of projectBuckets) {
+                        const rows: ReactNode[] = [];
                         if (section) {
                           items.push(
                             <ProjectSectionHeader
@@ -4324,14 +4329,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           const drafts = sectionDrafts.get(section.id);
                           if (drafts?.length)
-                            items.push(renderDrafts(drafts, "project-drafts:" + section.id));
+                            rows.push(renderDrafts(drafts, "project-drafts:" + section.id));
                         }
                         for (const project of projects) {
                           const folder = byProject.get(project.projectKey);
-                          if (folder) appendFolder(folder);
+                          if (folder) appendFolder(folder, rows);
+                        }
+                        if (!section) items.push(...rows);
+                        else if (rows.length > 0) {
+                          items.push(
+                            <li
+                              key={"project-section-rows:" + section.id}
+                              className="ms-9 list-none"
+                            >
+                              <ul role="presentation" className="flex flex-col gap-px">
+                                {rows}
+                              </ul>
+                            </li>,
+                          );
                         }
                       }
-                      if (generalFolder) appendFolder(generalFolder);
+                      if (generalFolder) appendFolder(generalFolder, items);
                       continue;
                     }
                     switch (item.marker) {

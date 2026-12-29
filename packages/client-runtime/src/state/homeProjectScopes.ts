@@ -243,6 +243,25 @@ export const UNASSIGNED_SECTION = SECTION_PREFIX;
 export function isSectionFolderKey(key: string) {
   return key.startsWith(SECTION_PREFIX);
 }
+export function updateProjectSections(
+  current: {
+    readonly projectSections?: ProjectSections;
+    readonly threadListCollapsedProjectFolders?: readonly string[];
+  },
+  change: (sections: ProjectSections) => ProjectSections,
+) {
+  const previous = current.projectSections ?? [];
+  const projectSections = change(previous);
+  const collapsed = current.threadListCollapsedProjectFolders;
+  if (projectSections.length > previous.length && collapsed?.includes(UNASSIGNED_SECTION)) {
+    return {
+      projectSections,
+      threadListCollapsedProjectFolders: collapsed.filter((key) => key !== UNASSIGNED_SECTION),
+    };
+  }
+  return { projectSections };
+}
+
 export function sectionFromFolder(sections: ProjectSections, key: string) {
   return sections.find((s) => SECTION_PREFIX + s.id === key);
 }
@@ -268,7 +287,7 @@ export function toProjectFolderGroups(
   scopes: ReadonlyArray<HomeProjectScope>,
   filterActive: boolean,
   sections?: ProjectSections,
-  defaultCollapsed = false,
+  projectsCollapsed = false,
 ) {
   const folder = (scope: HomeProjectScope) => ({
     key: scope.key,
@@ -278,12 +297,15 @@ export function toProjectFolderGroups(
   if (filterActive || !sections) return scopes.map(folder);
   const normal = scopes.filter((scope) => !scope.representative.isScratch);
   if (!normal.length && !sections.length) return scopes.map(folder);
-  const groups = partitionProjects(sections, normal, (scope) => scope.projectRefs).flatMap(
-    ({ section, projects }) => [
-      { key: SECTION_PREFIX + (section?.id ?? ""), memberProjectRefs: [], keepEmpty: true },
-      ...((section?.collapsed ?? defaultCollapsed) ? [] : projects.map(folder)),
-    ],
-  );
+  const groups = partitionProjects(
+    sections,
+    normal,
+    (scope) => scope.projectRefs,
+    projectsCollapsed,
+  ).flatMap(({ section, projects }) => [
+    { key: SECTION_PREFIX + (section?.id ?? ""), memberProjectRefs: [], keepEmpty: true },
+    ...(section?.collapsed ? [] : projects.map(folder)),
+  ]);
   return [...groups, ...scopes.filter((scope) => scope.representative.isScratch).map(folder)];
 }
 

@@ -8,6 +8,7 @@ import {
   NodeId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ConversationMessage,
@@ -934,6 +935,40 @@ it("finds a streaming reply's text without rescanning the thread on each delta",
     expect(registry.get(textAtom)).toBe(text);
     expect(itemReads).toBeLessThanOrEqual(2);
   }
+  registry.dispose();
+});
+
+it("offers only a local, unanswered secret request in the active thread", () => {
+  const ref = { environmentId: EnvironmentId.make("environment-1"), threadId: v2ThreadId };
+  const request = {
+    ...assistant,
+    id: TurnItemId.make("secret-request"),
+    delivery: "file",
+    type: "secret_request",
+    label: "Service key",
+    reason: "Connect",
+    secretStatus: "pending",
+  } as const;
+  const local = withItem(request);
+  const state = (projection: OrchestrationV2ThreadProjection) =>
+    AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) });
+  const stateAtom = Atom.make(state(local));
+  const pending = createEnvironmentThreadDetailAtoms(() => stateAtom).pendingSecretRequestAtom(ref);
+  const registry = AtomRegistry.make();
+  registry.mount(pending);
+  expect(registry.get(pending)?.id).toBe(request.id);
+  registry.set(stateAtom, state(withItem({ ...request, secretStatus: "saved" })));
+  expect(registry.get(pending)).toBeNull();
+  registry.set(
+    stateAtom,
+    state({
+      ...local,
+      visibleTurnItems: [{ ...local.visibleTurnItems[0]!, visibility: "inherited" }],
+    }),
+  );
+  expect(registry.get(pending)).toBeNull();
+  registry.set(stateAtom, state(withItem({ ...request, threadId: ThreadId.make("other") })));
+  expect(registry.get(pending)).toBeNull();
   registry.dispose();
 });
 

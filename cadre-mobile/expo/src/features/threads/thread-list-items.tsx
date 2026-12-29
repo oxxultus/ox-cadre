@@ -618,9 +618,17 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
     <View
       className={cn(
         "flex-row items-center",
-        sidebarPane ? "mt-2 pl-3 pr-1" : "min-h-[52px] pl-5 pr-3",
+        sidebarPane ? "mt-1 pt-1 pl-3 pr-1" : "min-h-[52px] pl-5 pr-3",
       )}
     >
+      {!project.isScratch && (
+        <View
+          className={cn(
+            "absolute inset-x-4 top-0 h-px",
+            sidebarPane ? "bg-drawer-border" : "bg-border-subtle",
+          )}
+        />
+      )}
       <Pressable
         accessibilityLabel={folderLabel}
         accessibilityRole="button"

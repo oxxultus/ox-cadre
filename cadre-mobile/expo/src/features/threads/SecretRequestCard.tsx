@@ -27,7 +27,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
@@ -60,6 +60,8 @@ export function fillPendingSecretRequest(
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 const EMPTY_SECRET_PROVIDERS: ServerSettings["secretProviders"] = {};
 
+export const DockedSecretRequestContext = createContext<string | null>(null);
+
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
@@ -68,6 +70,8 @@ export function SecretRequestCard(props: {
   const m = useMessages();
   const { item, visibility } = props.projectedItem;
   if (item.type !== "secret_request") return null;
+  const dockedId = use(DockedSecretRequestContext);
+  if (dockedId === item.id && item.secretStatus === "pending") return null;
   const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
     return (
@@ -94,7 +98,7 @@ export function SecretRequestCard(props: {
   );
 }
 
-function PendingSecretRequestForm(props: {
+export function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
   readonly iconColor: ColorValue;

@@ -38,7 +38,9 @@ export function partitionProjects<T>(
   sections: ProjectSections,
   projects: readonly T[],
   refs: (project: T) => readonly ScopedProjectRef[],
+  projectsCollapsed = false,
 ) {
+  if (projectsCollapsed) return [{ section: null, projects: [] as T[] }];
   const membership = sectionMembership(sections);
   const categories = new Map<string | null, T[]>();
   categories.set(null, []);

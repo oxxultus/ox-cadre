@@ -7,8 +7,14 @@ pub(super) struct Workspace {
     root: PathBuf,
     path: PathBuf,
     revision: String,
-    inline: bool,
-    favicon: bool,
+    mode: Mode,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    File { inline: bool },
+    Html { related: bool },
+    Favicon,
 }
 impl Workspace {
     fn inspect(root: &Path, path: &Path) -> Result<(File, String)> {
@@ -33,14 +39,61 @@ impl Workspace {
     }
 
     pub(super) fn key(&self) -> &str {
-        if self.favicon { &self.revision } else { "file" }
+        match self.mode {
+            Mode::Favicon => &self.revision,
+            Mode::Html { .. } => self
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("index.html"),
+            Mode::File { .. } => "file",
+        }
     }
 
-    pub(super) fn response(&self) -> Result<Response> {
+    pub(super) fn allows_related(&self, name: &str) -> bool {
+        matches!(self.mode, Mode::Html { related: true }) && name != self.key()
+    }
+
+    pub(super) fn response(&self, name: &str, range: Option<&str>) -> Result<Response> {
+        let main = name == self.key();
+        ensure!(main || self.allows_related(name), "Unknown asset");
+        // A relative URL is valid only while the original page still matches its grant.
         let (file, revision) = Self::inspect(&self.root, &self.path)?;
         ensure!(revision == self.revision, "Asset changed");
+        if let Mode::Html { .. } = self.mode {
+            return if main {
+                preview::page(file, preview::HTML, range)
+            } else {
+                ensure!(
+                    name.len() <= 4096
+                        && !name.contains(['\\', ':', '\0'])
+                        && name
+                            .split('/')
+                            .all(|part| !part.is_empty() && !part.starts_with('.')),
+                    "Invalid preview path"
+                );
+                let path = self
+                    .path
+                    .parent()
+                    .context("Missing page directory")?
+                    .join(name);
+                #[cfg(windows)]
+                let path = PathBuf::from(
+                    path.to_str()
+                        .context("Invalid preview path")?
+                        .replace('\\', "/"),
+                );
+                let mime = preview::related_type(&path).context("Not a page resource")?;
+                let (child, _) = Self::inspect(&self.root, &path)?;
+                preview::page(child, mime, range)
+            };
+        }
         let mut bytes = Vec::new();
-        let limit = if self.favicon { ICON_LIMIT } else { 50 * MIB };
+        let limit = if matches!(self.mode, Mode::Favicon) {
+            ICON_LIMIT
+        } else {
+            50 * MIB
+        };
         file.take(limit + 1).read_to_end(&mut bytes)?;
         ensure!(bytes.len() as u64 <= limit, "File too large");
         let name = self
@@ -49,8 +102,8 @@ impl Workspace {
             .and_then(|s| s.to_str())
             .context("Invalid file name")?;
         let mut meta = json!({"name":name,"mimeType":files::image_type(&self.path)});
-        if !self.favicon {
-            return Ok(file_response(meta, bytes, self.inline));
+        if let Mode::File { inline } = self.mode {
+            return Ok(preview::signed_file(meta, bytes, inline, range));
         }
         if name.to_ascii_lowercase().ends_with(".icns") {
             bytes = embedded_png(&bytes).context("No PNG icon")?.to_vec();
@@ -81,7 +134,7 @@ pub(super) async fn issue(app: &App, owner: Uuid, resource: &Value) -> Result<Va
             project::managed::cwd(&db,&thread,root,false)
         }).await??
     };
-    let (root, _) = git::registered(app, &cwd).await?;
+    let (workspace_root, _) = git::registered(app, &cwd).await?;
     let path = required(resource, "path")?.to_owned();
     let host = matches!(
         resource["_tag"].as_str(),
@@ -90,15 +143,40 @@ pub(super) async fn issue(app: &App, owner: Uuid, resource: &Value) -> Result<Va
     let inline = resource["disposition"] != "attachment";
     let server = app.clone();
     tokio::task::spawn_blocking(move || {
-        let (root, path) = files::preview_path(&server, &root, &path, host)?;
+        let (root, path) = files::preview_path(&server, &workspace_root, &path, host)?;
         let (_, revision) = Workspace::inspect(&root, &path)?;
         let source = root.join(&path);
+        let mode = if inline && preview::file_type(&path) == Some(preview::HTML) {
+            // An absolute link may belong to another open project, or to a standalone
+            // report outside every project. Only project pages can load sibling assets.
+            let in_project = |project: &Path| {
+                project.is_absolute()
+                    && source.strip_prefix(project).is_ok_and(|relative| {
+                        !relative
+                            .components()
+                            .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+                    })
+            };
+            let related = in_project(&workspace_root)
+                || server.store.projects()?["projects"]
+                    .as_array()
+                    .is_some_and(|projects| {
+                        projects.iter().any(|p| {
+                            p["archivedAt"].is_null()
+                                && p["workspaceRoot"]
+                                    .as_str()
+                                    .is_some_and(|s| in_project(Path::new(s)))
+                        })
+                    });
+            Mode::Html { related }
+        } else {
+            Mode::File { inline }
+        };
         let workspace = Workspace {
             root,
             path,
             revision: revision.clone(),
-            inline,
-            favicon: false,
+            mode,
         };
         let mut result = server.assets.issue(owner, Grant::Workspace(workspace))?;
         result["sourcePath"] = json!(source);
@@ -182,8 +260,7 @@ pub(super) async fn favicon(app: &App, owner: Uuid, resource: &Value) -> Result<
                 root: root.clone(),
                 path: path.to_owned(),
                 revision,
-                inline: true,
-                favicon: true,
+                mode: Mode::Favicon,
             })
         };
         let icon = match selected {

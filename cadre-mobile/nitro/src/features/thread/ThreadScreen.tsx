@@ -75,6 +75,8 @@ import {
   List,
   type ListItem,
   type ListRenderers,
+  ScrollView,
+  ScrollViewContent,
   Text,
   View,
 } from "nitro-ui-renderer";
@@ -154,6 +156,7 @@ import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
 import { threadLinkStep } from "./messageLinks.ts";
 import { ProviderSubagentBar } from "./ProviderSubagentBar.tsx";
+import { DockedSecretRequestContext, PendingSecretRequest } from "./AgentRequestCards.tsx";
 import { PendingApprovalCard } from "./RequestCards.tsx";
 import {
   ThreadAgentsScreen,
@@ -1234,6 +1237,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       userInput,
     ],
   );
+  const pendingSecret = useAtomValue(
+    environmentThreadDetails.pendingSecretRequestAtom(hasComposer && canOperate ? threadRef : null),
+  );
   const composerAccessory = useMemo(
     () => (
       <>
@@ -1274,6 +1280,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           onOpenAgents={canUseInspectorColumn ? toggleAgentsInspector : undefined}
         />
         <PendingReviewComments threadRef={threadRef} onOpenReview={openThreadReview} />
+        {pendingSecret ? (
+          <ScrollView
+            key={pendingSecret.id}
+            contentInsetAdjustmentBehavior="never"
+            isNestedScrollingEnabled
+            layout={{ flex: undefined, flexShrink: 1, maxHeight: 280 }}
+          >
+            <ScrollViewContent>
+              <PendingSecretRequest environmentId={environmentId} item={pendingSecret} />
+            </ScrollViewContent>
+          </ScrollView>
+        ) : null}
         {approval ? (
           <PendingApprovalCard
             key={approval.requestId}
@@ -1296,6 +1314,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       hideAccessory,
       missingWorkspace,
       openThreadReview,
+      pendingSecret,
       runControls.queuedCount,
       shell,
       sideChatsShown,
@@ -1373,23 +1392,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   },
                 })}
           />
-          <ThreadTimelinePane
-            threadRef={threadRef}
-            projection={projection}
-            guestShare={guestShare}
-            shellPreparing={shell?.runtime?.status === "preparing"}
-            hasWorktree={shell?.worktreePath != null}
-            syncingMessages={syncingMessages}
-            latestRun={latestRun}
-            runlessWorkStartedAt={runlessWorkStartedAt}
-            activeWorkStartedAt={activeWorkStartedAt}
-            hasSubagents={hasSubagents}
-            cwd={cwd}
-            canQuoteBase={hasComposer && canOperate}
-            openAgents={openAgents}
-            contentSidesLeft={contentSides.left}
-            contentSidesRight={contentSides.right}
-          />
+          <DockedSecretRequestContext value={pendingSecret?.id ?? null}>
+            <ThreadTimelinePane
+              threadRef={threadRef}
+              projection={projection}
+              guestShare={guestShare}
+              shellPreparing={shell?.runtime?.status === "preparing"}
+              hasWorktree={shell?.worktreePath != null}
+              syncingMessages={syncingMessages}
+              latestRun={latestRun}
+              runlessWorkStartedAt={runlessWorkStartedAt}
+              activeWorkStartedAt={activeWorkStartedAt}
+              hasSubagents={hasSubagents}
+              cwd={cwd}
+              canQuoteBase={hasComposer && canOperate}
+              openAgents={openAgents}
+              contentSidesLeft={contentSides.left}
+              contentSidesRight={contentSides.right}
+            />
+          </DockedSecretRequestContext>
           {inspectorPreview === undefined && serverBrowserEnabled ? (
             <ThreadBrowserFloat
               environmentId={environmentId}

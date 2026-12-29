@@ -498,6 +498,9 @@ describe("sidebar project sections", () => {
     const restored: unknown = JSON.parse(JSON.stringify(hidden));
     if (!isProjectSections(restored)) throw new Error("Invalid saved sections");
     const moved = moveSectionProjects(restored, [keys[2]!], restored[0]!.id);
+    expect(toProjectFolderGroups(scopes, false, moved, true).map((f) => f.key)).toEqual([
+      UNASSIGNED_SECTION,
+    ]);
     const folders = toProjectFolderGroups(scopes, false, moved);
     expect(folders.map((f) => f.key)).toEqual([
       UNASSIGNED_SECTION,

@@ -11,6 +11,7 @@ import {
 } from "../ChatView.logic";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
+import { DockedSecretRequestContext } from "./SecretRequestCard";
 import { MessagesTimeline } from "./MessagesTimeline";
 
 /**
@@ -26,6 +27,7 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  dockedSecretId,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
@@ -36,6 +38,7 @@ export function ThreadTimeline({
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
+  dockedSecretId: string | null;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
@@ -63,7 +66,9 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   return (
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <DockedSecretRequestContext value={dockedSecretId}>
+        <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      </DockedSecretRequestContext>
     </FileLinkOpenerContext>
   );
 }

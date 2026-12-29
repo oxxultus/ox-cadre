@@ -160,10 +160,12 @@ any file the server's OS user can read (for example, artifacts an agent writes i
 or a folder a worktree links in from outside it). Writes stay inside the workspace root, symlinks
 included; see [`WorkspaceFileSystem.ts`](../../apps/server/src/workspace/WorkspaceFileSystem.ts).
 
-Signed asset URLs are bearer credentials for a single canonical file, rechecked by device/inode
-identity on serve ([`AssetAccess.ts`](../../apps/server/src/assets/AssetAccess.ts)). They never
-grant access to sibling files, with one exception: the URL of an HTML page opened from a workspace
-also serves the files that page loads (styles, scripts, images, media, fonts and other pages) from
-the page's own folder and the folders below it. It serves no hidden file, and no file that a link
-in that folder points to outside it. Because `filesystem:read` is checked only at mint time, an
-issued URL remains valid until it expires even if the session or grant is revoked.
+Signed asset URLs are bearer credentials. The [asset handler](../../cadre-server/src/assets.rs)
+checks that the issuing session or turn is still active. A [workspace grant](../../cadre-server/src/assets/workspace.rs)
+normally covers one file whose identity and revision are checked again on every request.
+
+An HTML preview under a registered project may also load styles, scripts, images, media, fonts
+and other pages from its own directory and its descendants. The server rechecks the original page
+before serving each resource and rejects hidden paths and symlinks. Standalone reports outside
+projects and explicit downloads keep single-file grants. Sandboxed pages have an opaque origin,
+so the server accepts an origin of `null` only for related resources under a live page grant.

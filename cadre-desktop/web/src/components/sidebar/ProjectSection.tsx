@@ -1,6 +1,13 @@
 import { useGT } from "gt-react";
 import { useState } from "react";
-import { ChevronRightIcon, EllipsisIcon, FolderPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  EllipsisIcon,
+  LayersIcon,
+  FolderPlusIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import {
   isSectionNameAvailable,
   projectSectionFor,
@@ -46,8 +53,10 @@ export function ProjectSectionHeader(props: {
     <div
       data-project-section={props.section?.id ?? "projects"}
       className={cn(
-        "group/projects mt-3 flex items-center gap-0.5 rounded-lg pe-1 ps-2 text-xs font-medium text-muted-foreground",
-        props.section ? "mx-2" : "mx-1",
+        "group/projects flex items-center gap-0.5 rounded-lg pe-1 ps-2 text-xs text-muted-foreground",
+        props.section
+          ? "ms-4 me-2 font-medium hover:bg-sidebar-row-hover"
+          : "mx-1 mt-3 font-semibold",
         over && "bg-sidebar-row-hover ring-1 ring-inset ring-foreground/25",
       )}
       onDragOver={(event) => {
@@ -74,16 +83,24 @@ export function ProjectSectionHeader(props: {
         type="button"
         aria-label={title}
         aria-expanded={props.expanded}
-        className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md text-start outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md text-start outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          props.section ? "h-7 text-sidebar-foreground/85" : "h-8",
+        )}
         onClick={props.onToggle}
       >
         <ChevronRightIcon
           aria-hidden
           className={cn("size-3 shrink-0", props.expanded && "rotate-90")}
         />
+        {props.section && (
+          <LayersIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
         <span className="truncate">{title}</span>
         {!props.expanded && props.count !== undefined && (
-          <span className="tabular-nums">{props.count}</span>
+          <span className="text-2xs font-normal text-muted-foreground tabular-nums">
+            {props.count}
+          </span>
         )}
       </button>
       <SharedTooltipTrigger

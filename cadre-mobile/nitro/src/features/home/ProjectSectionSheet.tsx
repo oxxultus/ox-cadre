@@ -1,6 +1,7 @@
 import {
   projectSectionEditorParams,
   sectionFromFolder,
+  updateProjectSections,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
 import {
@@ -27,7 +28,7 @@ import { useTheme } from "../../ui/theme.ts";
 function useProjectSections() {
   const { projectSections: sections } = useAtomValue(preferencesAtom);
   function update(change: (sections: ProjectSections) => ProjectSections) {
-    void savePreferences({ projectSections: change(readPreferences().projectSections) });
+    void savePreferences(updateProjectSections(readPreferences(), change));
   }
   return { sections, update };
 }
@@ -58,10 +59,10 @@ export function ProjectSectionHeader({
   return (
     <View
       layout={{
-        marginTop: 8,
+        marginTop: section ? 0 : 8,
         flexDirection: "row",
         alignItems: "center",
-        paddingLeft: 20,
+        paddingLeft: section ? 32 : 20,
         paddingRight: 10,
       }}
     >
@@ -70,7 +71,14 @@ export function ProjectSectionHeader({
         onPress={toggle}
       >
         <Icon name={closed ? "chevron.right" : "chevron.down"} size={12} color={color} />
-        <Text fontSize={14} layout={{ flex: 1 }} color={color} numberOfLines={1}>
+        {section && <Icon name="square.grid.2x2" size={15} color={color} />}
+        <Text
+          fontSize={14}
+          fontWeight={section ? "medium" : "bold"}
+          layout={{ flex: 1 }}
+          color={section ? (sidebarPane ? theme.drawerForeground : theme.foreground) : color}
+          numberOfLines={1}
+        >
           {section?.name ?? m(msg("Projects"))}
         </Text>
       </Pressable>

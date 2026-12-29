@@ -45,7 +45,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -154,6 +154,8 @@ export function fillPendingSecretRequest(
   return requests ? [...requests].reverse().some((fill) => fill(value, consume)) : false;
 }
 
+export const DockedSecretRequestContext = createContext<string | null>(null);
+
 function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
@@ -161,6 +163,8 @@ function SecretRequestCard(props: {
   const m = useMessages();
   const { item, visibility } = props.projectedItem;
   if (item.type !== "secret_request") return null;
+  const dockedId = use(DockedSecretRequestContext);
+  if (dockedId === item.id && item.secretStatus === "pending") return null;
   const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
     return <PendingSecretRequest environmentId={props.environmentId} item={item} />;
@@ -184,7 +188,7 @@ function SecretRequestCard(props: {
  * mask), handed straight to the RPC and dropped; it never enters React state, so a failed
  * answer asks for it again instead of keeping it.
  */
-function PendingSecretRequest(props: {
+export function PendingSecretRequest(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
 }) {

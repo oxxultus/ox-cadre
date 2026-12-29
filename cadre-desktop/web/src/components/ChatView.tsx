@@ -8,6 +8,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useThreadTitle } from "../state/threadTitles";
+import { PendingSecretRequestForm } from "./chat/SecretRequestCard";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -2098,6 +2099,11 @@ export default function ChatView(props: ChatViewProps) {
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
+  const pendingSecret = useAtomValue(
+    environmentThreadDetails.pendingSecretRequestAtom(
+      canOperateThread && composerMounted ? routeThreadDetailRef : null,
+    ),
+  );
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -4174,6 +4180,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  dockedSecretId={pendingSecret?.id ?? null}
                   turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
@@ -4360,6 +4367,19 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {pendingSecret ? (
+                      <div className="mb-2 max-h-[min(24rem,40dvh)] overflow-y-auto overscroll-contain rounded-2xl shadow-sm">
+                        <PendingSecretRequestForm
+                          key={JSON.stringify([
+                            environmentId,
+                            pendingSecret.threadId,
+                            pendingSecret.id,
+                          ])}
+                          environmentId={environmentId}
+                          item={pendingSecret}
+                        />
+                      </div>
+                    ) : null}
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}

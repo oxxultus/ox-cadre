@@ -1,3 +1,4 @@
+import { updateProjectSections } from "@t3tools/client-runtime/state/home-project-scopes";
 import { type ProjectSections } from "@t3tools/client-runtime/state/project-sections";
 import { useAtomValue } from "@effect/atom-react";
 import { toggleThreadGroupCollapse } from "@t3tools/client-runtime/state/thread-groups";
@@ -107,9 +108,7 @@ export function useProjectSections() {
   function update(change: (current: ProjectSections) => ProjectSections) {
     if (!AsyncResult.isSuccess(result)) return;
     void save({
-      transform: (current) => ({
-        projectSections: change(current.projectSections ?? EMPTY_SECTIONS),
-      }),
+      transform: (current) => updateProjectSections(current, change),
     });
   }
   return { sections, update };

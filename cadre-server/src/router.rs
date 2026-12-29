@@ -107,7 +107,7 @@ pub(super) fn routes(
     };
     router
         .route("/api/attachments/upload/{token}", post(assets::upload))
-        .route("/api/assets/{token}/{name}", get(assets::download))
+        .route("/api/assets/{token}/{*name}", get(assets::download))
         .route(
             "/.well-known/t3/environment",
             get(|State(app): State<App>| async move { Json(app.environment()) }),
@@ -238,6 +238,16 @@ pub(super) fn routes(
         .layer(middleware::from_fn(
             move |mut request: Request, next: Next| {
                 let originless = !request.headers().contains_key(header::ORIGIN);
+                // Sandboxed HTML has an opaque origin. The asset handler accepts it only
+                // for related resources under a live project page grant.
+                let page_asset = request.method() == axum::http::Method::GET
+                    && request.uri().path().starts_with("/api/assets/")
+                    && request
+                        .headers()
+                        .get_all(header::ORIGIN)
+                        .iter()
+                        .map(|v| v.as_bytes())
+                        .eq([b"null".as_slice()]);
                 let media_viewer = preview::stream::mobile_upgrade(&request);
                 let headers = request.headers();
                 let host = headers.get_all(header::HOST).iter();
@@ -261,6 +271,7 @@ pub(super) fn routes(
                             })
                             && (originless
                                 || media_viewer
+                                || page_asset
                                 || headers
                                     .get_all(header::ORIGIN)
                                     .iter()
@@ -278,6 +289,7 @@ pub(super) fn routes(
                         .eq([authority.as_bytes()])
                         && (originless
                             || media_viewer
+                            || page_asset
                             || headers
                                 .get_all(header::ORIGIN)
                                 .iter()
@@ -291,6 +303,7 @@ pub(super) fn routes(
                     || host.map(|v| v.as_bytes()).eq([authority.as_bytes()])
                         && (originless
                             || media_viewer
+                            || page_asset
                             || origin.count() == 1
                                 && headers
                                     .get(header::ORIGIN)

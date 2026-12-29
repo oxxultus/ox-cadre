@@ -45,7 +45,11 @@ export function ProjectSectionHeader({
   const gt = useGT();
   const tint = sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
   return (
-    <View className="mt-2 flex-row items-center ps-4 pe-2">
+    <View
+      className={
+        section ? "flex-row items-center ps-7 pe-2" : "mt-2 flex-row items-center ps-4 pe-2"
+      }
+    >
       <Pressable
         className="min-h-11 flex-1 flex-row items-center gap-2"
         accessibilityRole="button"
@@ -57,11 +61,16 @@ export function ProjectSectionHeader({
           size={12}
           tintColorClassName={tint}
         />
+        {section && <SymbolView name="square.grid.2x2" size={15} tintColorClassName={tint} />}
         <AppText
           className={
-            sidebarPane
-              ? "flex-1 text-sm font-medium text-drawer-foreground-muted"
-              : "flex-1 text-sm font-medium text-foreground-muted"
+            section
+              ? sidebarPane
+                ? "flex-1 text-sm font-medium text-drawer-foreground"
+                : "flex-1 text-sm font-medium text-foreground"
+              : sidebarPane
+                ? "flex-1 text-sm font-semibold text-drawer-foreground-muted"
+                : "flex-1 text-sm font-semibold text-foreground-muted"
           }
           numberOfLines={1}
         >

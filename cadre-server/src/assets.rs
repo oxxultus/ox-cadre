@@ -1,5 +1,6 @@
 //! Opaque, short-lived grants for individual uploads and immutable attachments.
 mod document;
+mod preview;
 mod workspace;
 use crate::{
     App,
@@ -91,7 +92,9 @@ impl Assets {
                 json!({"attachmentId":meta["id"],"relativeUrl":format!("/api/attachments/upload/{token}"),"expiresAt":expires})
             }
             Grant::Workspace(workspace) => {
-                json!({"relativeUrl":format!("/api/assets/{token}/{}", workspace.key()),"expiresAt":expires})
+                let key: String =
+                    url::form_urlencoded::byte_serialize(workspace.key().as_bytes()).collect();
+                json!({"relativeUrl":format!("/api/assets/{token}/{}", key.replace('+', "%20")),"expiresAt":expires})
             }
             Grant::Document { id, proof } => {
                 json!({"relativeUrl":format!("/api/assets/{token}/{id}"),"expiresAt":expires,"mcpAppDocumentProof":proof})
@@ -540,7 +543,8 @@ pub async fn call(
                     owner,
                     Grant::Read {
                         id: id.to_owned(),
-                        inline: resource["disposition"] == "inline" || meta["type"] == "image",
+                        inline: resource["disposition"] == "inline"
+                            || (meta["type"] == "image" && resource["disposition"] != "attachment"),
                     },
                 )
             }
@@ -627,6 +631,11 @@ pub async fn download(
     let Ok(slot) = app.assets.transfers.clone().acquire_owned().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    if headers.get(header::ORIGIN).is_some_and(|h| h == "null")
+        && !matches!(&grant, Grant::Workspace(w) if w.allows_related(&name))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if let Grant::Document { id, proof } = grant {
         // A readable fetch must never receive the port handshake credential.
         let header = |name: &str| headers.get(name).and_then(|h| h.to_str().ok());
@@ -647,12 +656,15 @@ pub async fn download(
     }
     let Ok(Ok(response)) = tokio::task::spawn_blocking(move || {
         let _slot = slot;
+        let range = headers
+            .get(header::RANGE)
+            .and_then(|value| value.to_str().ok());
         match grant {
             Grant::Read { id, inline } if id == name => app
                 .assets
                 .load(&app, &id)
-                .map(|(meta, bytes)| file_response(meta, bytes, inline)),
-            Grant::Workspace(workspace) if name == workspace.key() => workspace.response(),
+                .map(|(meta, bytes)| preview::signed_file(meta, bytes, inline, range)),
+            Grant::Workspace(workspace) => workspace.response(&name, range),
             _ => anyhow::bail!("Unknown asset"),
         }
     })

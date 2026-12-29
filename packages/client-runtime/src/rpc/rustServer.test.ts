@@ -2878,6 +2878,59 @@ function verifyFiles(
     );
     const media = (path: string) =>
       client["assets.createUrl"]({ resource: { _tag: "media-file", threadId, path } });
+    const pdfPath = NodePath.join(home, "문서.pdf");
+    NodeFS.writeFileSync(pdfPath, "%PDF-1.7");
+    const pdf = yield* http.get(httpBaseUrl + (yield* media(pdfPath)).relativeUrl);
+    expect(pdf.headers["content-type"]).toBe("application/pdf");
+    expect(pdf.headers["content-disposition"]).toBe("inline");
+    const wavPath = NodePath.join(home, "short.wav");
+    NodeFS.writeFileSync(wavPath, "RIFF0000WAVE");
+    const wav = httpBaseUrl + (yield* media(wavPath)).relativeUrl;
+    const part = yield* http.get(wav, { headers: { range: "bytes=8-" } });
+    expect(part.status).toBe(206);
+    expect(part.headers["content-type"]).toBe("audio/wav");
+    expect(part.headers["content-range"]).toBe("bytes 8-11/12");
+    expect(yield* part.text).toBe("WAVE");
+    const preview = NodePath.join(cwd, "시안");
+    NodeFS.mkdirSync(NodePath.join(preview, "static"), { recursive: true });
+    const page = NodePath.join(preview, "index.html");
+    const html = '<link rel="stylesheet" href="static/site.css"><h1>Preview</h1>';
+    NodeFS.writeFileSync(page, html);
+    NodeFS.writeFileSync(NodePath.join(preview, "static", "site.css"), "h1{color:blue}");
+    NodeFS.writeFileSync(NodePath.join(preview, ".private.css"), "private");
+    NodeFS.symlinkSync(page, NodePath.join(preview, "linked.html"));
+    const pageUrl = new URL((yield* media(page)).relativeUrl, httpBaseUrl);
+    const rendered = yield* http.get(pageUrl.href);
+    expect(rendered.headers["content-type"]).toMatch(/^text\/html/);
+    expect(rendered.headers["content-disposition"]).toBe("inline");
+    expect(rendered.headers["content-security-policy"]).toContain("sandbox allow-scripts");
+    expect(rendered.headers["content-security-policy"]).not.toContain("allow-same-origin");
+    expect(yield* rendered.text).toBe(html);
+    const sheet = new URL("static/site.css", pageUrl).href;
+    const opaque = { headers: { origin: "null" } };
+    expect((yield* http.get(pageUrl.href, opaque)).status).toBe(403);
+    const style = yield* http.get(sheet, opaque);
+    expect(style.headers["access-control-allow-origin"]).toBe("null");
+    expect(style.headers["content-type"]).toMatch(/^text\/css/);
+    expect(yield* style.text).toBe("h1{color:blue}");
+    for (const path of [".private.css", "linked.html"]) {
+      expect((yield* http.get(new URL(path, pageUrl).href)).status).toBe(404);
+    }
+    const download = yield* client["assets.createUrl"]({
+      resource: { _tag: "media-file", threadId, path: page, disposition: "attachment" },
+    });
+    const downloadUrl = new URL(download.relativeUrl, httpBaseUrl);
+    const saved = yield* http.get(downloadUrl.href);
+    expect(saved.headers["content-disposition"]).toContain("attachment");
+    expect(yield* saved.text).toBe(html);
+    expect((yield* http.get(new URL("static/site.css", downloadUrl).href)).status).toBe(404);
+    const externalPage = NodePath.join(home, "시안.HTM");
+    NodeFS.renameSync(page, externalPage);
+    expect((yield* http.get(sheet)).status).toBe(404);
+    const externalUrl = new URL((yield* media(externalPage)).relativeUrl, httpBaseUrl);
+    expect((yield* http.get(externalUrl.href)).headers["content-type"]).toMatch(/^text\/html/);
+    NodeFS.writeFileSync(NodePath.join(home, "other.js"), "private");
+    expect((yield* http.get(new URL("other.js", externalUrl).href)).status).toBe(404);
     const png = NodePath.join(home, "다른 프로젝트.png");
     NodeFS.writeFileSync(png, pixelPng.dataUrl.slice(pixelPng.dataUrl.indexOf(",") + 1), "base64");
     const mediaUrl = httpBaseUrl + (yield* media(png)).relativeUrl;

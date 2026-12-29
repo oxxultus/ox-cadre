@@ -257,13 +257,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             : gt`Hide the question and its options`
         }
         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
-        className="ps-5 pe-3 pt-3 pb-1.5"
+        className="px-3 pt-2.5 pb-2"
       >
+        <ComposerBanner.Icon>
+          <MessageCircleQuestionIcon aria-hidden />
+        </ComposerBanner.Icon>
         <ComposerBanner.Content>
-          <MessageCircleQuestionIcon
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground"
-          />
           <span
             className={cn(
               "min-w-0 text-muted-foreground text-xs font-medium",
@@ -271,7 +270,11 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             )}
             dir={textDirection(activeQuestion.header)}
           >
-            {activeQuestion.header === "Question" ? gt`Question` : activeQuestion.header}
+            {!activeQuestion.header.trim() ||
+            activeQuestion.header === "Question" ||
+            activeQuestion.header.trim() === activeQuestion.question.trim()
+              ? gt`Question`
+              : activeQuestion.header}
           </span>
           {isCollapsed ? (
             <>
@@ -317,7 +320,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       <CollapsiblePanel>
         {/* A new question starts at the top, not at the previous question's scroll offset. */}
         <ComposerBanner.Scroll key={activeQuestion.id}>
-          <ComposerBanner.Body className="px-3 pb-2.5 wrap-anywhere">
+          <ComposerBanner.Body className="ps-2 pe-2 sm:ps-2 pb-2.5 wrap-anywhere">
             <div id={questionTextId}>
               <ChatMarkdown
                 text={activeQuestion.question}
@@ -325,7 +328,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 threadRef={threadRef}
                 lineBreaks
                 className={cn(
-                  "px-2 pt-0.5 text-foreground text-base font-semibold leading-relaxed",
+                  "px-2 pt-0.5 text-foreground text-sm font-semibold leading-relaxed",
                   questionTextAlign,
                 )}
               />
@@ -334,7 +337,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               ref={optionsRef}
               role="group"
               aria-labelledby={questionTextId}
-              className="mt-2 grid gap-0.5"
+              className="mt-2 grid min-w-0 grid-cols-1 gap-0.5 empty:hidden"
             >
               {activeQuestion.options.map((option, index) => {
                 const optionValue = option.value ?? option.label;
@@ -345,7 +348,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected || draftSelectedOptions?.[index] === true;
                 const className = cn(
                   questionTextAlign,
-                  "group flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  "group flex min-h-10 w-full min-w-0 items-start gap-2.5 rounded-xl px-2 py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   isSelected
                     ? "bg-foreground/[0.07] text-foreground"
                     : "text-foreground/90 hover:bg-foreground/[0.045]",
@@ -362,12 +365,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       )}
                     </span>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                      <span className="text-sm font-medium" dir={textDirection(option.label)}>
+                      <span
+                        className="text-sm leading-5 font-medium wrap-anywhere"
+                        dir={textDirection(option.label)}
+                      >
                         {option.label}
                       </span>
                       {option.description && option.description !== option.label ? (
                         <span
-                          className="text-muted-foreground text-xs leading-relaxed"
+                          className="text-muted-foreground text-xs leading-relaxed wrap-anywhere"
                           dir={textDirection(option.description)}
                         >
                           {option.description}
@@ -375,7 +381,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       ) : null}
                     </div>
                     {index < 9 ? (
-                      <span className="flex h-5 min-w-6 shrink-0 items-center justify-end">
+                      <span className="flex h-5 min-w-6 shrink-0 items-center justify-end @max-[360px]:hidden">
                         <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                       </span>
                     ) : null}
@@ -383,7 +389,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 );
                 // The preview sits outside the button: it can hold links, and a click on a single-select option advances.
                 return (
-                  <div key={`${activeQuestion.id}:${optionValue}`}>
+                  <div key={`${activeQuestion.id}:${optionValue}`} className="min-w-0">
                     <button
                       type="button"
                       aria-pressed={isSelected}

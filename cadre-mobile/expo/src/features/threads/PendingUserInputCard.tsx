@@ -303,7 +303,10 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                   return (
                     <View
                       key={optionValue}
-                      className={index > 0 ? "border-t border-border-subtle" : undefined}
+                      className={cn(
+                        index > 0 && "border-t border-border-subtle",
+                        selected && "bg-subtle",
+                      )}
                     >
                       <Pressable
                         accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
@@ -311,7 +314,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                         disabled={responseDisabled}
                         className={cn(
                           "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle",
-                          selected && "bg-subtle",
                           responseDisabled && "opacity-45",
                         )}
                         onPress={() =>

@@ -39,7 +39,16 @@ import {
   MinusIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { serverEnvironment } from "../../state/server";
@@ -52,6 +61,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { WorkLogRow } from "./WorkLog";
 
+export const DockedSecretRequestContext = createContext<string | null>(null);
+
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
@@ -59,6 +70,8 @@ export function SecretRequestCard(props: {
 }) {
   const { item } = props;
   const messages = useMessages();
+  const dockedId = use(DockedSecretRequestContext);
+  if (dockedId === item.id && item.secretStatus === "pending") return null;
   const display = secretRequestDisplay(item, props.visibility, messages);
   if (display.kind === "answered" || display.kind === "pending-elsewhere") {
     const Icon =
@@ -97,9 +110,6 @@ export function fillPendingSecretRequest(
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 const EMPTY_SECRET_PROVIDERS: ServerSettings["secretProviders"] = {};
-
-/** A label written as an environment variable name, the only kind worth repeating as a prefix. */
-const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]{0,47}$/;
 
 /** The host as a text link inside the reason; the full address shows on hover and focus. */
 function HostLink(props: { readonly href: string; readonly host: string }) {
@@ -144,7 +154,7 @@ function useSecretRequestSources(environmentId: EnvironmentId) {
     : NO_SOURCES;
 }
 
-function PendingSecretRequestForm(props: {
+export function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
 }) {
@@ -247,7 +257,6 @@ function PendingSecretRequestForm(props: {
 
   const reason = secretRequestReasonParts(item);
   const privacyNote = secretRequestPrivacyNote(item, messages);
-  const prefix = !multiple && VARIABLE_NAME.test(item.label) ? item.label : null;
   const field = (input: SecretRequestInput, index: number) => (
     <SecretRequestField
       key={input.key}
@@ -255,7 +264,6 @@ function PendingSecretRequestForm(props: {
       input={input}
       // A single input is labelled by the card title.
       label={multiple ? input.label : undefined}
-      prefix={prefix}
       value={secretRequestValue(values, input.key)}
       disabled={submitting}
       invalid={error !== null}
@@ -268,7 +276,7 @@ function PendingSecretRequestForm(props: {
     <form
       ref={formRef}
       data-v2-item-type={item.type}
-      className="flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1"
+      className="flex min-w-0 flex-col gap-1 rounded-2xl border border-border/70 bg-card p-2"
       onSubmit={onSubmit}
       autoComplete="off"
       // On click, not pointerdown: the mousedown that follows a pointerdown
@@ -287,14 +295,17 @@ function PendingSecretRequestForm(props: {
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 py-1.5">
         <KeyRoundIcon aria-hidden className="size-4 shrink-0 text-warning" />
         {multiple ? (
-          <p dir="auto" className="flex-1 truncate text-sm font-medium text-foreground">
+          <p
+            dir="auto"
+            className="min-w-0 flex-1 wrap-anywhere text-sm font-medium text-foreground"
+          >
             {item.label}
           </p>
         ) : (
           <label
             dir="auto"
             htmlFor={inputId(0)}
-            className="flex-1 truncate text-sm font-medium text-foreground"
+            className="min-w-0 flex-1 wrap-anywhere text-sm font-medium text-foreground"
           >
             {item.label}
           </label>
@@ -327,7 +338,7 @@ function PendingSecretRequestForm(props: {
           </PopoverPopup>
         </Popover>
       </div>
-      <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
+      <div className="flex min-w-0 flex-col gap-3 px-1.5 pb-1.5">
         {reason.before !== "" || reason.link !== null ? (
           <p className="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
             {reason.before}
@@ -352,12 +363,11 @@ function PendingSecretRequestForm(props: {
             />
           ) : null}
           {multiple ? null : (
-            <div className={prefix ? "min-w-0 grow basis-72" : "min-w-40 flex-1"}>
+            <div className="min-w-0 grow basis-52">
               {source === null ? (
                 inputs.map(field)
               ) : (
                 <InputGroup>
-                  {prefix !== null ? <SecretVariablePrefix prefix={prefix} /> : null}
                   <InputGroupInput
                     id={inputId(0)}
                     font="mono"
@@ -404,22 +414,10 @@ function PendingSecretRequestForm(props: {
   );
 }
 
-/** The variable's name before the value; the title above shows it whole when this is cut. */
-function SecretVariablePrefix(props: { readonly prefix: string }) {
-  return (
-    <InputGroupAddon className="max-w-1/2 min-w-0 shrink-0">
-      <p className="min-w-0 truncate border-e border-border pe-3 font-mono text-sm text-muted-foreground">
-        {props.prefix}
-      </p>
-    </InputGroupAddon>
-  );
-}
-
 function SecretRequestField(props: {
   readonly id: string;
   readonly input: SecretRequestInput;
   readonly label: string | undefined;
-  readonly prefix: string | null;
   readonly value: string;
   readonly disabled: boolean;
   readonly invalid: boolean;
@@ -443,7 +441,6 @@ function SecretRequestField(props: {
   };
   const control = (
     <InputGroup>
-      {props.prefix !== null ? <SecretVariablePrefix prefix={props.prefix} /> : null}
       <InputGroupInput
         ref={inputRef}
         id={props.id}

@@ -457,7 +457,7 @@ export function PendingUserInputCard(props: {
                       ? m(msg`${{ title }} (selected)`)
                       : m(msg`${{ title }} (not selected)`);
                     return (
-                      <View key={value}>
+                      <View key={value} style={selected ? { background: theme.subtle } : undefined}>
                         <View
                           layout={{
                             flexDirection: "row",
@@ -471,7 +471,6 @@ export function PendingUserInputCard(props: {
                           }}
                           style={{
                             opacity: disabled ? 0.45 : 1,
-                            ...(selected ? { background: theme.subtle } : {}),
                           }}
                         >
                           <View layout={{ flex: 1, gap: 2 }}>
