@@ -3672,6 +3672,46 @@ function verifySettings(client: WsRpcProtocolClient, editable: boolean) {
   });
 }
 
+function verifyHomePreview(
+  client: WsRpcProtocolClient,
+  home: string,
+  threadId: ThreadId,
+  httpBaseUrl: string,
+) {
+  return Effect.gen(function* () {
+    const media = (path: string) =>
+      client["assets.createUrl"]({ resource: { _tag: "media-file", threadId, path } });
+    const docs = NodePath.join(home, "Documents", "design");
+    NodeFS.mkdirSync(docs, { recursive: true });
+    const png = NodePath.join(docs, "compare-0.png");
+    NodeFS.writeFileSync(png, pixelPng.dataUrl.slice(pixelPng.dataUrl.indexOf(",") + 1), "base64");
+    const http = yield* HttpClient.HttpClient;
+    for (const path of [png, "Documents/design/compare-0.png"]) {
+      const picture = yield* http.get(httpBaseUrl + (yield* media(path)).relativeUrl);
+      expect(picture.headers["content-type"]).toBe("image/png");
+      expect((yield* picture.arrayBuffer).byteLength).toBe(pixelPng.sizeBytes);
+    }
+    expect(
+      yield* Effect.isFailure(
+        client["projects.writeFile"]({
+          cwd: home,
+          relativePath: "Documents/design/compare-0.png",
+          contents: "no",
+        }),
+      ),
+    ).toBe(true);
+    const privatePng = NodePath.join(home, ".cadre", "data", "secret.png");
+    NodeFS.copyFileSync(png, privatePng);
+    expect(yield* Effect.isFailure(media(privatePng))).toBe(true);
+    expect(yield* Effect.isFailure(media(".cadre/data/secret.png"))).toBe(true);
+    if (supportsPty) {
+      const alias = NodePath.join(docs, "alias.png");
+      NodeFS.symlinkSync(privatePng, alias);
+      expect(yield* Effect.isFailure(media(alias))).toBe(true);
+    }
+  });
+}
+
 function verifyAttachments(client: WsRpcProtocolClient, httpBaseUrl: string, threadId: ThreadId) {
   return Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
@@ -3870,6 +3910,7 @@ function verifyProvider(
     const threadId = first.threadId;
     expect(first.projection.messages[0]?.text).toBe("첫 메시지");
     yield* waitForTurn(threadId, 1);
+    if (!discover) yield* verifyHomePreview(client, home, threadId, httpBaseUrl);
     const attachment = yield* verifyAttachments(client, httpBaseUrl, threadId);
     const followUp = {
       type: "message.dispatch",

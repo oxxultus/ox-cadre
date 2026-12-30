@@ -134,7 +134,7 @@ pub(super) async fn issue(app: &App, owner: Uuid, resource: &Value) -> Result<Va
             project::managed::cwd(&db,&thread,root,false)
         }).await??
     };
-    let (workspace_root, _) = git::registered(app, &cwd).await?;
+    let workspace_root = git::preview_root(app, &cwd).await?;
     let path = required(resource, "path")?.to_owned();
     let host = matches!(
         resource["_tag"].as_str(),
@@ -144,8 +144,16 @@ pub(super) async fn issue(app: &App, owner: Uuid, resource: &Value) -> Result<Va
     let server = app.clone();
     tokio::task::spawn_blocking(move || {
         let (root, path) = files::preview_path(&server, &workspace_root, &path, host)?;
-        let (_, revision) = Workspace::inspect(&root, &path)?;
         let source = root.join(&path);
+        let private = Path::new(required(&server.config, "cwd")?);
+        // A home-folder project contains private state even for links inside the workspace.
+        if private.starts_with(&workspace_root) {
+            ensure!(
+                !source.canonicalize()?.starts_with(private),
+                "workspace_path_outside_root"
+            );
+        }
+        let (_, revision) = Workspace::inspect(&root, &path)?;
         let mode = if inline && preview::file_type(&path) == Some(preview::HTML) {
             // An absolute link may belong to another open project, or to a standalone
             // report outside every project. Only project pages can load sibling assets.
@@ -168,7 +176,9 @@ pub(super) async fn issue(app: &App, owner: Uuid, resource: &Value) -> Result<Va
                                     .is_some_and(|s| in_project(Path::new(s)))
                         })
                     });
-            Mode::Html { related }
+            Mode::Html {
+                related: related && source.parent().is_some_and(|dir| !private.starts_with(dir)),
+            }
         } else {
             Mode::File { inline }
         };

@@ -618,6 +618,18 @@ fn project_paths(store: &Store) -> Result<Vec<(String, String, PathBuf)>> {
 }
 
 pub(crate) async fn registered(app: &App, path: &str) -> Result<(PathBuf, Option<String>)> {
+    resolve_registered(app, path, false).await
+}
+
+pub(crate) async fn preview_root(app: &App, path: &str) -> Result<PathBuf> {
+    Ok(resolve_registered(app, path, true).await?.0)
+}
+
+async fn resolve_registered(
+    app: &App,
+    path: &str,
+    file_preview: bool,
+) -> Result<(PathBuf, Option<String>)> {
     let app = app.clone();
     let path = PathBuf::from(path);
     tokio::task::spawn_blocking(move || {
@@ -660,7 +672,10 @@ pub(crate) async fn registered(app: &App, path: &str) -> Result<(PathBuf, Option
                 [scratch.to_str(),root.to_str()],|row|row.get(0))?;
             if owned {return Ok((cwd,base));}
         }
-        ensure!(!private.starts_with(&root) && (!root.starts_with(private)
+        // A home-folder project can preview individual files outside the Cadre directory.
+        // It must never become a checkout or a root for searches and writes.
+        let home_preview = file_preview && cwd == root && private.parent() == Some(root.as_path());
+        ensure!((home_preview || !private.starts_with(&root)) && (!root.starts_with(private)
             || root.parent()==Some(scratch.as_path()) || root.parent()==Some(&private.join("projects"))),
             "Project overlaps Cadre home");
         let projects = app.store.projects()?;
