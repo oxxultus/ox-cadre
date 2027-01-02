@@ -11,7 +11,7 @@ pub(super) fn start_manual(
     name: &str,
     input: &Value,
     delivery: &str,
-    web_access: bool,
+    allow_mailbox: bool,
     automatic_tools: bool,
 ) -> Result<String> {
     let room = conversation::kind(name).context("Unknown agent or group chat")?;
@@ -58,36 +58,28 @@ pub(super) fn start_manual(
         input["chatTools"] != true,
         "Use Connectors in agent settings"
     );
-    if let Some(id) = input.get("webAppId") {
+    ensure!(
+        input.get("webAppId").is_none()
+            && input.get("miniApp").is_none()
+            && input["createWebApp"] != true,
+        "Mini apps have been retired"
+    );
+    let external = d.steps.iter().any(mailbox::external);
+    if external {
         ensure!(
-            web_access && input.get("miniApp").is_none(),
-            "Choose one available mini app"
+            allow_mailbox && input["projectTask"] != true && d.project_id.is_empty(),
+            "External agents require an authorized chat without a project"
         );
-        web_apps::get(db, id.as_str().context("Invalid app ID")?)?;
-        state["webAppId"] = id.clone();
+        state["mailboxes"] = mailbox::bindings(db, &d, &speakers)?;
     }
-    state["webAccess"] = json!(web_access);
 
     // Keep the persisted dispatch choice for interrupted runs, independent of group size.
     state["roomChat"] = json!(input["projectTask"] != true);
-    if input["createWebApp"] == true {
-        ensure!(
-            web_access
-                && state["roomChat"] == true
-                && input.get("miniApp").is_none()
-                && input.get("webAppId").is_none()
-                && (!room || input.get("recipientId").is_some()),
-            "Start a new mini app from chat without attachments"
-        );
-        state["createWebApp"] = json!(true);
-    }
     state["automaticTools"] = json!(
         automatic_tools
             && delivery.starts_with("manual:")
             && state["roomChat"] == true
-            && input["createWebApp"] != true
-            && input.get("miniApp").is_none()
-            && input.get("webAppId").is_none()
+            && !external
     );
     state["group"] = json!(room);
     state["discussion"] = json!(
@@ -99,10 +91,9 @@ pub(super) fn start_manual(
     state["askAgent"] = json!(input.get("askAgentId").is_some());
     state["profiles"] = profiles;
     state["fresh"] = json!(input["fresh"] == true);
-    state["miniApp"] = access::attachment(db, &d, input)?;
     state["agentMessage"] = input["message"].clone();
     state["input"] = history;
-    if delivery.starts_with(&format!("manual:{name}:")) {
+    if !external && delivery.starts_with(&format!("manual:{name}:")) {
         forward::prepare(db, &mut state)?;
     }
     db.execute("INSERT INTO cadre_flow_runs(id,name,status,started,summary,state,delivery) VALUES(?1,?2,'running',?3,?4,?5,?6)",params![id,name,now,run.to_string(),state.to_string(),delivery])?;
@@ -145,16 +136,6 @@ pub(super) fn save(db: &Connection, s: &mut Value) -> Result<()> {
         .map(|v| v.to_utc() + chrono::Duration::milliseconds(1))
         .unwrap_or(timestamp);
     s["run"]["updatedAt"] = json!(crate::scheduled::time::iso(timestamp.max(updated)));
-    let tx = if s["run"]["status"] == "completed" && s["miniApp"]["append"] == true {
-        let tx = db.unchecked_transaction()?;
-        if let Err(e) = access::append(&tx, s) {
-            s["run"]["detail"] = json!(e.to_string());
-            s["miniApp"]["append"] = json!(false);
-        }
-        Some(tx)
-    } else {
-        None
-    };
     let mut summary = s["run"].clone();
     summary["result"] = Value::Null;
     db.execute(
@@ -166,12 +147,9 @@ pub(super) fn save(db: &Connection, s: &mut Value) -> Result<()> {
             required(&summary, "runId")?
         ],
     )?;
-    if let Some(tx) = tx {
-        tx.commit()?;
-    }
     Ok(())
 }
-fn complete(step: &mut Value, result: Value) {
+pub(super) fn complete(step: &mut Value, result: Value) {
     step["status"] = json!("completed");
     step["result"] = result;
     step["endedAt"] = json!(now());
@@ -206,9 +184,6 @@ pub(super) fn rendered(s: &Value, node: &definition::Node) -> String {
             text.push_str("\nReport the other agent's response to the user, review it and finish. Do not delegate further.");
         } else {
             let target = &s["definition"]["steps"][1]["name"];
-            if s["createWebApp"] == true {
-                text.push_str("\nThe request is to build and add a shared Cadre mini app.");
-            }
             text.push_str(&format!("\nThe user asked you to involve {target}. Output ONLY a concise, self-contained work request to that agent. Cadre will deliver it and return the answer. Do not execute it or disclose unrelated information."));
             text.push_str("\n\n");
             text.push_str(s["agentMessage"].as_str().unwrap_or_default());
@@ -232,9 +207,6 @@ pub(super) fn rendered(s: &Value, node: &definition::Node) -> String {
         }).collect();
         context.insert("$replies".into(), json!(replies));
         context.insert("$history".into(), s["input"].clone());
-        if let Some(kind) = s["miniApp"]["kind"].as_str() {
-            context.insert(format!("$miniApp.{kind}"), s["miniApp"]["body"].clone());
-        }
     } else {
         for dep in &node.after {
             if let Some(i) = find(s, dep) {
@@ -303,11 +275,11 @@ fn launch(
     }
     let meta = json!({"projectId":d.project_id,"agentProfile":profile,"origin":{"environmentId":app.config["environment"]["environmentId"],"runId":s["run"]["runId"],"workflow":s["run"]["workflow"],"step":node.name}});
     let mut text = rendered(s, node);
-    if s["webAccess"] == true && (s["askAgent"] != true || node.id == "requested-agent") {
-        web_apps::instructions(&*app.store.connection()?, s, &node.id, &mut text)?;
-    }
     let message = Uuid::new_v4().to_string();
     s["steps"][idx]["messageId"] = json!(message);
+    if mailbox::external(node) {
+        return mailbox::enqueue(s, idx, &profile);
+    }
     if s["roomChat"] == true {
         let selection = node.model_selection.clone().context("Missing model")?;
         crate::provider::validate_model(app, &selection, "approval-required")?;
@@ -355,14 +327,7 @@ fn launch(
                     &Value::Null,
                 )
                 .await?;
-                Ok::<_, anyhow::Error>((
-                    if !matches!(usage, Usage::Skipped) {
-                        web_apps::plain_reply(&reply)
-                    } else {
-                        reply
-                    },
-                    usage,
-                ))
+                Ok::<_, anyhow::Error>((reply, usage))
             };
             let result = match tokio::time::timeout(Duration::from_secs(600), request).await {
                 Ok(answer) => answer,
@@ -391,7 +356,7 @@ fn launch(
     }
     Ok(())
 }
-fn agent_status(db: &Connection, step: &mut Value, web_run: Option<&str>) -> Result<()> {
+fn agent_status(db: &Connection, step: &mut Value) -> Result<()> {
     let msg = required(step, "messageId")?;
     let row:Option<(String,String,bool)>=db.query_row("SELECT r.status,r.run_id,EXISTS(SELECT 1 FROM cadre_checkpoint_pending p WHERE p.thread_id=m.thread_id)
  FROM orchestration_v2_projection_messages m JOIN orchestration_v2_projection_runs r USING(thread_id,run_id) WHERE m.message_id=?1",[msg],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
@@ -405,18 +370,7 @@ fn agent_status(db: &Connection, step: &mut Value, web_run: Option<&str>) -> Res
     }
     match status.as_str() {
         "completed" => {
-            let answer:Option<String>=db.query_row("SELECT substr(json_extract(payload_json,'$.text'),1,?3) FROM orchestration_v2_projection_messages WHERE run_id=?1 AND thread_id=?2 AND role='assistant' ORDER BY rowid DESC LIMIT 1",params![id,required(step,"threadId")?, if web_run.is_some(){262144}else{8192}],|r|r.get(0)).optional()?;
-            let answer = if let (Some(run), Some(reply)) = (web_run, answer.as_ref()) {
-                match web_apps::finish_reply(db, run, step, reply) {
-                    Ok(text) => Some(text),
-                    Err(error) => {
-                        fail(step, &error.to_string());
-                        return Ok(());
-                    }
-                }
-            } else {
-                answer
-            };
+            let answer:Option<String>=db.query_row("SELECT substr(json_extract(payload_json,'$.text'),1,?3) FROM orchestration_v2_projection_messages WHERE run_id=?1 AND thread_id=?2 AND role='assistant' ORDER BY rowid DESC LIMIT 1",params![id,required(step,"threadId")?, 8192],|r|r.get(0)).optional()?;
             complete(step, json!(answer))
         }
         "interrupted" | "failed" | "cancelled" => {
@@ -429,12 +383,7 @@ fn agent_status(db: &Connection, step: &mut Value, web_run: Option<&str>) -> Res
     }
     Ok(())
 }
-fn room_status(
-    app: &App,
-    streams: &mut Streams,
-    step: &mut Value,
-    web_run: Option<&str>,
-) -> Result<()> {
+fn room_status(streams: &mut Streams, step: &mut Value) -> Result<()> {
     use tokio::sync::oneshot::error::TryRecvError;
     let id = required(step, "messageId")?;
     let Some(reply) = streams.replies.get_mut(id) else {
@@ -449,17 +398,14 @@ fn room_status(
         Ok(answer) => answer,
     };
     streams.replies.remove(id);
-    match result.and_then(|(text, usage)| {
+    match result.map(|(text, usage)| {
         use crate::provider::mcp::chat::Usage;
         match usage {
             Usage::Retrieved(id) => step["connector"] = json!(id),
             Usage::Declined => step["connectorFailed"] = json!(true),
             Usage::Skipped => {}
         }
-        match web_run {
-            Some(run) => web_apps::finish_reply(&*app.store.connection()?, run, step, &text),
-            None => Ok(web_apps::plain_reply(&text)),
-        }
+        text.chars().take(8192).collect::<String>()
     }) {
         Ok(text) => complete(step, json!(text)),
         Err(e) => fail(step, &e.to_string()),
@@ -475,20 +421,28 @@ fn advance(app: &App, s: &mut Value, streams: &mut Streams) -> Result<()> {
     }
     let mut d: Flow = serde_json::from_value(s["definition"].clone())?;
 
-    let web_run =
-        (s["webAccess"] == true).then(|| s["run"]["runId"].as_str().unwrap_or_default().to_owned());
     let room_chat = s["roomChat"] == true;
-    let author = web_apps::chat_author(s).map(str::to_owned);
-    for step in s["steps"].as_array_mut().context("Missing steps")? {
+    for idx in 0..s["steps"].as_array().context("Missing steps")?.len() {
+        let step = &s["steps"][idx];
         if step["status"] != "running" {
             continue;
         }
         match step["kind"].as_str() {
-            Some("agent") if room_chat => {
-                let writer = author.as_ref().is_some_and(|id| step["id"] == *id);
-                room_status(app, streams, step, web_run.as_deref().filter(|_| writer))?;
+            Some("agent") if step["mailbox"].is_object() => {
+                let node = d
+                    .steps
+                    .iter()
+                    .find(|node| node.id == step["id"])
+                    .context("Missing participant")?;
+                match mailbox::poll(&*app.store.connection()?, s, step, node) {
+                    Ok(Some(text)) => complete(&mut s["steps"][idx], json!(text)),
+                    Ok(None) => (),
+                    Err(error) => fail(&mut s["steps"][idx], &error.to_string()),
+                }
             }
-            Some("agent") => agent_status(&*app.store.connection()?, step, web_run.as_deref())?,
+            Some("agent") if room_chat => room_status(streams, &mut s["steps"][idx])?,
+            Some("agent") => agent_status(&*app.store.connection()?, &mut s["steps"][idx])?,
+
             _ => {}
         }
     }
@@ -635,6 +589,9 @@ pub(super) fn stop_steps(app: &App, streams: &mut Streams, steps: &[Value]) -> R
         if let Some(msg) = step["messageId"].as_str() {
             if !step["threadId"].is_string() {
                 streams.replies.remove(msg);
+                if step["mailbox"].is_object() {
+                    mailbox::cleanup(&*app.store.connection()?, step);
+                }
                 continue;
             }
             let run:Option<String>=app.store.connection()?.query_row("SELECT r.run_id FROM orchestration_v2_projection_runs r JOIN orchestration_v2_projection_messages m USING(thread_id,run_id) WHERE m.message_id=?1 AND r.status NOT IN ('completed','cancelled','interrupted','failed')",[msg],|r|r.get(0)).optional()?;
@@ -669,7 +626,20 @@ fn tick(app: App) -> Result<Duration> {
             state["run"]["pauses"] = json!(state["run"]["pauses"].as_u64().unwrap_or(0) + 1);
         }
         if prev != state {
-            save(&*app.store.connection()?, &mut state)?;
+            let db = app.store.connection()?;
+            save(&db, &mut state)?;
+            for step in prev["steps"].as_array().context("Missing steps")? {
+                if step["status"] == "running"
+                    && step["mailbox"].is_object()
+                    && !state["steps"]
+                        .as_array()
+                        .context("Missing steps")?
+                        .iter()
+                        .any(|s| s["messageId"] == step["messageId"] && s["status"] == "running")
+                {
+                    mailbox::cleanup(&db, step);
+                }
+            }
             changed = true;
         }
         if state["run"]["status"] == "running" {

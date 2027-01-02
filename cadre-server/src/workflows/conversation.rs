@@ -183,10 +183,6 @@ pub(super) fn route(
             !room && kind(id) == Some(false) && profiles[0]["name"] != id,
             "Choose a different agent"
         );
-        ensure!(
-            input.get("miniApp").is_none(),
-            "Project notes cannot be forwarded"
-        );
         let (agent, v) = access::profile(db, id, &d.project_id)?;
         ensure!(input["askAgentVersion"] == v, "Requested agent has changed");
         let mut answer = agent.steps.first().context("Missing agent")?.clone();

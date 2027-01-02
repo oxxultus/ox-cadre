@@ -852,8 +852,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Notifications"), msg("Add machine")],
   },
   {
+    id: "in-app-input-notifications",
+    title: msg("Input and approval alerts"),
+    to: "/settings/general",
+    searchTerms: [msg("In-app notifications"), msg("Input needed"), msg("Approval needed")],
+  },
+  {
     id: "in-app-notifications",
-    title: msg("In-app notifications"),
+    title: msg("Completion and error alerts"),
     to: "/settings/general",
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },

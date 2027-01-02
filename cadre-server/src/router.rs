@@ -101,7 +101,18 @@ pub(super) fn routes(
         ]);
     let router = Router::new();
     let router = if !proxied && private.is_none() {
-        router.route("/.well-known/cadre/cli", post(auth::local_command))
+        router
+            .route("/.well-known/cadre/cli", post(auth::local_command))
+            .route(
+                "/api/agent-mail/messages",
+                get(workflows::mailbox::receive)
+                    .post(workflows::mailbox::reply)
+                    .layer(DefaultBodyLimit::max(65536)),
+            )
+            .route(
+                "/api/agent-mail/mcp",
+                post(workflows::mailbox::mcp).layer(DefaultBodyLimit::max(65536)),
+            )
     } else {
         router
     };

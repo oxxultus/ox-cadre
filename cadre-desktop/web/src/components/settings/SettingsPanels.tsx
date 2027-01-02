@@ -534,8 +534,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(isElectron && !settings.hostRequestNotificationsEnabled
       ? [gt`Cadre Connect join requests`]
       : []),
+    ...(settings.inAppInputNotificationsEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.inAppInputNotificationsEnabled
+      ? [gt`Input and approval alerts`]
+      : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
-      ? [gt`In-app notifications`]
+      ? [gt`Completion and error alerts`]
       : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt`Project Grouping`]
@@ -738,6 +742,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
+      inAppInputNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppInputNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
@@ -907,18 +912,26 @@ export function GeneralSettingsPanel() {
           }
         />
         <SettingsRow
-          {...setting("in-app-notifications")}
-          description={
-            <T>
-              Show a toast when another thread finishes, fails, or needs input or approval while
-              this app has focus.
-            </T>
+          {...setting("in-app-input-notifications")}
+          description={<T>Show an in-app alert when a thread needs your reply or approval.</T>}
+          control={
+            <Switch
+              checked={settings.inAppInputNotificationsEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ inAppInputNotificationsEnabled: checked })
+              }
+              aria-label={gt`Input and approval alerts`}
+            />
           }
+        />
+        <SettingsRow
+          {...setting("in-app-notifications")}
+          description={<T>Show an in-app alert when another thread finishes or fails.</T>}
           control={
             <Switch
               checked={settings.inAppNotificationsEnabled}
               onCheckedChange={(checked) => updateSettings({ inAppNotificationsEnabled: checked })}
-              aria-label={gt`In-app notifications`}
+              aria-label={gt`Completion and error alerts`}
             />
           }
         />

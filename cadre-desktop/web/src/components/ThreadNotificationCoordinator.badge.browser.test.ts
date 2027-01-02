@@ -11,6 +11,7 @@ import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.lo
 const state = vi.hoisted(() => ({
   mode: "notifications",
   inApp: false,
+  inputs: true,
   onlyWhenNeeded: false,
   toast: vi.fn(),
   closeToast: vi.fn(),
@@ -89,6 +90,7 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
   getClientSettings: (() => ({
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
+    inAppInputNotificationsEnabled: state.inputs,
     notificationsOnlyWhenNeeded: state.onlyWhenNeeded,
     sidebarProjectGroupingMode: "repository",
     sidebarProjectGroupingOverrides: {},
@@ -229,6 +231,8 @@ function setup() {
   stack.defer(() => testRegistry.dispose());
   state.mode = "notifications";
   state.inApp = false;
+  state.inputs = true;
+  state.toast.mockImplementation(() => String(state.toast.mock.calls.length));
   state.onlyWhenNeeded = false;
   state.settingsListeners.clear();
   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
@@ -593,4 +597,61 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   );
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+});
+
+it("shows one in-app prompt per request with desktop alerts off and clears answered prompts", async () => {
+  await using app = setup();
+  state.mode = "off";
+  focused = true;
+  app.start();
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(1));
+  const toast = state.toast.mock.calls[0]?.[0];
+  expect(toast).toMatchObject({ title: "Input needed", description: "Test thread" });
+  state.shells.set(
+    "one",
+    shell({
+      hasPendingUserInput: true,
+      latestTurn: { turnId: "queued", state: "running", completedAt: null },
+    }),
+  );
+  toast.actionProps.onClick();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: "one", threadId: "thread" },
+  });
+  app.openThread("one", "thread");
+  state.shells.set("one", shell({ hasPendingApprovals: true, pendingRequestId: "next" }));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(2));
+  expect(state.toast.mock.calls[1]?.[0].title).toBe("Approval needed");
+  expect(state.toast.mock.calls[1]?.[0].actionProps).toBeUndefined();
+  state.shells.set("one", shell());
+  await vi.waitFor(() => expect(state.closeToast).toHaveBeenCalledWith("2"));
+  expect(TestNotification.sent).toHaveLength(0);
+});
+
+it("brings back only unresolved prompts on focus and respects the separate input setting", async () => {
+  await using app = setup();
+  app.start();
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  state.shells.set("one", shell());
+  focused = true;
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(1));
+  expect(state.toast.mock.calls[0]?.[0].title).toBe("Approval needed");
+  state.inputs = false;
+  state.inApp = true;
+  app.changeSettings();
+  expect(state.closeToast).toHaveBeenCalledWith("1");
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  state.shells.set(
+    "two",
+    shell({
+      latestTurn: { turnId: "done", state: "completed", completedAt: "2026-09-13T08:01:00.000Z" },
+    }),
+  );
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(2));
+  expect(state.toast.mock.calls[1]?.[0].title).toBe("Thread completed");
 });

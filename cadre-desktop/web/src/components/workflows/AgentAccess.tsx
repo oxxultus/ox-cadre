@@ -1,38 +1,30 @@
 import { useAtomValue } from "@effect/atom-react";
+import { DiffFilePathCopyButton } from "../DiffFilePathCopyButton";
 import { Connectors } from "../extensions/Connectors";
 import { AgentSignIn } from "./AgentToolPrompts";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import {
   agentAccessLabels,
+  folderInstructions,
   agentNameTaken,
   saveAgentAccess,
   agentConnectorChoices,
   toggleAgentKey,
-  boardRows,
-  toggleBoardItem,
-  saveMiniApp,
+  isMailbox,
   type AgentTab,
-  type AppData,
-  type MiniApp,
-  type AgentMessageOptions,
 } from "@t3tools/client-runtime/workflows";
 import type {
   AgentAccess,
+  AgentMailbox,
+  AgentMailboxInput,
   EnvironmentId,
   ExtensionReply,
   ExtensionRequest,
 } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
-import {
-  UserRound,
-  Folder,
-  Blocks,
-  LayoutGrid,
-  NotebookPen,
-  ListChecks,
-  Check,
-} from "lucide-react";
+import { UserRound, Folder, Blocks } from "lucide-react";
 import { useState } from "react";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useProjects } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -49,9 +41,7 @@ function useSave(environmentId: EnvironmentId, close: () => void) {
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition);
   const [busy, pending] = useState(false),
     [error, fail] = useState("");
-  const submit = async (
-    input: ReturnType<typeof saveAgentAccess> | ReturnType<typeof saveMiniApp>,
-  ) => {
+  const submit = async (input: ReturnType<typeof saveAgentAccess>) => {
     if (busy) return;
     pending(true);
     const result = await save({ environmentId, input });
@@ -176,6 +166,7 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
   const [title, rename] = useState(tab.title);
   const [role, instruct] = useState(tab.members[0]!.prompt);
   const [model, pick] = useState(tab.members[0]!.modelSelection!);
+  const external = isMailbox(model);
   const duplicate = agentNameTaken(tabs, title, tab.id);
   const [library, loaded] = useState<ExtensionReply>(),
     [loadError, fail] = useState("");
@@ -211,14 +202,14 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
     ["profile", gt`Profile`, UserRound],
     ["projects", l.projects, Folder],
     ["tools", l.tools, Blocks],
-    ["mini", gt`Project board and notes`, LayoutGrid],
   ] as const;
+  const visiblePages = external ? pages.slice(0, 1) : pages;
   return (
     <section className="mx-auto flex min-h-0 min-w-0 w-full max-w-4xl flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 py-4">
         <div>
           <h2 className="mb-1 text-xl font-semibold">{l.settings}</h2>
-          <p className="text-sm text-muted-foreground">{l.updated}</p>
+          <p className="text-sm text-muted-foreground">{external ? l.inboxHelp : l.updated}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={close}>{gt`Cancel`}</Button>
@@ -243,7 +234,7 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
       <div className="grid min-h-0 items-start gap-4 overflow-auto pb-3 @2xl:grid-cols-[13rem_1fr]">
         <div className="grid min-w-0 gap-2 rounded-3xl border bg-card/75 p-3">
           <strong className="truncate border-b px-3 py-4">{tab.title}</strong>
-          {pages.map(([key, label, Icon]) => (
+          {visiblePages.map(([key, label, Icon]) => (
             <button
               key={key}
               type="button"
@@ -258,7 +249,9 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
               {label}
             </button>
           ))}
-          <span className="px-3 py-2 text-xs text-muted-foreground">{gt`Supervised`}</span>
+          {!external ? (
+            <span className="px-3 py-2 text-xs text-muted-foreground">{gt`Supervised`}</span>
+          ) : null}
         </div>
         <div className="grid min-h-80 content-start gap-4 rounded-3xl border bg-card/80 p-5">
           <h3 className="font-semibold">{pages.find(([key]) => key === page)?.[1]}</h3>
@@ -274,16 +267,18 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
                 </p>
               ) : null}
               <ProfileDetails access={access} set={set} />
-              <div className="grid gap-2">
-                <strong>{gt`Model`}</strong>
-                <AgentModelField
-                  environmentId={environmentId}
-                  projectId={scoped?.id ?? null}
-                  selection={model}
-                  onChange={pick}
-                  locked={busy}
-                />
-              </div>
+              {!external ? (
+                <div className="grid gap-2">
+                  <strong>{gt`Model`}</strong>
+                  <AgentModelField
+                    environmentId={environmentId}
+                    projectId={scoped?.id ?? null}
+                    selection={model}
+                    onChange={pick}
+                    locked={busy}
+                  />
+                </div>
+              ) : null}
               <label className="grid gap-2">
                 {gt`Role and instructions`}
                 <Textarea rows={5} value={role} onChange={(e) => instruct(e.target.value)} />
@@ -332,28 +327,6 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
                   </label>
                 ))}
               </div>
-            </>
-          ) : page === "mini" ? (
-            <>
-              {(["board", "notes"] as const).map((k) => (
-                <div key={k} className="flex flex-wrap items-center gap-3 border-t py-4 text-sm">
-                  {k === "notes" ? <NotebookPen size={19} /> : <ListChecks size={19} />}
-                  <strong className="mr-auto">{l[k]}</strong>
-                  <div className={segments}>
-                    {(["off", "read", "write"] as const).map((v) => (
-                      <button
-                        type="button"
-                        key={v}
-                        className={choice}
-                        aria-pressed={access[k] === v}
-                        onClick={() => set({ ...access, [k]: v })}
-                      >
-                        {l[v]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
             </>
           ) : (
             <>
@@ -424,89 +397,159 @@ export function AgentSettings({ environmentId, tab, close, tabs }: Target & { ta
   );
 }
 
-export function MiniApps({
-  environmentId,
-  tab,
-  close,
-  apps,
-  choose,
-  canEdit,
-}: Target & { apps: AppData; choose: (v: AgentMessageOptions) => void; canEdit: boolean }) {
-  const l = agentAccessLabels(useMessages()),
-    gt = useGT();
-  const [kind, pick] = useState<MiniApp>(tab.access.board !== "off" ? "board" : "notes");
-  const [snapshot] = useState(apps);
-  const [body, change] = useState(snapshot[kind]?.body ?? "");
-  const { submit, busy, error } = useSave(environmentId, close);
-  const revision = snapshot[kind]?.revision ?? 0;
-  const dirty = body !== (snapshot[kind]?.body ?? "");
-  const attach = (append: boolean) => {
-    choose({ miniApp: kind, appRevision: revision, append });
-    close();
+export function InboxSettings({ environmentId, tab }: Pick<Target, "environmentId" | "tab">) {
+  const m = useMessages(),
+    gt = useGT(),
+    l = agentAccessLabels(m);
+  const [result, setResult] = useState<AgentMailbox>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const run = useAtomCommand(serverEnvironment.agentMailbox);
+  const allowed = useAtomValue(serverEnvironment.agentMailbox.permissionAtom(environmentId));
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ onError: (e) => setError(e.message) });
+  const folder = result?.folder;
+  const [checked, setChecked] = useState(false);
+  if (!allowed) return null;
+  const submit = async (action: AgentMailboxInput["action"]) => {
+    if (busy) return;
+    setBusy(true);
+    setChecked(false);
+    setError("");
+    setConfirm(false);
+    const response = await run({
+      environmentId,
+      input: {
+        action,
+        name: tab.id,
+        version: tab.version,
+        ...(folder ? { generation: folder.generation } : {}),
+      },
+    });
+    setBusy(false);
+    if (response._tag === "Success") {
+      setResult(response.value);
+      setChecked(action === "verify");
+    } else setError(atomCommandFailureMessage(response, m));
   };
   return (
-    <aside className="my-3 grid max-h-[55vh] gap-3 overflow-y-auto rounded-2xl border bg-card/80 p-4">
+    <section className="my-2 grid min-w-0 gap-2 rounded-2xl border bg-card/75 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        {(["board", "notes"] as const)
-          .filter((k) => tab.access[k] !== "off")
-          .map((k) => (
+        <strong className="mr-auto">{l.inbox}</strong>
+        {result ? (
+          <>
+            {!result.enabled && result.folderAvailable ? (
+              <Button size="sm" disabled={busy} onClick={() => void submit("folder")}>
+                <Folder className="size-4" />
+                {l.folderCreate}
+              </Button>
+            ) : null}
+            {confirm ? (
+              <>
+                <span>{l.revokeConfirm}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setConfirm(false)}
+                >{gt`Cancel`}</Button>
+              </>
+            ) : null}
             <Button
-              key={k}
               size="sm"
-              disabled={dirty || busy}
-              variant={kind === k ? "default" : "ghost"}
-              onClick={() => {
-                pick(k);
-                change(snapshot[k]?.body ?? "");
-              }}
+              variant={result.enabled || result.folderAvailable ? "outline" : "default"}
+              disabled={busy}
+              onClick={() =>
+                result.enabled && !confirm
+                  ? setConfirm(true)
+                  : void submit(result.enabled ? "revoke" : "issue")
+              }
             >
-              {l[k]}
+              {folder ? l.folderDisconnect : result.enabled ? l.revoke : l.issue}
             </Button>
-          ))}
-        <span className="ml-auto text-sm">{l[tab.access[kind]]}</span>
-        <Button variant="ghost" size="sm" onClick={close}>{gt`Close`}</Button>
-      </div>
-      {kind === "board"
-        ? boardRows(body).map((r) => (
-            <label key={r.index} className="flex items-center gap-2 text-sm wrap-anywhere">
-              <input
-                type="checkbox"
-                disabled={!canEdit || busy}
-                checked={r.checked}
-                onChange={() => change(toggleBoardItem(body, r.index))}
-              />
-              {r.title}
-            </label>
-          ))
-        : null}
-      <Textarea
-        aria-label={l[kind]}
-        value={body}
-        rows={4}
-        readOnly={!canEdit}
-        onChange={(e) => change(e.target.value)}
-      />
-      {error ? <p role="alert">{error}</p> : null}
-      <div className="flex flex-wrap justify-end gap-2">
-        {dirty ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setResult(undefined);
+                setConfirm(false);
+                setError("");
+              }}
+            >{gt`Close`}</Button>
+          </>
+        ) : (
           <Button
             disabled={busy}
-            onClick={() => void submit(saveMiniApp(tab.projectId, kind, body, revision))}
-          >
-            <Check />
-            {gt`Save`}
-          </Button>
-        ) : (
-          <>
-            <Button variant="outline" onClick={() => attach(false)}>
-              {l.attach}
-            </Button>
-            {tab.access[kind] === "write" && canEdit ? (
-              <Button onClick={() => attach(true)}>{l.append}</Button>
-            ) : null}
-          </>
+            size="sm"
+            variant="outline"
+            onClick={() => void submit("status")}
+          >{gt`Connection settings`}</Button>
         )}
       </div>
-    </aside>
+      {folder ? (
+        folder.path ? (
+          <div className="grid min-w-0 gap-2">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {folder.verified ? l.folderResume : l.folderGuide}
+            </p>
+            <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5">
+              <code className="min-w-0 flex-1 select-all break-all text-xs">{folder.path}</code>
+              <DiffFilePathCopyButton filePath={folder.path} workspaceRoot={undefined} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => copyToClipboard(folderInstructions(folder), undefined)}
+              >
+                {isCopied ? gt`Copied` : l.folderCopy}
+              </Button>
+              {folder.verified ? (
+                <span role="status" className="text-xs text-success">
+                  {l.folderVerified}
+                </span>
+              ) : (
+                <Button size="sm" disabled={busy} onClick={() => void submit("verify")}>
+                  {l.folderVerify}
+                </Button>
+              )}
+            </div>
+            {checked && !folder.verified ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {l.folderWaiting}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p role="alert">{l.folderMissing}</p>
+        )
+      ) : result && !result.enabled && result.folderAvailable ? (
+        <p className="text-xs text-muted-foreground">{l.folderHelp}</p>
+      ) : result ? (
+        <>
+          <p className="text-xs text-muted-foreground">{l.inboxHelp}</p>
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+            <span>{l.browser}</span>
+            <code className="select-all break-all">{result.webUrl}</code>
+            <span>MCP</span>
+            <code className="select-all break-all">{result.endpoint}/mcp</code>
+            <span>REST</span>
+            <code className="select-all break-all">{result.endpoint}/messages</code>
+          </div>
+          {result.token ? (
+            <label className="grid gap-1 text-xs">
+              {l.keyOnce}
+              <Input
+                readOnly
+                autoComplete="off"
+                value={result.token}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+          ) : null}
+        </>
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+    </section>
   );
 }

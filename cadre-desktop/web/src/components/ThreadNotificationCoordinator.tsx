@@ -36,6 +36,7 @@ import {
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import {
+  isThreadInputStatus,
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -146,14 +147,19 @@ export function startThreadNotifications(
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
   const openToasts = new Map<string, Array<ToastId>>();
+  const deferredInputs = new Map<string, NotificationState>();
+  const inputToasts = new Map<string, ToastId>();
   const forgetToast = (key: string, toastId: ToastId) => {
+    if (inputToasts.get(key) === toastId) inputToasts.delete(key);
     const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
     if (remaining.length === 0) openToasts.delete(key);
     else openToasts.set(key, remaining);
   };
   const closeToasts = (shouldClose: (key: string) => boolean) => {
+    for (const key of deferredInputs.keys()) if (shouldClose(key)) deferredInputs.delete(key);
     for (const [key, toastIds] of openToasts) {
       if (!shouldClose(key)) continue;
+      inputToasts.delete(key);
       for (const toastId of toastIds) toastManager.close(toastId);
       openToasts.delete(key);
     }
@@ -219,6 +225,7 @@ export function startThreadNotifications(
     state: NotificationState,
     kind: ThreadNotificationKind,
     m: MessageResolver,
+    inAppOnly = false,
   ) => {
     const { thread, status } = state;
     if (
@@ -228,8 +235,12 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
-      getClientSettings();
+    const {
+      notificationMode,
+      inAppNotificationsEnabled,
+      inAppInputNotificationsEnabled,
+      notificationsOnlyWhenNeeded,
+    } = getClientSettings();
     // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
     const mode =
       kind === "completion" &&
@@ -249,18 +260,21 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
-    if (hasNotificationSound(mode)) {
+    const input = isThreadInputStatus(status);
+    const activeHere = active.environmentId === environmentId && active.threadId === thread.id;
+    const toastKey = threadKey({ environmentId, threadId: thread.id });
+    const foreground = document.visibilityState === "visible" && document.hasFocus();
+    if (input && inAppInputNotificationsEnabled && !foreground) deferredInputs.set(toastKey, state);
+    if (!inAppOnly && hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
     if (
-      inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      foreground &&
+      (input ? inAppInputNotificationsEnabled : inAppNotificationsEnabled && !activeHere)
     ) {
-      const toastKey = threadKey({ environmentId, threadId: thread.id });
+      if (input) closeToasts((key) => key === toastKey);
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
@@ -281,21 +295,28 @@ export function startThreadNotifications(
               <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
             ),
         },
-        actionProps: {
-          children: m(msg("Open thread")),
-          onClick: () => {
-            toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
-          },
-        },
+        ...(input ? { timeout: activeHere ? 6000 : 15000 } : {}),
+        ...(activeHere
+          ? {}
+          : {
+              actionProps: {
+                children: m(msg("Open thread")),
+                onClick: () => {
+                  toastManager.close(toastId);
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: { environmentId, threadId: thread.id },
+                  });
+                },
+              },
+            }),
       });
+      if (input) inputToasts.set(toastKey, toastId);
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
       return;
     }
     if (
+      inAppOnly ||
       !hasDesktopNotifications(mode) ||
       (document.visibilityState === "visible" && document.hasFocus()) ||
       typeof Notification === "undefined" ||
@@ -329,6 +350,22 @@ export function startThreadNotifications(
     }
   };
 
+  const showDeferredInputs = () => {
+    if (deferredInputs.size === 0 || !document.hasFocus() || document.visibilityState !== "visible")
+      return;
+    void getMessages().then((m) => {
+      if (!document.hasFocus() || document.visibilityState !== "visible") return;
+      for (const [key, queued] of deferredInputs) {
+        const { environmentId, threadId } = parseThreadKey(key);
+        const entry = watched.get(environmentId);
+        if (entry?.reconnecting) continue;
+        deferredInputs.delete(key);
+        const current = entry?.previous.get(threadId);
+        if (current && current.attention === queued.attention)
+          present(environmentId, current, "input", m, true);
+      }
+    });
+  };
   const observeThreads = (
     environmentId: EnvironmentId,
     entry: WatchedEnvironment,
@@ -366,12 +403,7 @@ export function startThreadNotifications(
       let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
-        status === "input" ||
-        status === "action" ||
-        status === "request" ||
-        status === "approval" ||
-        status === "failed" ||
-        status === "limited";
+        isThreadInputStatus(status) || status === "failed" || status === "limited";
       const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
       // Queued messages become the latest run while a request stays pending, so a request
       // with an id is keyed by that id alone and announces once.
@@ -399,8 +431,23 @@ export function startThreadNotifications(
       changed.push([prior, state]);
       closeVisitedPending(environmentId, thread);
     }
+    if (inputToasts.size || deferredInputs.size) {
+      closeToasts((key) => {
+        if (!inputToasts.has(key) && !deferredInputs.has(key)) return false;
+        const ref = parseThreadKey(key);
+        if (ref.environmentId !== environmentId) return false;
+        const current = next.get(ref.threadId);
+        return (
+          !current ||
+          current.thread.archivedAt !== null ||
+          current.attention !== previous.get(ref.threadId)?.attention
+        );
+      });
+    }
+    const reconnected = entry.reconnecting;
     entry.reconnecting = false;
     entry.previous = next;
+    if (reconnected) showDeferredInputs();
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
@@ -426,9 +473,15 @@ export function startThreadNotifications(
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
-          if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m);
-          }
+          if (!current || current.thread.archivedAt !== null) return;
+          if (isThreadInputStatus(state.status)) {
+            if (
+              !isThreadInputStatus(current.status) ||
+              (current.attention !== state.attention && document.hasFocus())
+            )
+              return;
+          } else if (visitedAtMs(current.thread) > visitedAtMs(state.thread)) return;
+          present(environmentId, state, kind, m);
         });
       }),
     };
@@ -476,9 +529,15 @@ export function startThreadNotifications(
   };
 
   const syncEnvironments = () => {
-    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
-    if (!enabled) closeToasts(() => true);
+    const { notificationMode, inAppNotificationsEnabled, inAppInputNotificationsEnabled } =
+      getClientSettings();
+    const enabled =
+      notificationMode !== "off" || inAppNotificationsEnabled || inAppInputNotificationsEnabled;
+    closeToasts((key) =>
+      inputToasts.has(key) || deferredInputs.has(key)
+        ? !inAppInputNotificationsEnabled
+        : !inAppNotificationsEnabled,
+    );
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);
     for (const [environmentId, entry] of watched) {
@@ -575,6 +634,8 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
+  window.addEventListener("focus", showDeferredInputs);
+  document.addEventListener("visibilitychange", showDeferredInputs);
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadNotifications);
   onSettings();
 
@@ -584,6 +645,8 @@ export function startThreadNotifications(
     for (const unsubscribe of unsubscribeProjects) unsubscribe();
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
+    window.removeEventListener("focus", showDeferredInputs);
+    document.removeEventListener("visibilitychange", showDeferredInputs);
     unsubscribeRoute();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();

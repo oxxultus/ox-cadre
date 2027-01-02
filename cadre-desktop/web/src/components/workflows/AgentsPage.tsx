@@ -13,7 +13,8 @@ import {
   agentAccessLabels,
   agentTransferNotice,
   projectAccess,
-  type AppData,
+  mailboxModel,
+  isMailbox,
   type AgentMessageOptions,
   agentSend,
   agentTurns,
@@ -35,7 +36,6 @@ import type {
   ProjectId,
   WorkflowRun,
   WorkflowQuestion,
-  WebMiniAppSummary,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -48,8 +48,6 @@ import {
   Trash2,
   Check,
   SlidersHorizontal,
-  LayoutGrid,
-  NotebookPen,
   SquarePen,
   X,
 } from "lucide-react";
@@ -74,9 +72,8 @@ import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { FlowSelect } from "./FlowSelect";
 import { AgentModelField } from "./AgentModelField";
-import { AgentSettings, MiniApps, ProfileDetails } from "./AgentAccess";
+import { AgentSettings, ProfileDetails, InboxSettings } from "./AgentAccess";
 import { AgentTabs, Avatar, GroupAvatar, loadOrder } from "./AgentTabs";
-import { WebMiniApps } from "./WebMiniApps";
 
 export function AgentsPage() {
   const gt = useGT();
@@ -159,12 +156,6 @@ function Workspace({
       /* Keep the order in memory when storage is unavailable. */
     }
   };
-  const [panel, show] = useState<string | null>(null);
-  const [attachment, attach] = useState<{ tab: string; id: string | null } | null>(null);
-  const library = useEnvironmentQuery(
-    serverEnvironment.webApps({ environmentId, input: panel ? { id: panel } : {} }),
-  );
-  const catalog = library.data?.apps ?? [];
   const tabs = orderAgentTabs(
     agentTabs(defs.data?.files ?? [], projectId ?? "", projectIds),
     order,
@@ -173,7 +164,6 @@ function Workspace({
   const canEdit = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
   );
-  const canSend = useAtomValue(serverEnvironment.startWorkflow.permissionAtom(environmentId));
   const creating = tabId === "new" || tabId === "room" || !tabs.length;
   if (!defs.data || !live.data)
     return <p role="status">{defs.error ?? live.error ?? gt`Loading…`}</p>;
@@ -188,71 +178,35 @@ function Workspace({
           reorder(ids);
         }}
         canEdit={canEdit}
-        showLibrary={() => show(panel === null ? "" : null)}
-        visible={panel !== null}
       />
-      <div className="@container/agents flex min-h-0 flex-1 gap-5">
-        <div
-          className={
-            panel === null ? "flex min-w-0 flex-1" : "hidden min-w-0 flex-1 @3xl/agents:flex"
-          }
-        >
-          {creating ? (
-            canEdit ? (
-              <Create
-                key={tabId}
-                room={tabId === "room"}
-                tabs={tabs}
-                environmentId={environmentId}
-                projectId={projectId}
-                open={open}
-              />
-            ) : (
-              <p>{gt`Read only`}</p>
-            )
-          ) : active ? (
-            <Chat
-              key={active.id + (active.room ? "" : active.version) + active.projectId}
-              apps={defs.data.miniApps?.[active.projectId] ?? {}}
-              environmentId={environmentId}
-              tab={active}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {creating ? (
+          canEdit ? (
+            <Create
+              key={tabId}
+              room={tabId === "room"}
               tabs={tabs}
-              catalog={catalog}
-              show={show}
-              creatingApp={attachment?.tab === active.id && attachment.id === null}
-              retainOrder={() => reorder(tabs.map((t) => t.id))}
-              attached={
-                attachment?.tab === active.id
-                  ? catalog.find((a) => a.id === attachment.id)
-                  : undefined
-              }
-              detach={() => attach(null)}
-              questions={live.data.questions}
-              turns={agentTurns(active, live.data.runs)}
+              environmentId={environmentId}
+              projectId={projectId}
               open={open}
             />
           ) : (
-            <Button variant="ghost" onClick={() => open()}>{gt`Back`}</Button>
-          )}
-        </div>
-        {panel !== null ? (
-          <WebMiniApps
+            <p>{gt`Read only`}</p>
+          )
+        ) : active ? (
+          <Chat
+            key={active.id + (active.room ? "" : active.version) + active.projectId}
             environmentId={environmentId}
-            apps={catalog}
-            id={panel}
-            app={panel && library.data?.app?.id === panel ? library.data.app : undefined}
-            show={show}
-            attach={
-              active?.allowed && !creating && canSend
-                ? (id) => {
-                    attach({ tab: active.id, id });
-                    show(null);
-                  }
-                : undefined
-            }
-            notice={library.error ?? (!library.data ? gt`Loading…` : undefined)}
+            tab={active}
+            tabs={tabs}
+            retainOrder={() => reorder(tabs.map((t) => t.id))}
+            questions={live.data.questions}
+            turns={agentTurns(active, live.data.runs)}
+            open={open}
           />
-        ) : null}
+        ) : (
+          <Button variant="ghost" onClick={() => open()}>{gt`Back`}</Button>
+        )}
       </div>
     </>
   );
@@ -275,6 +229,7 @@ function Create({
     managedPolicy = useManagedPolicy(environmentId),
     providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const [model, setModel] = useState<ModelSelection | null>(null);
+  const external = isMailbox(model);
   const selection =
     model ??
     scheduledTaskDefaultModel(
@@ -352,7 +307,9 @@ function Create({
                   <Avatar member={p.title} photo={p.access.avatar} />
                   <span className="grid min-w-0 flex-1">
                     <strong className="truncate">{p.title}</strong>
-                    <small className="truncate">{agentModelLabel(p.members[0]!, providers)}</small>
+                    <small className="truncate">
+                      {agentModelLabel(p.members[0]!, providers, l.external)}
+                    </small>
                   </span>
                   {selected.includes(p.id) ? <Check size={16} /> : null}
                 </button>
@@ -379,16 +336,35 @@ function Create({
           </>
         ) : (
           <>
-            <div className="grid gap-2">
-              <strong>{gt`Model`}</strong>
-              <AgentModelField
-                environmentId={environmentId}
-                projectId={projectId}
-                selection={selection}
-                onChange={setModel}
-                locked={busy}
-              />
+            <div className="flex gap-2">
+              <Button
+                variant={!external ? "secondary" : "ghost"}
+                aria-pressed={!external}
+                disabled={busy}
+                onClick={() => setModel(null)}
+              >{gt`Model`}</Button>
+              <Button
+                variant={external ? "secondary" : "ghost"}
+                aria-pressed={external}
+                disabled={busy}
+                onClick={() => setModel(mailboxModel)}
+              >
+                {l.external}
+              </Button>
             </div>
+            {external ? (
+              <p className="text-sm text-muted-foreground">{l.inboxHelp}</p>
+            ) : (
+              <div className="grid gap-2">
+                <AgentModelField
+                  environmentId={environmentId}
+                  projectId={projectId}
+                  selection={selection}
+                  onChange={setModel}
+                  locked={busy}
+                />
+              </div>
+            )}
             {!selection ? <p role="alert">{gt`Select a model`}</p> : null}
             <details className="border-t pt-4">
               <summary className="text-sm font-medium">{gt`Profile and instructions (optional)`}</summary>
@@ -421,32 +397,11 @@ type ChatProps = Pick<Context, "environmentId" | "open"> & {
   tab: AgentTab;
   turns: WorkflowRun[];
   questions: readonly WorkflowQuestion[];
-  apps: AppData;
   tabs: AgentTab[];
-  catalog: readonly WebMiniAppSummary[];
-  attached: WebMiniAppSummary | undefined;
-  creatingApp: boolean;
-  show: (id: string) => void;
-  detach: () => void;
   retainOrder: () => void;
 };
-function Chat({
-  environmentId,
-  tab,
-  turns,
-  questions,
-  open,
-  apps,
-  tabs,
-  catalog,
-  attached,
-  creatingApp,
-  show,
-  detach,
-  retainOrder,
-}: ChatProps) {
-  const [settings, configure] = useState(false),
-    [mini, showApps] = useState(false);
+function Chat({ environmentId, tab, turns, questions, open, tabs, retainOrder }: ChatProps) {
+  const [settings, configure] = useState(false);
   const [options, choose] = useState<AgentMessageOptions>({});
   const l = agentAccessLabels(useMessages());
   const gt = useGT(),
@@ -474,11 +429,6 @@ function Chat({
   const current = turns.find((t) => !t.endedAt);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const log = useRef<HTMLDivElement>(null);
-  const composer = useRef<HTMLTextAreaElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app library can replace the composer on narrow screens.
-  useLayoutEffect(() => {
-    if (creatingApp || attached?.id) composer.current?.focus();
-  }, [creatingApp, attached?.id]);
   const follow = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Run detail and Markdown finish rendering after the run summary arrives.
   useLayoutEffect(() => {
@@ -491,9 +441,7 @@ function Chat({
   }, []);
   const plan = agentReplyPlan(tab, tabs, value);
 
-  const ask = !!plan.options.askAgentId;
-  const create = creatingApp && !plan.options.projectTask;
-  const blocked = plan.error || (ask && !attached && !create && !!options.miniApp);
+  const blocked = plan.error;
   const send = async () => {
     if (blocked || confirm) return;
     if (!tab.allowed || busy || !canSend || current || !value.trim()) return;
@@ -503,11 +451,7 @@ function Chat({
     const r = await start({
       environmentId,
       input: agentSend(tab, value, plan.rounds, randomUUID(), {
-        ...(attached
-          ? { fresh: !!options.fresh, webAppId: attached.id }
-          : creatingApp
-            ? { fresh: !!options.fresh, createWebApp: create }
-            : options),
+        ...options,
         ...plan.options,
       }),
     });
@@ -515,9 +459,7 @@ function Chat({
     if (r._tag !== "Success") setError(atomCommandFailureMessage(r, messages));
     else {
       setValue("");
-      detach();
       choose({});
-      showApps(false);
     }
   };
   const updateMembers = async (member: string, kick: boolean) => {
@@ -575,7 +517,7 @@ function Chat({
         <div className="min-w-0 flex-1">
           <h2 className="truncate">{tab.title}</h2>
           <p className="truncate text-xs text-muted-foreground">
-            {tab.room ? groupMemberLabel(tab, l.leader) : agentTitle(tab, providers)}
+            {tab.room ? groupMemberLabel(tab, l.leader) : agentTitle(tab, providers, l.external)}
           </p>
           {!tab.room && tab.access.description ? (
             <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
@@ -728,14 +670,11 @@ function Chat({
       {!tab.allowed ? (
         <p className="py-4 text-sm">{tab.members.length ? l.denied : l.emptyGroup}</p>
       ) : null}
-      {mini && !ask && !attached && tab.allowed ? (
-        <MiniApps
+      {!tab.room && isMailbox(tab.members[0]?.modelSelection) ? (
+        <InboxSettings
+          key={JSON.stringify([environmentId, tab.id, tab.version])}
           environmentId={environmentId}
           tab={tab}
-          apps={apps}
-          canEdit={canRemove}
-          close={() => showApps(false)}
-          choose={(v) => choose({ ...v, fresh: !!options.fresh })}
         />
       ) : null}
       <div
@@ -775,14 +714,7 @@ function Chat({
             .slice(0, limit)
             .reverse()
             .map((run) => (
-              <Exchange
-                catalog={catalog}
-                tabs={tabs}
-                show={show}
-                key={run.runId}
-                run={run}
-                environmentId={environmentId}
-              />
+              <Exchange tabs={tabs} key={run.runId} run={run} environmentId={environmentId} />
             ))}
         </div>
       </div>
@@ -795,36 +727,11 @@ function Chat({
         />
       ) : null}
       <div className="grid shrink-0 gap-2 rounded-3xl bg-card/90 p-3 shadow-sm ring-1 ring-foreground/5 focus-within:ring-foreground/15">
-        {create || attached ? (
-          <div>
-            <Button variant="outline" size="sm" onClick={detach}>
-              <LayoutGrid />
-              <span className="max-w-52 truncate">
-                {attached?.title ?? gt`Request a new mini app`}
-              </span>
-              <X />
-            </Button>
-          </div>
-        ) : options.miniApp ? (
-          <div>
-            <Button variant="outline" size="sm" onClick={() => choose({ fresh: !!options.fresh })}>
-              {l[options.miniApp]} · {options.append ? l.append : l.read}
-              <X />
-            </Button>
-          </div>
-        ) : null}
         <div className="[&_textarea]:max-h-48 [&_textarea]:resize-none [&_textarea]:bg-transparent [&_textarea]:px-1.5 [&_textarea]:text-base [&_textarea]:leading-6">
           <Textarea
-            ref={composer}
             unstyled
             aria-label={gt`Message`}
-            placeholder={
-              create
-                ? gt`Describe the mini app you want`
-                : tab.room
-                  ? gt`Message the group`
-                  : gt`Message`
-            }
+            placeholder={tab.room ? gt`Message the group` : gt`Message`}
             value={value}
             rows={2}
             disabled={!tab.allowed || !canSend || busy}
@@ -839,30 +746,11 @@ function Chat({
         </div>
         {error ? <p role="alert">{error}</p> : null}
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={() => show("")}>
-            <LayoutGrid />
-            {l.mini}
-          </Button>
-          {!ask &&
-          !attached &&
-          !creatingApp &&
-          tab.projectId &&
-          (tab.access.board !== "off" || tab.access.notes !== "off") ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={gt`Project board and notes`}
-              aria-label={gt`Project board and notes`}
-              onClick={() => showApps(!mini)}
-            >
-              <NotebookPen />
-            </Button>
-          ) : null}
           <div
             aria-live="polite"
             className="mr-auto min-w-0 truncate text-xs text-muted-foreground"
           >
-            {blocked ? gt`Select an available agent.` : agentReplyHint(messages, tab, plan, create)}
+            {blocked ? gt`Select an available agent.` : agentReplyHint(messages, tab, plan)}
           </div>
           {current?.status === "paused" ? (
             <Button
@@ -895,12 +783,7 @@ function Exchange({
   run,
   tabs,
   environmentId,
-  catalog,
-  show,
-}: { run: WorkflowRun; environmentId: EnvironmentId } & Pick<
-  ChatProps,
-  "catalog" | "show" | "tabs"
->) {
+}: { run: WorkflowRun; environmentId: EnvironmentId } & Pick<ChatProps, "tabs">) {
   const gt = useGT();
   const m = useMessages();
   const { data, error } = useEnvironmentQuery(
@@ -944,24 +827,14 @@ function Exchange({
                   parseRawHtml={false}
                 />
               ) : (
-                (step.detail ?? (step.status === "running" ? gt`Running` : null))
+                (step.detail ??
+                (step.status === "running"
+                  ? step.external
+                    ? agentAccessLabels(m).waiting
+                    : gt`Running`
+                  : null))
               )}
             </div>
-            {step.webAppId ? (
-              <div>
-                <Button
-                  variant="outline"
-                  disabled={!catalog.some((a) => a.id === step.webAppId)}
-                  onClick={() => {
-                    if (step.webAppId) show(step.webAppId);
-                  }}
-                >
-                  <LayoutGrid />
-                  {catalog.find((a) => a.id === step.webAppId)?.title ?? gt`Mini apps`}{" "}
-                  <ChevronRight />
-                </Button>
-              </div>
-            ) : null}
           </div>
         </article>
       ))}

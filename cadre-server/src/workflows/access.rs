@@ -14,8 +14,10 @@ pub(super) struct Access {
     tools: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) disabled_connectors: Vec<String>,
-    board: Grant,
-    notes: Grant,
+    #[serde(default, skip_serializing, rename = "board")]
+    _legacy_board: Option<Grant>,
+    #[serde(default, skip_serializing, rename = "notes")]
+    _legacy_notes: Option<Grant>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -28,6 +30,9 @@ enum Grant {
 impl Access {
     pub(super) fn chat_tools(&self) -> &[String] {
         self.tools.get("").map_or(&[], Vec::as_slice)
+    }
+    pub(super) fn chat_only(&self) -> bool {
+        !self.all_projects && self.project_ids.is_empty() && self.tools.is_empty()
     }
     pub(super) fn allows(&self, project: &str) -> bool {
         self.all_projects || self.project_ids.iter().any(|p| p == project)
@@ -107,7 +112,7 @@ pub(super) fn bind(
     }
     if d.project_id.is_empty() {
         ensure!(
-            input["projectTask"] != true && input.get("miniApp").is_none(),
+            input["projectTask"] != true,
             "Select a project for project work"
         );
     }
@@ -123,9 +128,6 @@ pub(super) fn bind(
             node.model_selection.clone_from(&step.model_selection);
             node.prompt.clone_from(&step.prompt);
             node.name.clone_from(&step.name);
-        }
-        if room && input.get("miniApp").is_some() {
-            check_grant(&p, input)?;
         }
         profiles.push(json!({"name":agent,"version":v}));
     }
@@ -155,116 +157,4 @@ pub(crate) fn switches(db: &Connection, thread: &Value) -> Result<Value> {
         // Project jobs use the project and provider assignments, never the chat grants.
     }
     Ok(overrides)
-}
-
-pub(super) fn list(db: &Connection) -> Result<Value> {
-    let mut result = json!({});
-    let mut stmt=db.prepare("SELECT project,kind,body,revision FROM cadre_mini_apps JOIN projection_projects ON project_id=project WHERE deleted_at IS NULL AND archived_at IS NULL")?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let (id, kind): (String, String) = (row.get(0)?, row.get(1)?);
-        result[id][kind] = json!({"body":row.get::<_,String>(2)?,"revision":row.get::<_,i64>(3)?});
-    }
-    Ok(result)
-}
-
-pub(super) fn save_app(db: &Connection, input: &Value, revision: i64) -> Result<()> {
-    let id = required(input, "projectId")?;
-    let kind = required(input, "kind")?;
-    let body = input["body"].as_str().context("Missing content")?;
-    ensure!(
-        matches!(kind, "board" | "notes") && body.len() <= 16384,
-        "Invalid mini app or content exceeds 16 KiB"
-    );
-    crate::scheduled::validate_target(db, input)?;
-    let prior: i64 = db.query_row(
-        "SELECT COALESCE((SELECT revision FROM cadre_mini_apps WHERE project=?1 AND kind=?2),0)",
-        params![id, kind],
-        |r| r.get(0),
-    )?;
-    ensure!(
-        input["revision"] == prior,
-        "Content changed. Reopen the mini app."
-    );
-    db.execute(
-        "INSERT OR REPLACE INTO cadre_mini_apps (project,kind,body,revision) VALUES(?1,?2,?3,?4)",
-        params![id, kind, body, revision],
-    )?;
-    Ok(())
-}
-
-fn check_grant(flow: &Flow, input: &Value) -> Result<()> {
-    let kind = &input["miniApp"];
-    let a = flow
-        .access
-        .as_ref()
-        .context("Agent needs mini app access")?;
-    let grant = match kind.as_str() {
-        Some("board") => &a.board,
-        Some("notes") => &a.notes,
-        _ => bail!("Unknown mini app"),
-    };
-    let append = input["append"] == true;
-    ensure!(
-        *grant == Grant::Write || (*grant == Grant::Read && !append),
-        "Mini app access denied"
-    );
-    Ok(())
-}
-
-pub(super) fn attachment(db: &Connection, flow: &Flow, input: &Value) -> Result<Value> {
-    let Some(kind) = input.get("miniApp") else {
-        return Ok(Value::Null);
-    };
-    if flow.steps.len() == 1 {
-        check_grant(flow, input)?;
-    }
-    let append = input["append"] == true;
-    let (body, revision) = db
-        .query_row(
-            "SELECT body,revision FROM cadre_mini_apps WHERE project=?1 AND kind=?2",
-            params![flow.project_id, kind.as_str()],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
-        )
-        .optional()?
-        .unwrap_or_default();
-    ensure!(
-        input["appRevision"] == revision,
-        "Mini app changed. Check the current contents."
-    );
-    Ok(
-        json!({"kind":kind,"body":body,"revision":revision,"append":append,"projectId":flow.project_id}),
-    )
-}
-
-// Save the requested reply and completion together. A restart can't append it twice.
-pub(super) fn append(db: &Connection, s: &mut Value) -> Result<()> {
-    let mut app = s["miniApp"].clone();
-    let (_, v) = profile(
-        db,
-        required(&s["run"], "workflow")?,
-        required(&app, "projectId")?,
-    )?;
-    ensure!(s["run"]["version"] == v, "Agent permissions changed");
-    for agent in s["profiles"].as_array().context("Missing members")? {
-        let (_, current) = profile(db, required(agent, "name")?, required(&app, "projectId")?)?;
-        ensure!(agent["version"] == current, "Agent permissions changed");
-    }
-    let reply = s["run"]["result"].as_str().context("No reply to save")?;
-    let old = app["body"].as_str().unwrap_or("").trim_end();
-    let entry = if app["kind"] == "board" {
-        format!("- [ ] {}", reply.lines().collect::<Vec<_>>().join(" "))
-    } else {
-        reply.to_owned()
-    };
-    app["body"] = json!(if old.is_empty() {
-        entry
-    } else {
-        format!("{old}\n{entry}")
-    });
-    let next = definition::revision(db)? + 1;
-    save_app(db, &app, next)?;
-    db.execute("UPDATE cadre_flow_revision SET version=?1", [next])?;
-    s["miniApp"]["append"] = json!(false);
-    Ok(())
 }

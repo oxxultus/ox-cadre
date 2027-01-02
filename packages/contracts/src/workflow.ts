@@ -86,7 +86,7 @@ export const WorkflowRun = Schema.Struct({
 export type WorkflowRun = typeof WorkflowRun.Type;
 
 export const WorkflowStep = Schema.Struct({
-  webAppId: Schema.optionalKey(Schema.String),
+  external: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   // A sleep's `detail` is when it wakes, as an ISO time. A `queue` step waits for a place in a pool.
   kind: Schema.Literals(["step", "wait", "agent", "ask", "sleep", "queue"]),
@@ -163,8 +163,6 @@ export const WorkflowDefinitionFile = Schema.Struct({
 });
 export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 
-/** The files that define this server's workflows. */
-const AppGrant = Schema.Literals(["off", "read", "write"]);
 export const AgentAccess = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   avatar: Schema.optionalKey(Schema.String),
@@ -172,18 +170,9 @@ export const AgentAccess = Schema.Struct({
   projectIds: Schema.Array(Schema.String),
   tools: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   disabledConnectors: Schema.optionalKey(Schema.Array(Schema.String)),
-  board: AppGrant,
-  notes: AppGrant,
 });
 export type AgentAccess = typeof AgentAccess.Type;
-const AppState = Schema.Struct({ body: Schema.String, revision: Schema.Number });
 export const WorkflowDefinitionFiles = Schema.Struct({
-  miniApps: Schema.optionalKey(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({ board: Schema.optionalKey(AppState), notes: Schema.optionalKey(AppState) }),
-    ),
-  ),
   /** The folder the files are in. */
   directory: Schema.String,
   /** The server was pointed at one file: no file can be added beside it or taken away. */
@@ -195,45 +184,46 @@ export const WorkflowDefinitionFiles = Schema.Struct({
 });
 export type WorkflowDefinitionFiles = typeof WorkflowDefinitionFiles.Type;
 
-export const WebMiniAppSummary = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  author: Schema.String,
-  updatedAt: Schema.String,
+export const AgentMailboxInput = Schema.Struct({
+  name: Schema.String,
   version: Schema.Number,
-  revision: Schema.Number,
-  canRestore: Schema.Boolean,
-  runId: Schema.String,
+  action: Schema.Literals(["status", "issue", "folder", "verify", "revoke"]),
+  generation: Schema.optionalKey(Schema.String),
 });
-export type WebMiniAppSummary = typeof WebMiniAppSummary.Type;
-export const WebMiniApp = Schema.Struct({
-  ...WebMiniAppSummary.fields,
-  html: Schema.String,
-  data: Schema.String,
+export type AgentMailboxInput = typeof AgentMailboxInput.Type;
+export const InboxMessages = Schema.Struct({
+  agent: Schema.String,
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      message: Schema.String,
+      content: Schema.String,
+      group: Schema.Boolean,
+      createdAt: Schema.String,
+    }),
+  ),
 });
-export type WebMiniApp = typeof WebMiniApp.Type;
-export const WebMiniAppLibrary = Schema.Struct({
-  apps: Schema.Array(WebMiniAppSummary),
-  app: Schema.optionalKey(WebMiniApp),
+export type InboxMessages = typeof InboxMessages.Type;
+export const AgentMailbox = Schema.Struct({
+  folderAvailable: Schema.optionalKey(Schema.Boolean),
+  folder: Schema.optionalKey(
+    Schema.Struct({
+      generation: Schema.String,
+      path: Schema.optionalKey(Schema.String),
+      verified: Schema.Boolean,
+    }),
+  ),
+  webUrl: Schema.String,
+  endpoint: Schema.String,
+  enabled: Schema.Boolean,
+  token: Schema.optionalKey(Schema.String),
 });
-export const WebMiniAppChange = Schema.Struct({
-  action: Schema.Literals(["save", "delete", "restore"]),
-  id: Schema.String,
-  revision: Schema.Number,
-  data: Schema.optionalKey(Schema.String),
-});
+export type AgentMailbox = typeof AgentMailbox.Type;
 export const WorkflowDefinitionGetInput = Schema.Struct({});
 /** A file by its name in the folder. Saving a name that is not there yet makes the file. */
 export const WorkflowDefinitionSaveInput = Schema.Struct({
   removeMemberId: Schema.optionalKey(Schema.String),
   expectedVersion: Schema.optionalKey(Schema.Number),
-  miniApp: Schema.optionalKey(
-    Schema.Struct({
-      ...AppState.fields,
-      projectId: Schema.String,
-      kind: Schema.Literals(["board", "notes"]),
-    }),
-  ),
   name: Schema.String,
   source: Schema.String,
 });

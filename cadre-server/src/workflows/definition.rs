@@ -143,15 +143,14 @@ pub(super) fn files(db: &Connection, source: bool) -> Result<Value> {
         return Ok(json!(list));
     }
     Ok(
-        json!({"directory":"Cadre","single":false,"files":list,"miniApps":access::list(db)?,"problems":[],"problem":null,"revision":revision(db)?}),
+        json!({"directory":"Cadre","single":false,"files":list,"problems":[],"problem":null,"revision":revision(db)?}),
     )
 }
 pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec<Value>> {
     let mut interrupted = vec![];
     let name = required(input, "name")?;
     ensure!(
-        conversation::kind(name).is_some()
-            || (!delete && name == "cadre-mini-app" && input.get("miniApp").is_some()),
+        conversation::kind(name).is_some() && input.get("miniApp").is_none(),
         "Only agents and group chats are supported"
     );
     let tx = db.unchecked_transaction()?;
@@ -184,9 +183,6 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec
             version,
             &mut interrupted,
         )?;
-    } else if let Some(app) = input.get("miniApp") {
-        ensure!(!delete && name == "cadre-mini-app", "Invalid mini app");
-        access::save_app(&tx, app, version)?;
     } else if delete {
         ensure!(
             conversation::kind(name) != Some(true),
@@ -197,6 +193,7 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec
             "Agent not found"
         );
         if conversation::kind(name) == Some(false) {
+            mailbox::disconnect(&tx, name)?;
             members::remove_missing(&tx, version, &mut interrupted)?;
         }
     } else {
@@ -204,6 +201,29 @@ pub(super) fn change(db: &Connection, input: &Value, delete: bool) -> Result<Vec
         ensure!(source.len() <= 65536, "Definition exceeds 64 KiB");
         let d: Flow = serde_json::from_str(source)?;
         d.validate()?;
+        if conversation::kind(name) == Some(false) {
+            let external = mailbox::external(&d.steps[0]);
+            ensure!(
+                !external
+                    || (d.project_id.is_empty()
+                        && d.access.as_ref().is_none_or(access::Access::chat_only)),
+                "External agents are chat-only"
+            );
+            let prior: Option<String> = tx
+                .query_row(
+                    "SELECT source FROM cadre_flow_definitions WHERE name=?1",
+                    [name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(prior) = prior {
+                let previous: Flow = serde_json::from_str(&prior)?;
+                ensure!(
+                    previous.steps.first().is_some_and(mailbox::external) == external,
+                    "Create a new agent to change its connection type"
+                );
+            }
+        }
         if let Some(access) = &d.access {
             ensure!(
                 conversation::kind(name) == Some(false),

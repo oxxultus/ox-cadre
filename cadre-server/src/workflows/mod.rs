@@ -8,8 +8,7 @@ pub(crate) mod forward;
 mod history;
 mod members;
 pub(crate) use members::repair_rooms;
-mod web_apps;
-pub(crate) use web_apps::agent_action;
+pub(crate) mod mailbox;
 
 use crate::{App, auth::Permissions, command::required, rpc::ServiceReply};
 use anyhow::{Context, Result, bail, ensure};
@@ -152,12 +151,9 @@ fn permissions(access: Permissions, tag: &str) -> Result<(), Value> {
         {
             Err(denied("orchestration:operate"))
         }
-        "workflows.changeWebApp" if !access.terminal_operate => Err(denied("terminal:operate")),
-        "workflows.webApps" | "workflows.changeWebApp" | "workflows.getDefinition"
-            if !access.file_read =>
-        {
-            Err(denied("filesystem:read"))
-        }
+        "workflows.mailbox" if !access.terminal_operate => Err(denied("terminal:operate")),
+        "workflows.mailbox" if !access.editable => Err(denied("orchestration:operate")),
+        "workflows.getDefinition" if !access.file_read => Err(denied("filesystem:read")),
         _ => Ok(()),
     }
 }
@@ -176,7 +172,7 @@ pub async fn call(
         let grant = crate::extensions::authorize(access);
         let authorized = grant.is_ok();
         if let Err(error) = grant && (
-            tag == "workflows.start" && input["input"]["chatTools"] == true ||
+            tag == "workflows.mailbox" || tag == "workflows.start" && input["input"]["chatTools"] == true ||
             tag == "workflows.resume" && engine::load(
                 &*app.store.connection().map_err(|_|denied("providers:manage"))?,
                 input["runId"].as_str().unwrap_or(""),
@@ -198,21 +194,16 @@ pub async fn call(
         if tag=="workflows.deleteDefinition" && input["name"].as_str().and_then(conversation::kind).is_some() && !access.editable {
             return Err(denied("orchestration:operate"));
         }
-        if tag=="workflows.start" && input["input"].get("miniApp").is_some() {
-            if !access.file_read {return Err(denied("filesystem:read"))}
-            if input["input"]["append"]==true && !access.terminal_operate {return Err(denied("terminal:operate"))}
-        }
-        invoke(&app,&tag,&input, access.file_read && access.terminal_operate, authorized)
+        invoke(&app,&tag,&input, access.terminal_operate && authorized, authorized)
             .map_err(|err|json!({"_tag":"WorkflowRequestError","message":err.to_string()}))
     }).await.map_err(|_|denied("orchestration:operate"))?
 }
 
 fn invoke(
     app: &App,
-
     tag: &str,
     input: &Value,
-    web_access: bool,
+    allow_mailbox: bool,
     automatic_tools: bool,
 ) -> Result<ServiceReply> {
     let mut streams = app.workflows.lock()?;
@@ -282,11 +273,18 @@ fn invoke(
         return Ok((json!({"changed":true,"problems":[]}), None));
     }
     let db = app.store.connection()?;
+    let local = crate::auth::oauth::issuer(app);
+    // Servers started with a public origin do not mount the loopback mailbox routes.
+    let has_mailbox = local.starts_with("http://127.0.0.1:");
     let res = match tag {
-        "workflows.webApps" => web_apps::library(&db, input)?,
-        "workflows.changeWebApp" => {
-            let result = web_apps::change(&db, input)?;
-            streams.publish(&db)?;
+        "workflows.mailbox" => {
+            ensure!(has_mailbox, "Agent inboxes require the local Cadre server");
+            let mut result = mailbox::configure(&db, input, local)?;
+            result["webUrl"] = json!(format!(
+                "{}/guest?inbox=1",
+                app.dev_origin.as_deref().unwrap_or(local)
+            ));
+            streams.wake.notify_one();
             result
         }
         "workflows.getDefinition" => definition::files(&db, true)?,
@@ -300,7 +298,7 @@ fn invoke(
                 name,
                 &input["input"],
                 &format!("manual:{name}:{req}"),
-                web_access,
+                allow_mailbox && has_mailbox,
                 automatic_tools,
             )?;
             streams.changed(&db)?;
@@ -399,10 +397,6 @@ mod tests {
         let mut debate = engine::load(&db, &id)?;
         assert_eq!(debate["roomChat"], true);
         let flow: Flow = serde_json::from_value(debate["definition"].clone())?;
-        assert_eq!(
-            web_apps::chat_author(&debate),
-            Some(flow.steps[2].id.as_str())
-        );
         assert!(engine::rendered(&debate, &flow.steps[0]).contains("opening"));
         assert_eq!(flow.steps.len(), 3);
         assert_eq!(debate["speakers"][2]["name"], a["id"]);
@@ -437,14 +431,6 @@ mod tests {
         let private = a["id"].as_str().unwrap();
         let request = json!({"version":va,"message":"a timer","createWebApp":true});
         assert!(engine::create(&db, private, &request, "no-access").is_err());
-        let app_id = engine::start_manual(&db, private, &request, "create", true, false)?;
-        let mut app_chat = engine::load(&db, &app_id)?;
-        assert_eq!(app_chat["roomChat"], true);
-        let mut prompt = String::new();
-        web_apps::instructions(&db, &app_chat, private, &mut prompt)?;
-        assert!(prompt.contains("Create mini app") && !prompt.contains("Prefer cadre_mini_app"));
-        app_chat["run"]["status"] = json!("cancelled");
-        engine::save(&db, &mut app_chat)?;
         let chat = routed(private, "direct", json!({"version":va,"message":"hello"}))?;
         assert_eq!(chat["roomChat"], true);
         assert_eq!(chat["group"], false);
@@ -460,14 +446,6 @@ mod tests {
             json!({"message":"both","version":v,"rounds":2,"parallel":true}),
         )?;
         let nodes = &parallel["definition"]["steps"];
-        assert_eq!(web_apps::chat_author(&parallel), a["id"].as_str());
-        let mut reviewer = String::new();
-        web_apps::instructions(&db, &parallel, b["id"].as_str().unwrap(), &mut reviewer)?;
-        assert!(!reviewer.contains("```cadre-app"));
-        assert_eq!(
-            web_apps::plain_reply("Review\n```cadre-app\n{}\n```"),
-            "Review"
-        );
         assert_eq!(nodes[1]["after"], json!([]));
         assert_eq!(nodes[2]["after"], json!([a["id"], b["id"]]));
         assert_eq!(nodes[2]["after"], nodes[3]["after"]);
@@ -497,7 +475,6 @@ mod tests {
         assert!(ask(&b["id"], vb + 1).is_err());
         let handoff = ask(&b["id"], vb)?;
         assert_eq!(handoff["roomChat"], true);
-        assert_eq!(web_apps::chat_author(&handoff), Some("requested-agent"));
         assert_eq!(handoff["speakers"][1]["name"], b["id"]);
         assert_eq!(handoff["speakers"][2]["name"], a["id"]);
         assert_eq!(
@@ -538,17 +515,16 @@ mod tests {
         let v3 = share(false, "q", "read")?;
         assert!(send(&room, v, "removed", 1).is_err());
         assert!(send(agent, v3, "wrong-project", 1).is_err());
-        let post = |version: i64, append: bool| {
+        let post = |version: i64| {
             engine::create(
                 &db,
                 agent,
-                &json!({"projectId":"q","miniApp":"board","appRevision":0,"append":append,"version":version,"message":"demo"}),
+                &json!({"projectId":"q","version":version,"message":"demo"}),
                 "app",
             )
         };
-        assert!(post(v3, true).is_err());
         let v4 = share(true, "p", "write")?;
-        let app_id = post(v4, true)?;
+        let app_id = post(v4)?;
         let mut state = engine::load(&db, &app_id)?;
         assert_eq!(state["run"]["tags"], json!(["q"]));
         let thread = json!({"projectId":"q","agentProfile":{"name":agent,"projectId":"q"},"providerInstanceId":"devReplay"});
@@ -556,11 +532,6 @@ mod tests {
         state["run"]["status"] = json!("completed");
         state["run"]["result"] = json!("Verify update");
         engine::save(&db, &mut state)?;
-        engine::save(&db, &mut state)?;
-        assert_eq!(
-            access::list(&db)?["q"]["board"]["body"],
-            "- [ ] Verify update"
-        );
         let other_project = engine::load(&db, &send(agent, v4, "p-again", 1)?)?;
         assert_eq!(other_project["input"], json!([]));
         share(false, "p", "off")?;

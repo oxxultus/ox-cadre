@@ -203,12 +203,7 @@ fn report(s: &mut Value, status: &str, labels: Vec<String>) {
 
 // Resolve the destination before invoking a connector, and pin its identity until dispatch.
 pub(super) fn prepare(db: &Connection, s: &mut Value) -> Result<()> {
-    if s["roomChat"] != true
-        || s["createWebApp"] == true
-        || s["miniApp"].is_object()
-        || s["webAppId"].is_string()
-        || s["askAgent"] == true
-    {
+    if s["roomChat"] != true || s["askAgent"] == true {
         return Ok(());
     }
     let message = s["agentMessage"]

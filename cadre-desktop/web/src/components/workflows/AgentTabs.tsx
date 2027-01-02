@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
-import { Bot, LayoutGrid, Plus, Search, UsersRound } from "lucide-react";
+import { Bot, Plus, Search, UsersRound } from "lucide-react";
 import { matchesAgentTab, moveAgentTab, type AgentTab } from "@t3tools/client-runtime/workflows";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
@@ -88,16 +88,12 @@ export function AgentTabs({
   open,
   reorder,
   canEdit,
-  showLibrary,
-  visible,
 }: {
   tabs: AgentTab[];
   active: string | undefined;
   open: (tab: string) => void;
   reorder: (order: string[]) => void;
   canEdit: boolean;
-  showLibrary: () => void;
-  visible: boolean;
 }) {
   const gt = useGT();
   const [adding, add] = useState(false);
@@ -284,16 +280,6 @@ export function AgentTabs({
           </PopoverPopup>
         </Popover>
       ) : null}
-      <Button
-        variant={visible ? "secondary" : "ghost"}
-        size="icon-sm"
-        aria-label={gt`Mini apps`}
-        title={gt`Mini apps`}
-        aria-pressed={visible}
-        onClick={showLibrary}
-      >
-        <LayoutGrid />
-      </Button>
     </nav>
   );
 }

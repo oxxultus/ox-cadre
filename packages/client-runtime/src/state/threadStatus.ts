@@ -82,6 +82,10 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
   return null;
 }
 
+export function isThreadInputStatus(status: ThreadListStatus | null) {
+  return status === "approval" || status === "input" || status === "action" || status === "request";
+}
+
 export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
   const request = resolveThreadRequest(thread);
   if (request) return request;

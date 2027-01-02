@@ -294,12 +294,6 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly kind: "labels" | "assignee";
     readonly scopes: ReadonlyArray<IssueCandidatesTarget>;
   };
-  WebMiniApp: {
-    readonly environmentId: EnvironmentId;
-    readonly id: string;
-    readonly title: string;
-    readonly composerId?: string;
-  };
   /** Picks a label or author for the PR list by searching the hosts its environments reach. */
   PullRequestFilterSearch: {
     readonly kind: "labels" | "authors";

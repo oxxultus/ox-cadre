@@ -9,6 +9,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import {
   createMobileActivityAtom,
   installMobileActivity,
+  installMobileInputAlerts,
   mobileActivityCard,
   mobileActivityDeliveryAtom,
   mobileActivityTargets,
@@ -18,6 +19,57 @@ import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import type { EnvironmentShellStatus } from "./shell.ts";
 
 describe("mobile agent activity", () => {
+  it("shows outstanding questions once per environment and closes a resolved prompt", () => {
+    const registry = AtomRegistry.make();
+    const enabled = Atom.make(true);
+    const row = (environment: string, request?: string) =>
+      presentThreadShell(EnvironmentId.make(environment), {
+        ...v2ThreadShell,
+        pendingRuntimeRequest: request
+          ? { id: RuntimeRequestId.make(request), kind: "user_input", createdAt: v2Now }
+          : null,
+      });
+    const threads = Atom.make([row("a", "old"), row("b")]);
+    let foreground = false;
+    let refresh = () => {};
+    const events: string[] = [];
+    const stop = installMobileInputAlerts({
+      registry,
+      enabled,
+      threads,
+      resolve: mSource,
+      isActive: () => foreground,
+      onAppState: (fn) => {
+        refresh = fn;
+        return () => {};
+      },
+      show: ({ environmentId, message }) => {
+        events.push([environmentId, message].join(":"));
+        return () => {
+          events.push("closed");
+        };
+      },
+    });
+    try {
+      registry.set(threads, [row("a", "next"), row("b", "new")]);
+      registry.set(threads, [row("a"), row("b", "new")]);
+      expect(events).toEqual([]);
+      foreground = true;
+      refresh();
+      registry.set(threads, [row("a", "new"), row("b", "new")]);
+      expect(events).toEqual(["b:Needs your input"]);
+      registry.set(threads, [row("a", "new"), row("b")]);
+      expect(events).toEqual(["b:Needs your input", "closed", "a:Needs your input"]);
+      registry.set(enabled, false);
+      registry.set(enabled, true);
+      refresh();
+      expect(events).toEqual(["b:Needs your input", "closed", "a:Needs your input", "closed"]);
+    } finally {
+      stop();
+      registry.dispose();
+    }
+  });
+
   it("retargets a single private card across environments and only trusts live rows after reconnect", () => {
     const first = EnvironmentId.make("a");
     const second = EnvironmentId.make("b host");

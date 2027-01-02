@@ -7,7 +7,99 @@ import { enabledEnvironmentIds, type EnvironmentCatalogState } from "./connectio
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { threadFollowsConnection, type EnvironmentThreadShell } from "./models.ts";
 import { THREAD_STATUS_TEXT } from "./threadActivityAnnouncement.ts";
+import { threadKey } from "./entities.ts";
 import { resolveThreadRequest } from "./threadStatus.ts";
+
+export interface MobileInputAlert {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly message: string;
+  readonly action: string;
+}
+
+export function installMobileInputAlerts(input: {
+  readonly registry: AtomRegistry.AtomRegistry;
+  readonly threads: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
+  readonly enabled: Atom.Atom<boolean>;
+  readonly isActive: () => boolean;
+  readonly onAppState: (refresh: () => void) => () => void;
+  readonly resolve: M;
+  readonly show: (alert: MobileInputAlert, dismiss: () => void) => () => void;
+}) {
+  let previous = new Map<string, string | null>();
+  const pending = new Map<string, MobileInputAlert>();
+  let active: { key: string; close: () => void } | undefined;
+  function close() {
+    const current = active;
+    active = undefined;
+    current?.close();
+  }
+  function display() {
+    if (active || !input.isActive()) return;
+    const next = pending.entries().next().value;
+    if (!next) return;
+    const [key, alert] = next;
+    pending.delete(key);
+    const dismiss = () => {
+      if (active?.close !== dispose) return;
+      close();
+      display();
+    };
+    const dispose = () => {
+      clearTimeout(timer);
+      hide();
+    };
+    const hide = input.show(alert, dismiss);
+    // oxlint-disable-next-line effecttsgo/global-timers -- The foreground toast owns this one-shot dismissal until it closes.
+    const timer = setTimeout(dismiss, 10000);
+    active = { key, close: dispose };
+  }
+  function refresh() {
+    const enabled = input.registry.get(input.enabled);
+    const current = new Map<string, string | null>();
+    if (enabled) {
+      for (const thread of input.registry.get(input.threads)) {
+        if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+        const ref = { environmentId: thread.environmentId, threadId: thread.id };
+        const key = threadKey(ref);
+        const request = resolveThreadRequest(thread);
+        const id =
+          request &&
+          request +
+            ":" +
+            (thread.source.pendingRuntimeRequest?.id ?? thread.latestRun?.runId ?? "");
+        current.set(key, id);
+        if (id === previous.get(key)) continue;
+        pending.delete(key);
+        if (request && previous.has(key)) {
+          pending.set(key, {
+            ...ref,
+            title: thread.title,
+            message: input.resolve(
+              request === "approval" ? THREAD_STATUS_TEXT.approval : THREAD_STATUS_TEXT.input,
+            ),
+            action: input.resolve(msg("Open thread")),
+          });
+        }
+      }
+    }
+    for (const key of pending.keys()) if (!current.has(key)) pending.delete(key);
+    if (active && current.get(active.key) !== previous.get(active.key)) close();
+    previous = current;
+    display();
+  }
+  const stopEnabled = input.registry.subscribe(input.enabled, refresh);
+  const stopThreads = input.registry.subscribe(input.threads, refresh, { immediate: true });
+  const stopState = input.onAppState(refresh);
+  return () => {
+    stopState();
+    stopEnabled();
+    stopThreads();
+    pending.clear();
+    close();
+  };
+}
 
 type Phase = "starting" | "running" | "waiting_for_approval" | "waiting_for_input";
 interface ActivityTarget {

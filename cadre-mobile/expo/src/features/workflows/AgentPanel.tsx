@@ -1,5 +1,6 @@
+import { tryCopyTextWithHaptic as copyText } from "../../lib/copyTextWithHaptic";
 import { McpSignInSheet } from "../threads/McpSignInSheet";
-import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   agentReplyHint,
   agentReplyPlan,
@@ -10,10 +11,12 @@ import {
   orderAgentTabs,
   moveAgentTab,
   agentAccessLabels,
+  folderInstructions,
   agentTransferNotice,
   projectAccess,
   saveAgentAccess,
-  saveMiniApp,
+  mailboxModel,
+  isMailbox,
   agentConnectorChoices,
   agentToolPrompts,
   connectorLabels,
@@ -21,12 +24,7 @@ import {
   emptyGoogleClient,
   googlePersonalSetupUrl,
   toggleAgentKey,
-  boardRows,
-  toggleBoardItem,
   type AgentTab,
-  type AppData,
-  type MiniApp,
-  type AgentMessageOptions,
   initialAgentDraft,
   agentTitle,
   groupPick,
@@ -46,7 +44,8 @@ import type {
   EnvironmentId,
   ProjectId,
   WorkflowRun,
-  WebMiniAppSummary,
+  AgentMailbox,
+  AgentMailboxInput,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useContext, useState, type ReactNode } from "react";
@@ -69,8 +68,6 @@ import { IconButton } from "../../components/ui/IconButton";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { AgentAvatar, pickAvatar } from "./AgentAvatar";
-import { MiniAppCard, MiniAppLibrary } from "./MiniAppLibrary";
-import { agentAppsAtom } from "./WebMiniAppScreen";
 
 function Row({ children }: { children: ReactNode }) {
   return (
@@ -210,14 +207,9 @@ function Tabs({
 
   const [draft, set] = useState(() => initialAgentDraft(initial));
   const [id, newId] = useState(randomUUID);
-  const [apps, setApps] = useAtom(agentAppsAtom(id));
-  const { options, library } = apps;
-  const libraryQuery = useAtomValue(serverEnvironment.webApps({ environmentId, input: {} }));
-  const webApps = AsyncResult.getOrElse(libraryQuery, () => null)?.apps ?? [];
-  const canChange = useAtomValue(serverEnvironment.changeWebApp.permissionAtom(environmentId));
+  const options = draft.options ?? {};
   const [removal, setRemoval] = useState<{ id: string; version: number }>();
   const [mode, setMode] = useState<"chat" | "settings" | "sort" | "advanced" | "leader">("chat");
-  const [attachedProject, bindProject] = useState<string>();
   const [working, selectProject] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -271,34 +263,17 @@ function Tabs({
     orders?.[key] ?? orders?.[JSON.stringify([environmentId, projectId])] ?? [],
   );
   if (draft.tabId === "" && sorted[0]) set({ ...draft, tabId: sorted[0].id });
-  const composerId = canChange && canSend && active?.allowed && !current && !busy ? id : undefined;
-  const selectedApp = webApps.find((app) => app.id === options.webAppId);
-  const requestApp =
-    !!apps.request && !options.webAppId && !options.miniApp && !plan?.options.projectTask;
-  const hint = active && plan ? agentReplyHint(m, active, plan, requestApp) : null;
-  const invalidApp =
-    (requestApp && !canChange) ||
-    (!!options.webAppId && (!selectedApp || !canChange)) ||
-    (!!options.miniApp &&
-      (attachedProject !== active?.projectId ||
-        !active?.allowed ||
-        active.access[options.miniApp] === "off" ||
-        (options.append && (!canEdit || active.access[options.miniApp] !== "write"))));
-  const forwarding = !!plan?.options.askAgentId && !!options.miniApp;
-  const blocked = !!plan?.error || forwarding || !!invalidApp;
-  const choose = (options: AgentMessageOptions) => {
-    if (library && options.miniApp) bindProject(active?.projectId);
-    setApps({ library: false, options });
-  };
-  const toggleFresh = () => setApps({ ...apps, options: { ...options, fresh: !options.fresh } });
+  const hint = active && plan ? agentReplyHint(m, active, plan) : null;
+  const blocked = !!plan?.error;
+  const toggleFresh = () => update({ options: { fresh: !options.fresh } });
+  const l = agentAccessLabels(m);
   const model = draft.model ?? catalog.selected;
   const modelLabel = model
-    ? agentModelLabel({ modelSelection: model }, config?.providers ?? [])
+    ? agentModelLabel({ modelSelection: model }, config?.providers ?? [], l.external)
     : m(msg("Choose model"));
   const models = (
     <ModelPicker catalog={catalog} label={modelLabel} picking={draft.picking} update={update} />
   );
-  const l = agentAccessLabels(m);
   const act = async (action: Parameters<typeof runAgentPanelAction>[3]) => {
     if (busy || (action === "send" && (blocked || !canSend || !active?.allowed || current))) return;
     setBusy(true);
@@ -309,10 +284,7 @@ function Tabs({
       environmentId,
       action,
       panel,
-      {
-        ...draft,
-        options: action === "send" && requestApp ? { ...options, createWebApp: true } : options,
-      },
+      draft,
       id,
       m,
     );
@@ -321,7 +293,7 @@ function Tabs({
     else if (typeof action === "object") setMode("chat");
     if (result.show !== undefined) show(result.show);
     if (result.sent) {
-      update({ text: "" });
+      update({ text: "", options: {} });
       newId(randomUUID());
     }
   };
@@ -384,20 +356,12 @@ function Tabs({
   const sorting = mode === "sort" && !!active && sorted.length > 1;
   const confirming = !!active && canDelete && !current && draft.confirm;
   const leading = mode === "leader" && canManageGroup;
-  const normal = !editing && !library && !confirming && !sorting && !leading;
+  const normal = !editing && !confirming && !sorting && !leading;
   return (
     <>
       {normal ? (
         <View className="flex-row items-center justify-between">
           <View className="flex-1" />
-          <Button
-            tone="text"
-            size="compact"
-            icon="square.grid.2x2"
-            label={l.mini}
-            disabled={busy}
-            onPress={() => setApps({ ...apps, library: true })}
-          />
           {!busy && actions.length ? <Actions items={actions} /> : null}
         </View>
       ) : null}
@@ -412,28 +376,12 @@ function Tabs({
           done={() => setMode("chat")}
         />
       ) : null}
-      {library ? (
-        <>
-          <Button
-            label={m(msg("Back"))}
-            tone="text"
-            icon="chevron.left"
-            onPress={() => setApps({ ...apps, library: false })}
-          />
-          <MiniAppLibrary environmentId={environmentId} composerId={composerId} />
-        </>
-      ) : null}
-      {active && (library || editing) ? (
+      {active && editing ? (
         <AccessPanel
           key={JSON.stringify([active.id, active.version, active.projectId])}
           tab={active}
           environmentId={environmentId}
           projects={projects}
-          apps={source.miniApps?.[active.projectId] ?? {}}
-          canEdit={!!canEdit}
-          options={options}
-          libraryOpen={library}
-          choose={choose}
           modelPicker={models}
           model={model}
           tabs={tabs}
@@ -531,24 +479,23 @@ function Tabs({
             model={
               active.room
                 ? groupMemberLabel(active, l.leader)
-                : agentTitle(active, config?.providers ?? [])
+                : agentTitle(active, config?.providers ?? [], l.external)
             }
           />
+          {!active.room && isMailbox(active.members[0]?.modelSelection) ? (
+            <MobileInbox
+              key={JSON.stringify([environmentId, active.id, active.version])}
+              tab={active}
+              environmentId={environmentId}
+            />
+          ) : null}
           {options.fresh && !current ? (
             <Button label={l.resume} tone="text" onPress={toggleFresh} />
           ) : (
             turns
               .slice(0, 6)
               .reverse()
-              .map((run) => (
-                <Reply
-                  key={run.runId}
-                  environmentId={environmentId}
-                  run={run}
-                  apps={webApps}
-                  composerId={composerId}
-                />
-              ))
+              .map((run) => <Reply key={run.runId} environmentId={environmentId} run={run} />)
           )}
           {!active.allowed ? (
             <Label>
@@ -616,36 +563,17 @@ function Tabs({
             ) : null
           ) : canSend && active.allowed ? (
             <>
-              {requestApp || options.webAppId || options.miniApp ? (
-                <Button
-                  label={
-                    (requestApp
-                      ? m(msg("Request a new mini app"))
-                      : options.miniApp
-                        ? l[options.miniApp] + " · " + (options.append ? l.append : l.read)
-                        : (selectedApp?.title ?? m(msg("This app cannot be shown.")))) + " ×"
-                  }
-                  icon="square.grid.2x2"
-                  onPress={() => choose({ fresh: !!options.fresh })}
-                />
-              ) : null}
               {plan?.error ? (
                 <Label>{m(msg("That agent is unavailable or lacks project access."))}</Label>
-              ) : forwarding ? (
-                <Label>{m(msg("Remove the board or notes before asking another agent."))}</Label>
-              ) : invalidApp ? (
-                <Label>{m(msg("This app cannot be shown."))}</Label>
               ) : hint ? (
                 <Label>{hint}</Label>
               ) : null}
               <ChatComposer
                 key={id}
-                focus={requestApp || !!options.webAppId || !!options.miniApp}
+                focus={false}
                 text={draft.text}
                 change={(text) => update({ text })}
-                placeholder={
-                  requestApp ? m(msg("Describe the mini app you want")) : m(msg("Message"))
-                }
+                placeholder={m(msg("Message"))}
                 disabled={busy || blocked || !draft.text.trim()}
                 send={() => void act("send")}
               />
@@ -700,7 +628,21 @@ function Tabs({
               </>
             ) : (
               <>
-                {mode !== "advanced" ? (
+                <Row>
+                  <Button
+                    tone={isMailbox(model) ? "secondary" : "primary"}
+                    label={m(msg("Model"))}
+                    onPress={() => update({ model: null, picking: false })}
+                  />
+                  <Button
+                    tone={isMailbox(model) ? "primary" : "secondary"}
+                    label={l.external}
+                    onPress={() => update({ model: mailboxModel, picking: false })}
+                  />
+                </Row>
+                {isMailbox(model) ? (
+                  <Label>{l.inboxHelp}</Label>
+                ) : mode !== "advanced" ? (
                   <Label>{catalog.selected ? modelLabel : m(msg("No models available"))}</Label>
                 ) : null}
                 <Button
@@ -714,7 +656,7 @@ function Tabs({
                 />
                 {mode === "advanced" ? (
                   <>
-                    {models}
+                    {!isMailbox(model) ? models : null}
                     <Profile access={selection} change={(access) => update({ access })} />
                     <Field
                       text={draft.role}
@@ -782,17 +724,7 @@ function ChatComposer({
   );
 }
 
-function Reply({
-  environmentId,
-  run,
-  apps,
-  composerId,
-}: {
-  environmentId: EnvironmentId;
-  run: WorkflowRun;
-  apps: readonly WebMiniAppSummary[];
-  composerId?: string;
-}) {
+function Reply({ environmentId, run }: { environmentId: EnvironmentId; run: WorkflowRun }) {
   const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const result = useAtomValue(
@@ -818,24 +750,15 @@ function Reply({
             {message ? (
               <SelectableMarkdownText markdown={message} textStyle={styles.nativeTextStyle} />
             ) : (
-              <Label>…</Label>
+              <Label>
+                {step.external && step.status === "running"
+                  ? agentAccessLabels(m).waiting
+                  : (step.detail ?? "…")}
+              </Label>
             )}
           </View>
         );
       })}
-      {apps
-        .filter(
-          (app) =>
-            app.runId === run.runId || detail?.steps.some((step) => step.webAppId === app.id),
-        )
-        .map((app) => (
-          <MiniAppCard
-            key={JSON.stringify([app.id, app.revision])}
-            app={app}
-            environmentId={environmentId}
-            composerId={composerId}
-          />
-        ))}
       {run.agentTransfer ? <Label>{agentTransferNotice(m, run.agentTransfer)}</Label> : null}
       {run.detail && run.status === "completed" ? <Label>{run.detail}</Label> : null}
       {run.status === "paused" || run.status === "cancelled" ? (
@@ -856,15 +779,10 @@ type EditProps = {
   selectProject: (id: string) => void;
   environmentId: EnvironmentId;
   tab: AgentTab;
-  apps: AppData;
-  canEdit: boolean;
-  options: AgentMessageOptions;
-  libraryOpen: boolean;
   modelPicker: ReactNode;
   model: AgentDraftState["model"];
   close: () => void;
   tabs: readonly AgentTab[];
-  choose: (options: AgentMessageOptions) => void;
   projects: readonly Project[];
 };
 function AccessPanel({
@@ -875,12 +793,7 @@ function AccessPanel({
   selectProject,
   environmentId,
   tab,
-  apps,
-  canEdit,
   projects,
-  options,
-  choose,
-  libraryOpen,
   modelPicker,
   model,
   close,
@@ -894,11 +807,10 @@ function AccessPanel({
   const [title, rename] = useState(tab.title);
   const [role, assign] = useState(tab.members[0]?.prompt ?? "");
   const duplicate = agentNameTaken(tabs, title, tab.id);
-  const [view, open] = useState<"apps" | "tools" | null>(null);
+  const [view, open] = useState<"tools" | null>(null);
   const [library, loaded] = useState<ExtensionReply>();
   const [err, fail] = useState(""),
     [busy, pending] = useState(false);
-  const [doc, edit] = useState({ kind: "board" as MiniApp, body: "", revision: 0 });
   const allowed = useAtomValue(serverEnvironment.extensions.permissionAtom(environmentId));
   const load = async (input: ExtensionRequest = { action: "listChatTools" }) => {
     if (busy || !allowed) return;
@@ -915,9 +827,7 @@ function AccessPanel({
       return true;
     } else fail(atomCommandFailureMessage(result, m));
   };
-  const submit = async (
-    input: ReturnType<typeof saveAgentAccess> | ReturnType<typeof saveMiniApp>,
-  ) => {
+  const submit = async (input: ReturnType<typeof saveAgentAccess>) => {
     pending(true);
     const result = await runAtomCommand(registry, serverEnvironment.saveWorkflowDefinition, {
       environmentId,
@@ -927,213 +837,127 @@ function AccessPanel({
     if (result._tag !== "Success") fail(atomCommandFailureMessage(result, m));
     else if (!result.value.changed) fail(result.value.problems.map((p) => p.message).join("\n"));
     else {
-      if (!libraryOpen) close();
+      close();
       open(null);
       fail("");
     }
   };
   const rows = agentConnectorChoices(access, library);
-  const attach = (append: boolean) => {
-    choose({ fresh: !!options.fresh, miniApp: doc.kind, append, appRevision: doc.revision });
-    open(null);
-  };
-  if (!libraryOpen)
-    return (
-      <Stack>
-        <Label>{l.settings}</Label>
-        <Field text={title} placeholder={m(msg("Name"))} change={rename} multiline={false} />
-        {duplicate ? <Label>{m(msg("Name already in use"))}</Label> : null}
-        <Profile access={access} change={set} />
-        <Field text={role} placeholder={m(msg("Role and instructions"))} change={assign} />
-        {modelPicker}
-        <Label>{l.projects}</Label>
-        <Row>
-          <Button
-            tone={access.allProjects ? "primary" : "secondary"}
-            label={l.all}
-            onPress={() => set({ ...access, allProjects: true })}
-          />
-          <Button
-            tone={!access.allProjects ? "primary" : "secondary"}
-            label={l.some}
-            onPress={() => set({ ...access, allProjects: false })}
-          />
-        </Row>
-        {access.allProjects ? (
-          <Label>{l.scope}</Label>
-        ) : (
+  return (
+    <Stack>
+      <Label>{l.settings}</Label>
+      <Field text={title} placeholder={m(msg("Name"))} change={rename} multiline={false} />
+      {duplicate ? <Label>{m(msg("Name already in use"))}</Label> : null}
+      <Profile access={access} change={set} />
+      <Field text={role} placeholder={m(msg("Role and instructions"))} change={assign} />
+      {isMailbox(tab.members[0]?.modelSelection) ? (
+        <Label>{l.inboxHelp}</Label>
+      ) : (
+        <>
+          {modelPicker}
+          <Label>{l.projects}</Label>
           <Row>
-            {projects.map((p) => (
-              <Button
-                key={p.id}
-                label={p.title}
-                tone={access.projectIds.includes(p.id) ? "primary" : "secondary"}
-                onPress={() =>
-                  set({ ...access, projectIds: toggleAgentKey(access.projectIds, p.id) })
-                }
-              />
-            ))}
+            <Button
+              tone={access.allProjects ? "primary" : "secondary"}
+              label={l.all}
+              onPress={() => set({ ...access, allProjects: true })}
+            />
+            <Button
+              tone={!access.allProjects ? "primary" : "secondary"}
+              label={l.some}
+              onPress={() => set({ ...access, allProjects: false })}
+            />
           </Row>
-        )}
-        {available.length > 1 ? (
-          <>
-            <Label>{m(msg("Working project"))}</Label>
+          {access.allProjects ? (
+            <Label>{l.scope}</Label>
+          ) : (
             <Row>
-              {available.map((p) => (
+              {projects.map((p) => (
                 <Button
                   key={p.id}
                   label={p.title}
-                  tone={p.id === projectId ? "primary" : "secondary"}
-                  onPress={() => selectProject(p.id)}
+                  tone={access.projectIds.includes(p.id) ? "primary" : "secondary"}
+                  onPress={() =>
+                    set({ ...access, projectIds: toggleAgentKey(access.projectIds, p.id) })
+                  }
                 />
               ))}
             </Row>
-          </>
-        ) : null}
-        <Label>{l.mini}</Label>
-        {(["board", "notes"] as const).map((k) => (
-          <Stack key={k}>
-            <Label>{l[k]}</Label>
-            <Row>
-              {(["off", "read", "write"] as const).map((v) => (
+          )}
+          {available.length > 1 ? (
+            <>
+              <Label>{m(msg("Working project"))}</Label>
+              <Row>
+                {available.map((p) => (
+                  <Button
+                    key={p.id}
+                    label={p.title}
+                    tone={p.id === projectId ? "primary" : "secondary"}
+                    onPress={() => selectProject(p.id)}
+                  />
+                ))}
+              </Row>
+            </>
+          ) : null}
+          <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load()} />
+          {view === "tools" && library && allowed ? (
+            <>
+              <Label>{l.automaticHint}</Label>
+              {access.disabledConnectors?.length ? (
                 <Button
-                  key={v}
-                  label={l[v]}
-                  tone={v === access[k] ? "primary" : "secondary"}
-                  onPress={() => set({ ...access, [k]: v })}
+                  label={l.resetTools}
+                  onPress={() => set({ ...access, disabledConnectors: [] })}
+                />
+              ) : null}
+              {rows.map((c) => (
+                <Button
+                  key={c.id}
+                  tone={c.included ? "primary" : "secondary"}
+                  label={(c.included ? "✓ " : "") + c.title}
+                  onPress={() => set(c.toggle())}
                 />
               ))}
-            </Row>
-          </Stack>
-        ))}
-        <Button label={l.tools} disabled={busy || !allowed} onPress={() => void load()} />
-        {view === "tools" && library && allowed ? (
-          <>
-            <Label>{l.automaticHint}</Label>
-            {access.disabledConnectors?.length ? (
-              <Button
-                label={l.resetTools}
-                onPress={() => set({ ...access, disabledConnectors: [] })}
-              />
-            ) : null}
-            {rows.map((c) => (
-              <Button
-                key={c.id}
-                tone={c.included ? "primary" : "secondary"}
-                label={(c.included ? "✓ " : "") + c.title}
-                onPress={() => set(c.toggle())}
-              />
-            ))}
-            {!rows.length ? <Label>{l.toolEmpty}</Label> : null}
-            <Label>{l.manageTools}</Label>
-            {(library.connectors ?? []).map((c) => (
-              <MobileConnector
-                key={environmentId + c.digest + String(c.enabled)}
-                service={c}
-                busy={busy}
-                environmentId={environmentId}
-                load={load}
-              />
-            ))}
-          </>
-        ) : null}
-        {err ? <Label>{err}</Label> : null}
-        <Button
-          label={m(msg("Save"))}
-          disabled={
-            busy ||
-            !model ||
-            duplicate ||
-            !title.trim() ||
-            Array.from(access.description ?? "").length > 500
-          }
-          onPress={() =>
-            model &&
-            void submit(
-              saveAgentAccess(
-                selectedTab,
-                {
-                  ...access,
-                  projectIds: access.projectIds.filter((id) => projects.some((p) => p.id === id)),
-                },
-                { title, role, model },
-              ),
-            )
-          }
-        />
-        <Button label={m(msg("Cancel"))} disabled={busy} onPress={close} />
-      </Stack>
-    );
-  if (!tab.allowed) return null;
-  if (view === "apps" && tab.access[doc.kind] !== "off")
-    return (
-      <Stack>
-        <Label>{l[doc.kind] + " · " + l[tab.access[doc.kind]]}</Label>
-        {doc.kind === "board"
-          ? boardRows(doc.body).map((r) => (
-              <Button
-                key={r.index}
-                disabled={!canEdit}
-                tone={r.checked ? "primary" : "secondary"}
-                label={r.title}
-                onPress={() => edit({ ...doc, body: toggleBoardItem(doc.body, r.index) })}
-              />
-            ))
-          : null}
-        {canEdit ? (
-          <Field
-            text={doc.body}
-            change={(body) => edit({ ...doc, body })}
-            placeholder={l[doc.kind]}
-          />
-        ) : (
-          <Label>{doc.body}</Label>
-        )}
-        {doc.body !== (apps[doc.kind]?.body ?? "") ? (
-          <Button
-            label={m(msg("Save"))}
-            disabled={busy || !canEdit}
-            onPress={() =>
-              void submit(saveMiniApp(tab.projectId, doc.kind, doc.body, doc.revision))
-            }
-          />
-        ) : (
-          <>
-            <Button label={l.attach} onPress={() => attach(false)} />
-            {canEdit && tab.access[doc.kind] === "write" ? (
-              <Button label={l.append} onPress={() => attach(true)} />
-            ) : null}
-          </>
-        )}
-        {err ? <Label>{err}</Label> : null}
-        <Button
-          label={m(msg("Close"))}
-          onPress={() => {
-            open(null);
-            fail("");
-          }}
-        />
-      </Stack>
-    );
-  if (tab.access.board === "off" && tab.access.notes === "off") return null;
-  return (
-    <>
-      <Label>{m(msg("Project mini apps"))}</Label>
-      <Row>
-        {(["board", "notes"] as const)
-          .filter((k) => tab.access[k] !== "off")
-          .map((k) => (
-            <Button
-              key={k}
-              label={l[k]}
-              onPress={() => {
-                edit({ kind: k, body: apps[k]?.body ?? "", revision: apps[k]?.revision ?? 0 });
-                open("apps");
-              }}
-            />
-          ))}
-      </Row>
-    </>
+              {!rows.length ? <Label>{l.toolEmpty}</Label> : null}
+              <Label>{l.manageTools}</Label>
+              {(library.connectors ?? []).map((c) => (
+                <MobileConnector
+                  key={environmentId + c.digest + String(c.enabled)}
+                  service={c}
+                  busy={busy}
+                  environmentId={environmentId}
+                  load={load}
+                />
+              ))}
+            </>
+          ) : null}
+        </>
+      )}
+      {err ? <Label>{err}</Label> : null}
+      <Button
+        label={m(msg("Save"))}
+        disabled={
+          busy ||
+          !model ||
+          duplicate ||
+          !title.trim() ||
+          Array.from(access.description ?? "").length > 500
+        }
+        onPress={() =>
+          model &&
+          void submit(
+            saveAgentAccess(
+              selectedTab,
+              {
+                ...access,
+                projectIds: access.projectIds.filter((id) => projects.some((p) => p.id === id)),
+              },
+              { title, role, model },
+            ),
+          )
+        }
+      />
+      <Button label={m(msg("Cancel"))} disabled={busy} onPress={close} />
+    </Stack>
   );
 }
 
@@ -1545,6 +1369,154 @@ function MobileConnector({
           <Button label={action} disabled={busy} onPress={() => show(true)} />
         </Row>
       )}
+    </Stack>
+  );
+}
+
+function MobileInbox({ tab, environmentId }: { tab: AgentTab; environmentId: EnvironmentId }) {
+  const m = useMessages(),
+    l = agentAccessLabels(m);
+  const [result, setResult] = useState<AgentMailbox>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const registry = useContext(RegistryContext);
+  const allowed = useAtomValue(serverEnvironment.agentMailbox.permissionAtom(environmentId));
+  const folder = result?.folder;
+  const [checked, setChecked] = useState(false);
+  if (!allowed) return null;
+  const submit = async (action: AgentMailboxInput["action"]) => {
+    if (busy) return;
+    setBusy(true);
+    setChecked(false);
+    setError("");
+    setConfirm(false);
+    const response = await runAtomCommand(registry, serverEnvironment.agentMailbox, {
+      environmentId,
+      input: {
+        action,
+        name: tab.id,
+        version: tab.version,
+        ...(folder ? { generation: folder.generation } : {}),
+      },
+    });
+    setBusy(false);
+    if (response._tag === "Success") {
+      setResult(response.value);
+      setChecked(action === "verify");
+    } else setError(atomCommandFailureMessage(response, m));
+  };
+  return (
+    <Stack>
+      {result ? (
+        <>
+          {folder ? (
+            folder.path ? (
+              <>
+                <Label>{folder.verified ? l.folderResume : l.folderGuide}</Label>
+                <Label>{folder.path}</Label>
+                <Row>
+                  <Button
+                    tone="secondary"
+                    label={m(msg("Copy path"))}
+                    onPress={() => void copyText(folder.path ?? "")}
+                  />
+                  <Button
+                    tone="secondary"
+                    label={l.folderCopy}
+                    onPress={() => void copyText(folderInstructions(folder))}
+                  />
+                  {!folder.verified ? (
+                    <Button
+                      disabled={busy}
+                      label={l.folderVerify}
+                      onPress={() => void submit("verify")}
+                    />
+                  ) : null}
+                </Row>
+                {folder.verified ? (
+                  <Label>{l.folderVerified}</Label>
+                ) : checked ? (
+                  <Label>{l.folderWaiting}</Label>
+                ) : null}
+              </>
+            ) : (
+              <Label>{l.folderMissing}</Label>
+            )
+          ) : !result.enabled && result.folderAvailable ? (
+            <>
+              <Label>{l.folderHelp}</Label>
+              <Button
+                disabled={busy}
+                label={l.folderCreate}
+                onPress={() => void submit("folder")}
+              />
+            </>
+          ) : (
+            <>
+              <Label>{l.inboxHelp}</Label>
+              <Label>{result.webUrl}</Label>
+              <Row>
+                <Button
+                  tone="secondary"
+                  label={l.browser}
+                  onPress={() => void copyText(result.webUrl)}
+                />
+                <Button
+                  tone="secondary"
+                  label="MCP"
+                  onPress={() => void copyText(result.endpoint + "/mcp")}
+                />
+                <Button
+                  tone="secondary"
+                  label="REST"
+                  onPress={() => void copyText(result.endpoint + "/messages")}
+                />
+              </Row>
+              {result.token ? (
+                <>
+                  <Label>{l.keyOnce}</Label>
+                  <Button
+                    tone="primary"
+                    label={m(msg("Copy"))}
+                    onPress={() => void copyText(result.token ?? "")}
+                  />
+                </>
+              ) : null}
+            </>
+          )}
+          {confirm ? <Label>{l.revokeConfirm}</Label> : null}
+          <Row>
+            <Button
+              disabled={busy}
+              label={folder ? l.folderDisconnect : result.enabled ? l.revoke : l.issue}
+              onPress={() =>
+                result.enabled && !confirm
+                  ? setConfirm(true)
+                  : void submit(result.enabled ? "revoke" : "issue")
+              }
+            />
+            <Button
+              disabled={busy}
+              label={m(msg("Close"))}
+              tone="text"
+              onPress={() => {
+                setResult(undefined);
+                setConfirm(false);
+                setError("");
+              }}
+            />
+          </Row>
+        </>
+      ) : (
+        <Button
+          disabled={busy}
+          label={l.inbox}
+          tone="secondary"
+          onPress={() => void submit("status")}
+        />
+      )}
+      {error ? <Label>{error}</Label> : null}
     </Stack>
   );
 }

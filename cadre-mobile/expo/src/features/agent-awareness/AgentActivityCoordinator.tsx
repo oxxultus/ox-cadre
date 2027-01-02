@@ -1,12 +1,16 @@
 import {
   createMobileActivityAtom,
   installMobileActivity,
+  installMobileInputAlerts,
+  type MobileInputAlert,
   MOBILE_ACTIVITY_LIFETIME,
 } from "@t3tools/client-runtime/state/mobile-agent-activity";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
-import { useEffect } from "react";
-import { Platform } from "react-native";
+import { useEffect, useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Toast } from "../../components/ui/Toast";
+import { Platform, View } from "react-native";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { isAppActive, subscribeAppState } from "../../lib/appState";
@@ -25,6 +29,67 @@ import {
 import { syncAndroidAgentActivity } from "./androidNotifications";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { registerLocalAgentActivity } from "./remoteRegistration";
+
+const inputAlerts = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return (
+    AsyncResult.isSuccess(preferences) && preferences.value.inAppInputNotificationsEnabled !== false
+  );
+});
+
+export function ThreadInputAlerts({ navigate }: { readonly navigate: (path: string) => void }) {
+  const m = useMessages();
+  const insets = useSafeAreaInsets();
+  const [notice, setNotice] = useState<(MobileInputAlert & { dismiss: () => void }) | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe new thread requests even when native push is off.
+  useEffect(
+    () =>
+      installMobileInputAlerts({
+        registry: appAtomRegistry,
+        enabled: inputAlerts,
+        threads: environmentThreadShells.navigationThreadShellsAtom,
+        isActive: isAppActive,
+        onAppState: subscribeAppState,
+        resolve: m,
+        show: (alert, dismiss) => {
+          setNotice({ ...alert, dismiss });
+          return () => setNotice(null);
+        },
+      }),
+    [m],
+  );
+  if (!notice) return null;
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        top: insets.top + 8,
+        left: insets.left + 12,
+        right: insets.right + 12,
+      }}
+    >
+      <Toast
+        message={notice.message}
+        description={notice.title}
+        tone="warning"
+        onDismiss={notice.dismiss}
+        action={{
+          label: notice.action,
+          onPress: () => {
+            notice.dismiss();
+            navigate(
+              "/threads/" +
+                encodeURIComponent(notice.environmentId) +
+                "/" +
+                encodeURIComponent(notice.threadId),
+            );
+          },
+        }}
+      />
+    </View>
+  );
+}
 
 const activity = createMobileActivityAtom({
   enabled: Atom.make((get) => {

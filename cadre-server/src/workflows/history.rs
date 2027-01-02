@@ -11,7 +11,14 @@ fn rows(db: &Connection, sql: &str, args: &[&dyn rusqlite::ToSql]) -> Result<Vec
 }
 
 pub(super) fn get(db: &Connection, id: &str) -> Result<Value> {
-    let s = engine::load(db, id)?;
+    let mut s = engine::load(db, id)?;
+    if let Some(steps) = s["steps"].as_array_mut() {
+        for step in steps.iter_mut().filter_map(Value::as_object_mut) {
+            if step.remove("mailbox").is_some() {
+                step.insert("external".into(), json!(true));
+            }
+        }
+    }
     Ok(
         json!({"run":s["run"],"questions":s["questions"],"steps":s["steps"],"references":s["references"],"children":[],"agentMessage":s["agentMessage"]}),
     )

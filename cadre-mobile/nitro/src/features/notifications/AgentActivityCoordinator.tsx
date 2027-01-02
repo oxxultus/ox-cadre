@@ -1,6 +1,7 @@
 import {
   createMobileActivityAtom,
   installMobileActivity,
+  installMobileInputAlerts,
   MOBILE_ACTIVITY_LIFETIME,
 } from "@t3tools/client-runtime/state/mobile-agent-activity";
 import { Atom } from "effect/reactivity";
@@ -21,6 +22,12 @@ import { environmentThreadShells } from "../../state/threads.ts";
 import { agentActivityText } from "../../widgets/agentActivityWidget.ts";
 import { appUrlScheme, registerLocalAgentActivity } from "./pushRegistration.ts";
 
+import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { showToast } from "../../ui/uikit.ts";
+
+const inputAlerts = Atom.make(
+  (get) => get(preferencesLoadedAtom) && get(preferencesAtom).inAppInputNotificationsEnabled,
+);
 const activity = createMobileActivityAtom({
   enabled: Atom.make((get) =>
     get(preferencesLoadedAtom) ? get(preferencesAtom).liveActivitiesEnabled : undefined,
@@ -33,6 +40,28 @@ const activity = createMobileActivityAtom({
 
 export function AgentActivityCoordinator() {
   const m = useMessages();
+  useEffect(
+    () =>
+      installMobileInputAlerts({
+        registry: appAtomRegistry,
+        enabled: inputAlerts,
+        threads: environmentThreadShells.navigationThreadShellsAtom,
+        isActive: () => currentAppState() === "active",
+        onAppState: onAppStateChange,
+        resolve: m,
+        show: ({ environmentId, threadId, message, title, action }, dismiss) =>
+          showToast({
+            message: [message, title].join(" · "),
+            actionTitle: action,
+            onAction: () => {
+              dismiss();
+              openAppLink({ kind: "thread", environmentId, threadId });
+            },
+            onDismiss: dismiss,
+          }),
+      }),
+    [m],
+  );
   useEffect(() => {
     const isActive = () => currentAppState() === "active";
     return installMobileActivity({

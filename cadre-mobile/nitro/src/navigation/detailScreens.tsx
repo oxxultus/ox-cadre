@@ -53,7 +53,6 @@ import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
 import { ThreadWorkspaceSheet } from "../features/thread/ThreadWorkspaceSheet.tsx";
-import { WebMiniAppScreen } from "../features/workflows/WebMiniAppScreen.tsx";
 import type { MessageResolver } from "../i18n/messages.ts";
 import type { DetailRoutes } from "../routes.ts";
 import { sideSafe } from "../ui/sideSafe.tsx";
@@ -270,11 +269,6 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadBackgroundWork"
         component={ThreadBackgroundWorkScreen}
         options={{ title: m(msg("Background work")) }}
-      />
-      <DetailStack.Screen
-        name="WebMiniApp"
-        component={WebMiniAppScreen}
-        options={({ route }) => ({ title: route.params.title })}
       />
       <DetailStack.Screen
         name="ThreadPullRequests"

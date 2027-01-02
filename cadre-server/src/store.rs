@@ -264,15 +264,13 @@ impl Store {
               SELECT rowid AS sequence,* FROM cadre_flow_runs
               WHERE (name GLOB 'cadre-agent-*' OR name GLOB 'cadre-room-*')
               AND json_type(state,'$.agentMessage')='text';
-            CREATE TABLE IF NOT EXISTS cadre_web_apps (
-                id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, updated_at TEXT NOT NULL,
-                workflow_run TEXT NOT NULL, revision INTEGER NOT NULL, version INTEGER NOT NULL,
-                html TEXT NOT NULL, data TEXT NOT NULL, previous_html TEXT, previous_title TEXT
+            CREATE TABLE IF NOT EXISTS cadre_agent_mailboxes (
+                agent TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, generation TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS cadre_web_app_writes (
-                thread_id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES cadre_web_apps(id) ON DELETE CASCADE
+            CREATE TABLE IF NOT EXISTS cadre_agent_folders (
+                agent TEXT PRIMARY KEY REFERENCES cadre_agent_mailboxes(agent) ON DELETE CASCADE,
+                device INTEGER NOT NULL, inode INTEGER NOT NULL, challenge TEXT
             );
-            CREATE TABLE IF NOT EXISTS cadre_mini_apps (project TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(project,kind));
             CREATE TABLE IF NOT EXISTS cadre_flow_revision (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL);
             INSERT OR IGNORE INTO cadre_flow_revision VALUES (1,0);
             CREATE TABLE IF NOT EXISTS cadre_tasks (

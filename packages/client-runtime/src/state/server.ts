@@ -1681,14 +1681,6 @@ export function createServerEnvironmentAtoms<R, E>(
       isFinal: (detail) => detail.run.endedAt !== null,
     }),
     // Read again whenever the server loads the files or finds them wrong, which `revision` says.
-    webApps: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:workflows:web-apps",
-      tag: WS_METHODS.workflowsWebApps,
-      refreshTrigger: ({ environmentId }) => {
-        const snapshot = liveWorkflowSnapshot(environmentId);
-        return Atom.make((get) => snapshot(get)?.definition?.revision);
-      },
-    }),
     workflowDefinition: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:workflows:definition",
       tag: WS_METHODS.workflowsGetDefinition,
@@ -2121,10 +2113,9 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.workflowsCancel,
       concurrency: workflowRunConcurrency,
     }),
-    // Saves and deletes of one file go one after another: each carries its own text.
-    changeWebApp: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:change-web-app",
-      tag: WS_METHODS.workflowsChangeWebApp,
+    agentMailbox: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:workflows:mailbox",
+      tag: WS_METHODS.workflowsMailbox,
     }),
     saveWorkflowDefinition: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:save-definition",
@@ -2283,8 +2274,7 @@ export async function runAgentPanelAction(
   if (!active) return {};
   if (action === "send" && !current && draft.text.trim()) {
     const plan = agentReplyPlan(active, tabs, draft.text);
-    if (plan.error || (plan.options.askAgentId && draft.options?.miniApp))
-      return { error: (m ?? mSource)(msg("Select an available agent.")) };
+    if (plan.error) return { error: (m ?? mSource)(msg("Select an available agent.")) };
     const result = await runAtomCommand(registry, server.startWorkflow, {
       environmentId,
       input: agentSend(active, draft.text, plan.rounds, requestId, {

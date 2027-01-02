@@ -465,8 +465,8 @@ import {
 import {
   WorkflowAnswerInput,
   WorkflowRequestError,
-  WebMiniAppLibrary,
-  WebMiniAppChange,
+  AgentMailbox,
+  AgentMailboxInput,
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionDeleteInput,
   WorkflowDefinitionFiles,
@@ -718,8 +718,7 @@ export const WS_METHODS = {
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
-  workflowsWebApps: "workflows.webApps",
-  workflowsChangeWebApp: "workflows.changeWebApp",
+  workflowsMailbox: "workflows.mailbox",
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
@@ -2674,14 +2673,9 @@ const WsWorkflowsCancelRpc = Rpc.make(WS_METHODS.workflowsCancel, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
-const WsWebAppsRpc = Rpc.make(WS_METHODS.workflowsWebApps, {
-  payload: Schema.Struct({ id: Schema.optionalKey(Schema.String) }),
-  success: WebMiniAppLibrary,
-  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
-});
-const WsChangeWebAppRpc = Rpc.make(WS_METHODS.workflowsChangeWebApp, {
-  payload: WebMiniAppChange,
-  success: Schema.Struct({ revision: Schema.Number }),
+const WsMailboxRpc = Rpc.make(WS_METHODS.workflowsMailbox, {
+  payload: AgentMailboxInput,
+  success: AgentMailbox,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 const WsWorkflowsGetDefinitionRpc = Rpc.make(WS_METHODS.workflowsGetDefinition, {
@@ -2920,8 +2914,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsAnswerRpc,
   WsWorkflowsResumeRpc,
   WsWorkflowsCancelRpc,
-  WsWebAppsRpc,
-  WsChangeWebAppRpc,
+  WsMailboxRpc,
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,

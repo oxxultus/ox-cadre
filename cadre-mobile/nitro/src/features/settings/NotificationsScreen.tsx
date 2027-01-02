@@ -298,6 +298,15 @@ export function NotificationsScreen() {
   return (
     <SettingsPage>
       <GroupedSection title={m(msg("Agent activity"))}>
+        <ToggleRow
+          title={m(msg("Input and approval alerts"))}
+          description={m(msg("Show an in-app alert when a thread needs your reply or approval."))}
+          value={preferencesLoaded ? preferences.inAppInputNotificationsEnabled : null}
+          disabled={!preferencesLoaded}
+          onChange={(inAppInputNotificationsEnabled) =>
+            void savePreferences({ inAppInputNotificationsEnabled }).catch(() => undefined)
+          }
+        />
         {connectConfigured ? (
           <>
             <ToggleRow

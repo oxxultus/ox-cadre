@@ -510,6 +510,19 @@ function NotificationSettings({ auth }: { readonly auth?: ReturnType<typeof useA
         <SettingsSection title={gt`Agent activity`}>
           <SettingsSwitchRow
             icon="bell.badge"
+            label={gt`Input and approval alerts`}
+            subtitle={gt`Show an in-app alert when a thread needs your reply or approval.`}
+            disabled={!preferencesReady}
+            value={
+              AsyncResult.isSuccess(preferencesResult) &&
+              preferencesResult.value.inAppInputNotificationsEnabled !== false
+            }
+            onValueChange={(inAppInputNotificationsEnabled) =>
+              void savePreferences({ inAppInputNotificationsEnabled })
+            }
+          />
+          <SettingsSwitchRow
+            icon="bell.badge"
             label={gt`Device Notifications`}
             disabled={
               !auth ||
